@@ -43,7 +43,7 @@
         <ul class="rt-cards">${list.map((t) => `<li><button type="button" class="rt-card" data-key="${esc(t.key)}">
           <span class="tile tile-sm" data-section="tareas" aria-hidden="true">${icon(t.icon, 'icon-sm')}</span>
           <span class="rt-card-main"><span class="rt-card-title">${esc(t.title)}${t.builtin ? '' : ' <span class="tag">Tuya</span>'}</span>
-            <span class="tiny muted">${esc(t.repeat_text)}${t.due_time ? ` · ${t.due_time}` : ''} · ${t.steps.length} pasos${t.total_min ? ` · ${fmtMin(t.total_min)}` : ''}</span>
+            <span class="tiny muted">${esc(t.repeat_text)}${t.due_time ? ` · ${t.due_time}` : ''} · ${plural(t.steps.length, 'paso')}${t.total_min ? ` · ${fmtMin(t.total_min)}` : ''}</span>
             <span class="tiny subtle rt-card-steps">${t.steps.slice(0, 4).map((s) => esc(s.title)).join(' · ')}${t.steps.length > 4 ? ' …' : ''}</span></span>
           ${icon('chevron-right', 'icon-sm')}</button>
           ${t.builtin ? '' : `<button type="button" class="btn btn-ghost btn-icon btn-sm rt-card-del" data-del="${t.id}" aria-label="Borrar la plantilla «${esc(t.title)}»" title="Borrar la plantilla">${icon('trash-2', 'icon-sm')}</button>`}</li>`).join('')}</ul>`;
@@ -239,7 +239,7 @@
       }
       const s = steps[cur];
       body.innerHTML = `<div class="rt-run-progress"><span class="meter" aria-hidden="true"><span style="width:${pct}%"></span></span>
-          <span class="tiny muted tabular rt-run-count">${done} de ${steps.length} pasos</span></div>
+          <span class="tiny muted tabular rt-run-count">${done} de ${plural(steps.length, 'paso')}</span></div>
         <section class="rt-run-now" aria-label="${waiting ? 'Paso siguiente' : 'Paso actual'}">
           <span class="tiny muted">${waiting ? `Libre hasta las ${s.due_time}` : `Paso ${cur + 1}${s.duration_min ? ` · ${fmtMin(s.duration_min)}` : ''}`}</span>
           <h3 class="rt-run-title">${esc(s.text.split('\n')[0])}</h3>
@@ -254,7 +254,7 @@
           <span class="rt-run-dot" aria-hidden="true">${x.done ? icon('check', 'icon-sm') : i + 1}</span><span class="grow">${esc(x.text.split('\n')[0])}</span>
           ${x.duration_min ? `<span class="tiny muted tabular">${fmtMin(x.duration_min)}</span>` : ''}<span class="sr-only">${x.done ? '(hecho)' : ''}</span></button></li>`).join('')}</ol>`;
       body.querySelector('[data-run-act="now"], [data-run-act="done"]').focus({ preventScroll: true });
-      moverse(pct, `${done} de ${steps.length} pasos`);
+      moverse(pct, `${done} de ${plural(steps.length, 'paso')}`);
     };
 
     const nextOpen = (from) => {

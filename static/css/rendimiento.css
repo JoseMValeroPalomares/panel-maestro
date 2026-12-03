@@ -217,3 +217,9 @@
 }
 @media (pointer: coarse) { .rd-time, .rd-min { min-height: var(--touch, 44px); } }
 @media (forced-colors: active) { .rd-bar, .rd-dot { fill: CanvasText; } .rd-line { stroke: CanvasText; } }
+
+/* Móvil: el título entero en su línea y la navegación del día debajo (como Rutinas y Calendario) */
+@media (max-width: 767px) {
+  .page-rendimiento .page-header { flex-wrap: wrap; row-gap: var(--sp-2); }
+  .page-rendimiento .page-title { flex-shrink: 0; max-width: 100%; }
+}

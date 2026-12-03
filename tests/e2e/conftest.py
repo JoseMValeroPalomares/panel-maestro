@@ -221,7 +221,10 @@ def server(dotfiles_env, proyecto_env):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
-@pytest.fixture(scope="session")
+# De paquete, no de sesión: sync_playwright deja su bucle de asyncio en marcha mientras está abierto, y los tests
+# que vienen detrás de los e2e (asyncio.run en test_estudio_*, test_icloud_helpers) fallarían con «asyncio.run()
+# cannot be called from a running event loop». Así se cierra al acabar tests/e2e.
+@pytest.fixture(scope="package")
 def browser():
     exe = _chromium()
     if not exe:

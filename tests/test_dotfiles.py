@@ -157,6 +157,7 @@ def test_archivos_nuevos_solo_los_recientes_y_de_configuracion(dot, client):
     nuevo(dot.conf / "reciente.conf", "nuevo\n")
     nuevo(dot.conf / "copia2.conf.bak-2026", "copia\n")
     nuevo(dot.conf / "clave.token", "secreto\n")
+    nuevo(dot.conf / "mimeinfo.cache", "[MIME Cache]\n")  # lo regenera el sistema (update-desktop-database)
     nuevo(dot.conf / "imagen.bin", "x\0y")
     (dot.conf / "antiguo.conf").write_text("anterior al último commit\n")
     os.utime(dot.conf / "antiguo.conf", (1000, 1000))
@@ -165,6 +166,23 @@ def test_archivos_nuevos_solo_los_recientes_y_de_configuracion(dot, client):
     assert [(c["path"], c["kind"]) for c in changes] == [("stow/app/.config/app/reciente.conf", "nuevo")]
     client.post("/api/dotfiles/push")
     assert dot.remote_file("reciente.conf") == "nuevo\n"
+
+
+def test_las_notas_de_claude_nunca_se_suben(dot, client):
+    """CLAUDE.md, PLAN.md y PROGRESS.md junto a una configuración: ni nuevas ni cambiadas (aunque el repo la tenga)."""
+    (dot.pkg / "PLAN.md").write_text("# plan antiguo\n")
+    git(dot.repo, "add", "-A")
+    git(dot.repo, "commit", "-qm", "repo antiguo con notas")
+    git(dot.repo, "push", "-q")
+    (dot.conf / "PLAN.md").write_text("# plan nuevo\n")  # cambiada en ~: chocaría o se subiría
+    for name in ("CLAUDE.md", "PROGRESS.md", "AGENTS.md"):
+        nuevo(dot.conf / name, "notas\n")
+    nuevo(dot.conf / "otra.conf", "sí\n")
+    changes = client.get("/api/dotfiles").json()["changes"]
+    assert [(c["path"], c["kind"]) for c in changes] == [("stow/app/.config/app/otra.conf", "nuevo")]
+    client.post("/api/dotfiles/push")
+    assert dot.remote_file("PLAN.md") == "# plan antiguo\n"
+    assert "PROGRESS.md" not in git(dot.remote, "ls-tree", "-r", "--name-only", "main")
 
 
 def test_cuenta_como_nuevo_desde_la_copia_base_y_luego_desde_la_ultima_subida(dot, client):

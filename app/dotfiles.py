@@ -25,6 +25,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -49,7 +50,13 @@ LINK_MODE = "120000"
 MAX_NEW_BYTES = 1024 * 1024
 MAX_DIFF_LINES = 400
 # Copias, restos de editores y estado de aplicaciones: nunca son configuración nueva
-NOT_NEW = re.compile(r"\.bak([.-]|$)|\.(orig|old|save|swp|tmp|log|pid)$|~$|(^|/)\.gitignore$|^\.config/Code - OSS/")
+NOT_NEW = re.compile(
+    r"\.bak([.-]|$)|\.(orig|old|save|swp|tmp|log|pid|cache)$|~$|(^|/)\.gitignore$|^\.config/Code - OSS/"
+    r"|(^|/)(CLAUDE|AGENTS|PLAN|PROGRESS)\.md$"
+)
+# Notas de trabajo de Claude junto a cada configuración: son para él, no para el repo público. Ni se suben ni cuentan
+# como cambio aunque un repo antiguo aún las tenga (decisión del usuario, 2026-11-28)
+NOTAS_IA = re.compile(r"(^|/)(CLAUDE|AGENTS|PLAN|PROGRESS)\.md$")
 _lock = threading.Lock()
 
 
@@ -185,25 +192,67 @@ def _merge(repo: bytes, ancestor: bytes | None, live: bytes) -> bytes | None:
     return run.stdout if run.returncode == 0 else None
 
 
-def _scan_link(path: str, sha: str, live: Path) -> Change | None:
-    if not live.is_symlink():
+# Huella de cada archivo de ~ por su stat (como el índice de git): abrir Copias ya no lee ni resume los ~17 000
+# archivos cada vez. Lo tocado hace menos de 2 s no se guarda: en ese margen otra escritura puede dejar el mismo stat.
+_digests: dict[str, tuple[tuple[int, int, int, int], str]] = {}
+_RACY_NS = 2_000_000_000
+
+
+def _lstat(path: str) -> os.stat_result | None:
+    try:
+        return os.lstat(path)
+    except OSError:
+        return None
+
+
+def _file_digest(path: str, info: os.stat_result) -> str | None:
+    key = (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    hit = _digests.get(path)
+    if hit and hit[0] == key:
+        return hit[1]
+    try:
+        with open(path, "rb") as f:
+            digest = _blob(f.read())
+    except OSError:
+        return None
+    if time.time_ns() - max(info.st_mtime_ns, info.st_ctime_ns) > _RACY_NS:
+        _digests[path] = (key, digest)
+    return digest
+
+
+def _scan_link(path: str, sha: str, live: Path | str, info: os.stat_result | None = None) -> Change | None:
+    if info is None:
+        info = _lstat(str(live))
+    if info is None or not stat.S_ISLNK(info.st_mode):
         return None
     target = os.readlink(live)
     if _blob(target.encode()) == sha:
         return None
     home = f"{config.DOTFILES_HOME}/"
     if target.startswith(home):  # dentro de ~ van relativos en el repo: «/home/x/.config/a» y «.config/a» son el mismo
-        target = os.path.relpath(target, live.parent)
+        target = os.path.relpath(target, os.path.dirname(live))
         if _blob(target.encode()) == sha:
             return None
     return Change(path, "enlace", read_entry(config.DOTFILES_DIR / path), target.encode())
 
 
-def _scan_file(path: str, sha: str, live: Path, base_sha: str | None) -> Change | None:
-    content = read_entry(live) if not live.is_symlink() else read_entry(live.resolve())
+def _scan_file(
+    path: str, sha: str, live: Path | str, base_sha: str | None, info: os.stat_result | None = None
+) -> Change | None:
+    if info is None:
+        info = _lstat(str(live))
+    if info is not None and stat.S_ISREG(info.st_mode):
+        cached = _file_digest(str(live), info)
+        if cached is None or cached == sha:
+            return None
+        live = Path(live)
+        content = read_entry(live)
+    else:  # enlace a un archivo (o algo raro): como siempre, sin caché
+        live = Path(live)
+        content = read_entry(live) if not live.is_symlink() else read_entry(live.resolve())
     if content is None:
         return None
-    digest = _blob(content)
+    digest = _blob(content)  # lo recién leído manda sobre la caché
     if digest == sha:
         return None
     saved = BASE_DIR / path
@@ -287,23 +336,37 @@ def _scan() -> tuple[list[Change], list[str], dict]:
         base, renames = _tree(base_ref), _renames(base_ref)
     head = _tree("HEAD")
     changes, missing, sources = [], [], set()
+    home = os.fspath(config.DOTFILES_HOME)
     for path, (mode, sha) in head.items():
         rel = _home_path(path)
-        if rel == "README.md":  # la documentación de cada componente solo vive en el repo
+        if rel == "README.md" or NOTAS_IA.search(rel):  # la documentación del componente solo vive en el repo
             continue
         old = renames.get(path, path)
         source = _home_path(old)
         sources.update((rel, source))
-        live = config.DOTFILES_HOME / source
+        live = f"{home}/{source}"  # texto, no Path: son ~37 000 rutas y crear cada Path costaba más que el stat
+        info = _lstat(live)  # un solo stat por archivo (antes, hasta cinco)
         if mode == LINK_MODE:
-            change = _scan_link(path, sha, live)
-        elif live.is_dir():
+            change = _scan_link(path, sha, live, info)
+            if change:
+                changes.append(change)
             continue
-        elif not live.exists():
+        if info is not None and stat.S_ISLNK(info.st_mode):
+            try:  # enlace en ~ donde el repo tiene un archivo: cuenta lo que apunta
+                target = os.stat(live)
+            except OSError:
+                target = None
+            if target is None:
+                missing.append(path)
+                continue
+            if stat.S_ISDIR(target.st_mode):
+                continue
+        elif info is None:
             missing.append(path)
             continue
-        else:
-            change = _scan_file(path, sha, live, base.get(old, (None, None))[1])
+        elif stat.S_ISDIR(info.st_mode):
+            continue
+        change = _scan_file(path, sha, live, base.get(old, (None, None))[1], info)
         if change:
             changes.append(change)
     changes += _new_files(head, sources, _new_since(base_ref))

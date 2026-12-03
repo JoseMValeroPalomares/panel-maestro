@@ -460,7 +460,7 @@ async function paintNotesHome() {
     return;
   }
   if (mobile) { paintRecent(d.recientes || []); return; }
-  if (!d.total) return;  // sin notas: se queda el mensaje de bienvenida
+  if (!d.total) { box.replaceChildren($('notesWelcome').content.cloneNode(true)); return; }  // sin notas: la bienvenida
   const orden = ['consolidado', 'en-desarrollo', 'por-escribir', 'indice'];
   const bar = orden.filter((k) => d.estados[k]).map((k) => `<span data-status="${k}" style="flex:${d.estados[k]}" title="${STATUS_LABELS[k]}: ${d.estados[k]}"></span>`).join('');
   const legend = orden.filter((k) => d.estados[k]).map((k) => `<span class="nh-legend-item" data-status="${k}"><span class="status-dot"></span>${STATUS_LABELS[k]} <b class="tabular">${d.estados[k]}</b></span>`).join('');
@@ -1755,7 +1755,7 @@ async function openHealthModal() {
     section('Por escribir, por categoría', data.pending_by_category.reduce((a, c) => a + c.n, 0), data.pending_by_category.length
       ? `<ul class="list">${data.pending_by_category.map(c => `<li class="list-row"><span class="row-main row-title">${escapeHtml(c.category)}</span><span class="badge">${c.n}</span></li>`).join('')}</ul>`
       : '<p class="muted small">Sin pendientes.</p>') +
-    `<p class="tiny subtle" style="margin-top:var(--sp-4)">${data.total_notes} notas en total</p>`;
+    `<p class="tiny subtle" style="margin-top:var(--sp-4)">${plural(data.total_notes, 'nota')} en total</p>`;
 }
 
 /* ---------- Gestor rápido de título / categoría ---------- */

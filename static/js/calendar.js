@@ -470,7 +470,7 @@
         const done = g.filter((x) => x.done).length;
         return `<li><details class="cal-agroup" data-kind="routine"><summary>${icon('repeat', 'icon-sm')}
             <span class="cal-agroup-title">${esc(e.routine_title || e.title)}</span>
-            <span class="tiny muted tabular">${g.length} bloques${span ? ` · ${span}` : ''} · ${done}/${g.length} hechos</span>
+            <span class="tiny muted tabular">${plural(g.length, 'bloque')}${span ? ` · ${span}` : ''} · ${done}/${g.length} ${g.length === 1 ? 'hecho' : 'hechos'}</span>
             ${icon('chevron-down', 'icon-sm cal-agroup-chev')}</summary>
           <ul class="cal-alist">${g.map((x) => `<li>${this.chip(x)}</li>`).join('')}</ul></details></li>`;
       }).join('');

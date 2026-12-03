@@ -47,7 +47,7 @@
   /* Espejo (PANEL_BACKUP_MIRROR): a todo el ancho, con la carpeta aparte en pequeño. Si falla es un aviso, no un error */
   function mirrorFact(m) {
     if (!m) return '';
-    const text = m.state === 'ok' ? `${m.count} copias · la última ${m.last ? timeAgo(m.last.created_at) : '—'}${m.same_disk ? ' · en este mismo disco' : ''}`
+    const text = m.state === 'ok' ? `${plural(m.count, 'copia')} · la última ${m.last ? timeAgo(m.last.created_at) : '—'}${m.same_disk ? ' · en este mismo disco' : ''}`
       : m.state === 'pendiente' ? 'Listo: recibirá la próxima copia'
         : !m.available ? 'No disponible: ¿unidad sin montar?' : 'Falló la última copia al espejo';
     const why = m.state === 'error' && m.available && m.error ? `<span class="fact-note">${escapeHtml(m.error)}</span>` : '';
@@ -124,7 +124,7 @@
       const { manifest } = await api(`/api/backups/${encodeURIComponent(name)}`, { quiet: true });
       const c = manifest.counts || {};
       const notas = document.querySelector('[data-count="notas"]');
-      if (notas && c.notas != null) notas.textContent = ` · ${c.notas} notas en la copia (se quitan las creadas después)`;
+      if (notas && c.notas != null) notas.textContent = ` · ${plural(c.notas, 'nota')} en la copia (se quitan las creadas después)`;
       const versiones = document.querySelector('[data-count="versiones"]');
       if (versiones) versiones.textContent = c.versiones != null ? ` · ${c.versiones} versiones en la copia (solo añade las que falten)`
         : manifest.format < 2 ? ' · esta copia no las guarda' : ' · solo añade las que falten';

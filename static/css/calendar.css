@@ -40,7 +40,7 @@
 .cal-dayhead:hover { background: var(--fill); }
 .cal-dow { font-size: var(--fs-12); font-weight: 600; }
 .cal-dnum { font-size: var(--fs-17); font-weight: 700; color: var(--text); width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; }
-.cal-dayhead.is-today .cal-dnum { background: var(--accent); color: var(--accent-fg, var(--bg)); }
+.cal-dayhead.is-today .cal-dnum { background: var(--accent-fill); color: var(--text-on-accent); }
 .cal-allday-cell { min-height: 34px; padding: 3px; border-left: 1px solid var(--separator); display: flex; flex-direction: column; gap: 2px; }
 .cal-allday-cell.is-drop, .cal-mcell.is-drop { background: var(--accent-soft); }
 .cal-scroll { position: relative; overflow-y: auto; height: auto; display: grid; grid-template-columns: 52px minmax(0, 1fr); }
@@ -121,7 +121,7 @@
 .cal-mcell.is-out { background: color-mix(in srgb, var(--fill) 50%, transparent); }
 .cal-mcell.is-out .cal-mnum { color: var(--text-3); }
 .cal-mnum { align-self: flex-end; font-size: var(--fs-12); font-weight: 600; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; }
-.cal-mcell.is-today .cal-mnum { background: var(--accent); color: var(--accent-fg, var(--bg)); }
+.cal-mcell.is-today .cal-mnum { background: var(--accent-fill); color: var(--text-on-accent); }
 .cal-more { color: var(--text-2); text-align: left; padding: 0 6px; }
 .cal-mcell-dots { align-items: center; justify-content: flex-start; gap: 4px; padding-top: 4px; border-radius: 0; color: var(--text); }
 .cal-mcell-dots .cal-mnum { align-self: center; }
@@ -170,9 +170,9 @@
 .cal-mini-day:hover { background: var(--fill); }
 .cal-mini-day.is-out { color: var(--text-3); }
 .cal-mini-day.is-shown { background: var(--fill); }
-.cal-mini-day.is-today { background: var(--accent); color: var(--accent-fg, var(--bg)); font-weight: 700; }
+.cal-mini-day.is-today { background: var(--accent-fill); color: var(--text-on-accent); font-weight: 700; }
 .cal-mini-day.has-dot::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
-.cal-mini-day.is-today.has-dot::after { background: var(--accent-fg, var(--bg)); }
+.cal-mini-day.is-today.has-dot::after { background: var(--text-on-accent); }
 .cal-legend { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px var(--sp-3); font-size: var(--fs-12); color: var(--text-2); }
 .cal-legend li { display: flex; align-items: center; gap: 6px; }
 .cal-legend li::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex-shrink: 0; }

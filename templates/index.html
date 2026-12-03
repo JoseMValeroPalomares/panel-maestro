@@ -18,7 +18,7 @@
     </button>
     <button type="button" class="btn btn-ghost btn-icon hide-mobile" data-call="openHealthModal" title="Salud del cerebro" aria-label="Salud del cerebro">{{ icon('activity') }}</button>
     <button type="button" class="btn btn-ghost btn-icon hide-mobile" data-call="openManagerModal" title="Gestor de notas" aria-label="Gestor de notas">{{ icon('table-2') }}</button>
-    <span id="streakBadge" class="streak" title="Días seguidos estudiando">{{ icon('flame', 'icon-sm') }}<span>0</span></span>
+    <span id="streakBadge" class="streak" title="Días seguidos estudiando">{{ icon('flame', 'icon-sm') }}<span class="tabular">–</span></span>
   </div>
 </header>
 
@@ -92,7 +92,7 @@
       <div class="note-links" id="noteLinks" aria-label="Tareas e ideas enlazadas" hidden></div>
     </div>
 
-    <div class="editor-toolbar" id="toolbar" role="toolbar" aria-label="Formato" hidden>
+    <div class="editor-toolbar" id="toolbar" role="toolbar" aria-label="Formato" data-scroll-fade hidden>
       <button type="button" class="tb-btn" data-call="wrapSelection" data-args='["**", "**"]' title="Negrita (Ctrl+B)" aria-label="Negrita">{{ icon('bold') }}</button>
       <button type="button" class="tb-btn" data-call="wrapSelection" data-args='["*", "*"]' title="Cursiva (Ctrl+I)" aria-label="Cursiva">{{ icon('italic') }}</button>
       <button type="button" class="tb-btn" data-call="wrapSelection" data-args='["&lt;u&gt;", "&lt;/u&gt;"]' title="Subrayado" aria-label="Subrayado">{{ icon('underline') }}</button>
@@ -147,13 +147,18 @@ $f = m \cdot a$
   <!-- Sin nota abierta: portada (cerebro.js → renderNotesHome) -->
   <section class="note-empty" id="emptyState" aria-label="Portada de notas">
     <div class="notes-home" id="notesHome">
+      {# Mientras llega la portada, un esqueleto: la bienvenida solo sale si de verdad no hay notas #}
+      <div class="nh-loading" aria-hidden="true"><span class="skeleton skeleton-title"></span><span class="skeleton skeleton-line"></span>
+        <span class="skeleton skeleton-card"></span><span class="skeleton skeleton-card"></span></div>
+    </div>
+    <template id="notesWelcome">
       <div class="empty">
         <div class="empty-icon">{{ icon('notebook-pen') }}</div>
         <h3>Elige una nota o empieza una nueva</h3>
         <p>Enlaza ideas con <kbd>[[Nombre de nota]]</kbd>, crea flashcards con <kbd>pregunta &gt;&gt; respuesta</kbd> y pulsa <kbd>E</kbd> para editar.</p>
         <button type="button" class="btn btn-primary" data-call="createNewNotePrompt">{{ icon('square-pen') }}Nueva nota</button>
       </div>
-    </div>
+    </template>
   </section>
 </div>
 

@@ -543,7 +543,7 @@
       if (del) {
         const res = await api(`/api/saved-filters/${del.dataset.del}`, { method: 'DELETE' });
         loadSaved();
-        undoToast('Filtro borrado', res, loadSaved);
+        undoToast('Filtro en la papelera', res, loadSaved);
       }
     });
     $('editForm').addEventListener('submit', submitEdit);

@@ -2,9 +2,25 @@
 
 from datetime import datetime, timedelta
 
+import pytest
 from playwright.sync_api import expect
 
+from tests.e2e.helpers import wait_still
 from tests.e2e.test_ronda6 import _items, _nuevo
+
+
+@pytest.fixture(autouse=True)
+def sin_contador(api):
+    """«Empezar ahora» del paso a paso arranca el contador; si queda en marcha, su franja aparece arriba al cargar la
+    página siguiente, empuja los bloques ya medidos y el arrastre de otro test suelta donde no apuntaba."""
+
+    def quitar():
+        if api.get("/api/contador").json()["activa"]:
+            api.post("/api/contador/quitar")
+
+    quitar()
+    yield
+    quitar()
 
 
 def _limpiar(api):
@@ -143,6 +159,7 @@ def test_plantilla_con_horas_editables(page, server, api):
 
 def _arrastrar_a(page, sid, antes_de):
     """Suelta el bloque por su asa justo encima de otro."""
+    wait_still(page, f"[data-step='{sid}']", f"[data-step='{antes_de}']")  # los bloques entran en cascada al cargar
     a = page.locator(f"[data-step='{sid}'] [data-drag-handle]").bounding_box()
     b = page.locator(f"[data-step='{antes_de}']").bounding_box()
     page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)

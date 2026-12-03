@@ -80,7 +80,7 @@
 @media (max-width: 767px) {
   .filter-bar { flex-direction: column; align-items: stretch; }
   .vault-controls .segmented { align-self: stretch; }
-  .vault-controls .segmented > button { flex: 1; justify-content: center; }
+  .vault-controls .segmented > button { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding-inline: var(--sp-2); }  /* «Para más tarde 17» en una línea */
   .yt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-3); }
   .yt-title { font-size: var(--fs-13); }
 }

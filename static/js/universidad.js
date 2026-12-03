@@ -563,9 +563,9 @@
     try {
       const r = await api(`/api/uni/asignaturas/${a.id}/sync`, { method: 'POST' });
       const ar = r.archivos || {};
-      const partes = [r.faltan && `${r.faltan} temas ya no están (marcados)`, r.vuelven && `${r.vuelven} temas vuelven`,
-        ar.nuevos && `${ar.nuevos} archivos nuevos`, ar.faltan && `${ar.faltan} archivos no encontrados`].filter(Boolean);
-      toast(`${a.codigo}: ${partes.join(', ') || 'al día'}${r.por_confirmar ? ` · ${r.por_confirmar} temas por confirmar` : ''}`,
+      const partes = [r.faltan && `${plural(r.faltan, 'tema ya no está', 'temas ya no están')} (marcados)`, r.vuelven && plural(r.vuelven, 'tema vuelve', 'temas vuelven'),
+        ar.nuevos && plural(ar.nuevos, 'archivo nuevo', 'archivos nuevos'), ar.faltan && plural(ar.faltan, 'archivo no encontrado', 'archivos no encontrados')].filter(Boolean);
+      toast(`${a.codigo}: ${partes.join(', ') || 'al día'}${r.por_confirmar ? ` · ${plural(r.por_confirmar, 'tema')} por confirmar` : ''}`,
         r.por_confirmar ? { type: 'info', action: { label: 'Revisar', onClick: () => UniTemas.openPropuesta(a) } } : {});
       load();
     } catch { /* api ya avisa */ }
@@ -580,7 +580,7 @@
       const pend = res.reduce((n, [, x]) => n + (x.por_confirmar || 0), 0);
       const archivos = res.reduce((n, [, x]) => n + (x.archivos?.nuevos || 0), 0);
       const errores = res.filter(([, x]) => x.error);
-      const resumen = [archivos && `${archivos} archivos nuevos`, pend && `${pend} temas por confirmar`].filter(Boolean).join(' · ') || 'Todo al día';
+      const resumen = [archivos && plural(archivos, 'archivo nuevo', 'archivos nuevos'), pend && `${plural(pend, 'tema')} por confirmar`].filter(Boolean).join(' · ') || 'Todo al día';
       toast(res.length ? `${resumen}${errores.length ? ` · ${errores.map(([k, x]) => `${k}: ${x.error}`).join(' · ')}` : ''}` : 'Ninguna asignatura tiene carpeta', { type: errores.length || pend ? 'info' : 'success' });
       load();
     } catch { /* api ya avisa */ } finally { b.classList.remove('is-loading'); }
@@ -604,12 +604,12 @@
             return `<li class="list-row${x.hecho ? ' is-done' : ''}" data-origen="${x.origen}" data-id="${x.id}">
               ${x.origen === 'tarea' ? `<button type="button" class="card-check small-check${x.hecho ? ' done' : ''}" data-ent-done role="checkbox" aria-checked="${x.hecho}" aria-label="${x.hecho ? 'Volver a pendiente' : 'Hecha'}: ${esc(x.titulo)}">${icon('check', 'icon-sm')}</button>` : `<span class="uni-ev-ico" aria-hidden="true">${icon(x.tipo === 'examen' ? 'triangle-alert' : 'calendar', 'icon-sm')}</span>`}
               <span class="row-main"><span class="row-title">${esc(sinSigla(x.titulo, a.codigo))}</span>
-                <span class="row-sub">${x.fecha ? `${fmtDay(x.fecha)}${x.hora ? ` · ${x.hora}` : ''}` : 'sin fecha'}${x.temas?.length ? ` · ${x.temas.length} temas` : ''}</span></span>
+                <span class="row-sub">${x.fecha ? `${fmtDay(x.fecha)}${x.hora ? ` · ${x.hora}` : ''}` : 'sin fecha'}${x.temas?.length ? ` · ${plural(x.temas.length, 'tema')}` : ''}</span></span>
               <span class="tag${x.tipo === 'examen' ? ' uni-exam' : ''}">${x.tipo === 'examen' ? 'Examen' : x.tipo === 'entrega' ? 'Entrega' : 'Tarea'}</span>
               ${dias !== null && !x.hecho ? `<span class="tiny tabular uni-count${dias <= 2 ? ' is-soon' : ''}">${countdown(dias)}</span>` : ''}
               <span class="tiny tabular muted" title="Peso en la nota final">${x.peso ? `${String(x.peso).replace('.', ',')} %` : ''}</span>
               <span class="tiny tabular uni-nota" title="Nota obtenida">${x.nota !== null && x.nota !== undefined ? String(x.nota).replace('.', ',') : ''}</span>
-              <button type="button" class="btn btn-ghost btn-icon btn-sm" data-ent-edit aria-label="Peso, nota y temas de «${esc(x.titulo)}»">${icon('pencil', 'icon-sm')}</button></li>`;
+              <button type="button" class="btn btn-ghost btn-icon btn-sm" data-ent-edit aria-label="Editar «${esc(x.titulo)}»" title="Editar o borrar">${icon('pencil', 'icon-sm')}</button></li>`;
           }).join('')}</ul>` : '<p class="small muted uni-hint">Nada todavía.</p>'}</section>`;
       }).join('');
     content.querySelector('[data-new-entrega]').addEventListener('click', newEntrega);
@@ -649,15 +649,72 @@
     load();
   }
 
+  // Todo lo de una entrega o examen: qué, tipo, asignatura, fecha y hora, peso, nota y temas; y borrarla (con deshacer)
   async function editEntrega(x) {
+    const esTarea = x.origen === 'tarea';
+    const codigo = asig(x.asignatura_id)?.codigo;
+    const titulo = sinSigla(x.titulo, codigo);
+    const list = activas();
+    if (x.asignatura_id && !list.some((a) => a.id === x.asignatura_id) && asig(x.asignatura_id)) list.push(asig(x.asignatura_id));
     const temas = V.temas.filter((t) => t.asignatura_id === x.asignatura_id && !t.falta);
-    const res = await formDialog(x.titulo, `
+    const tipo = x.tipo === 'examen' ? 'examen' : x.tipo === 'entrega' ? 'entrega' : '';
+    const res = await formDialog(tipo === 'examen' ? 'Editar el examen' : tipo === 'entrega' ? 'Editar la entrega' : 'Editar la tarea', `
+      <div class="choice-chips" role="radiogroup" aria-label="Tipo">
+        <label class="choice-chip"><input type="radio" name="tipo" value="entrega" ${tipo === 'entrega' ? 'checked' : ''}><span>Entrega</span></label>
+        <label class="choice-chip"><input type="radio" name="tipo" value="examen" ${tipo === 'examen' ? 'checked' : ''}><span>Examen</span></label>
+        ${esTarea ? `<label class="choice-chip"><input type="radio" name="tipo" value="" ${tipo === '' ? 'checked' : ''}><span>Tarea normal</span></label>` : ''}</div>
+      <label class="field"><span class="field-label">Asignatura</span><select name="asig" class="select">${list.map((a) => `<option value="${a.id}" ${a.id === x.asignatura_id ? 'selected' : ''}>${esc(a.codigo)} · ${esc(a.nombre)}</option>`).join('')}</select></label>
+      <label class="field"><span class="field-label">Qué</span><input name="titulo" class="input" required maxlength="300" value="${esc(titulo)}"></label>
+      <div class="row"><label class="field grow"><span class="field-label">Fecha</span><input name="fecha" type="date" class="input" ${esTarea ? '' : 'required'} value="${x.fecha || ''}"></label>
+        <label class="field"><span class="field-label">Hora</span><input name="hora" type="time" class="input" value="${x.hora || ''}"></label></div>
       <div class="row"><label class="field grow"><span class="field-label">Peso en la nota final (%)</span><input name="peso" type="number" min="0" max="100" step="0.5" class="input" value="${x.peso ?? ''}"></label>
         <label class="field grow"><span class="field-label">Nota obtenida (0–10)</span><input name="nota" type="number" min="0" max="10" step="0.01" class="input" value="${x.nota ?? ''}"></label></div>
-      ${temas.length ? `<fieldset class="field"><legend class="field-label">Temas que entran</legend><div class="uni-temas-pick">${temas.map((t) => `<label class="row tiny"><input type="checkbox" class="checkbox" name="tema" value="${t.id}" ${x.temas.includes(t.id) ? 'checked' : ''}>${esc(t.titulo)}</label>`).join('')}</div></fieldset>` : ''}`, 'Guardar');
+      ${temas.length ? `<fieldset class="field"><legend class="field-label">Temas que entran</legend><div class="uni-temas-pick">${temas.map((t) => `<label class="row tiny"><input type="checkbox" class="checkbox" name="tema" value="${t.id}" ${x.temas.includes(t.id) ? 'checked' : ''}>${esc(t.titulo)}</label>`).join('')}</div></fieldset>` : ''}`,
+    'Guardar', { danger: 'Borrar' });
+    if (res === 'danger') return borrarEntrega(x, titulo);
     if (!res) return;
-    const body = { peso: res.peso === '' ? -1 : Number(res.peso), nota: res.nota === '' ? -1 : Number(res.nota), temas: res.tema };
-    await api(x.origen === 'tarea' ? `/api/items/${x.id}` : `/api/calendar/events/${x.id}`, { method: 'PATCH', body });
+    const nuevo = res.titulo.trim();
+    if (!nuevo) return;
+    const a = Number(res.asig) || x.asignatura_id;
+    const cambiaAsig = a !== x.asignatura_id;
+    const body = { peso: res.peso === '' ? -1 : Number(res.peso), nota: res.nota === '' ? -1 : Number(res.nota),
+      // Los temas son de la asignatura: al cambiarla, los marcados dejan de valer
+      temas: cambiaAsig ? [] : res.tema };
+    if (cambiaAsig) body.asignatura_id = a;
+    try {
+      if (esTarea) {
+        if (nuevo !== titulo) {
+          const resto = (x.texto || '').split('\n').slice(1).join('\n');
+          body.text = resto.trim() ? `${nuevo}\n${resto}` : nuevo;
+        }
+        body.uni_tipo = res.tipo || '';
+        body.due_date = res.fecha || '';
+        body.due_time = res.fecha && res.hora ? res.hora : '';
+        await api(`/api/items/${x.id}`, { method: 'PATCH', body });
+      } else {
+        if (!res.fecha) return;
+        body.title = `${asig(a)?.codigo || codigo} · ${nuevo}`;
+        body.kind = res.tipo || x.tipo;
+        body.start = res.hora ? `${res.fecha}T${res.hora}` : res.fecha;
+        body.all_day = !res.hora;
+        if (!res.hora) body.end = '';
+        await api(`/api/calendar/events/${x.id}`, { method: 'PATCH', body });
+      }
+      toast('Guardado');
+    } catch { /* api ya avisa */ }
+    load();
+  }
+
+  async function borrarEntrega(x, titulo) {
+    try {
+      if (x.origen === 'tarea') {
+        const r = await api(`/api/items/${x.id}`, { method: 'DELETE' });
+        toast(`«${titulo}» en la papelera`, { action: { label: 'Deshacer', onClick: () => api('/api/items/undo', { method: 'POST', body: { token: r.undo } }).then(load) } });
+      } else {
+        const r = await api(`/api/calendar/events/${x.id}`, { method: 'DELETE' });
+        toast(`«${titulo}» en la papelera`, { action: { label: 'Deshacer', onClick: () => api(`/api/trash/brain/${r.trash}/restore`, { method: 'POST' }).then(load) } });
+      }
+    } catch { /* api ya avisa */ }
     load();
   }
 
@@ -768,7 +825,7 @@
       <label class="field"><span class="field-label">Carpeta (dentro de la raíz)</span>
         <span class="row uni-carpeta-row"><input name="carpeta" class="input grow" list="uniCarpetas" maxlength="1000" value="${esc(a?.carpeta || '')}" placeholder="${V.raiz ? 'Tercero/Bases de datos… o la ruta completa' : 'Primero elige la raíz en Ajustes'}" aria-describedby="uniCarpetaEstado">
           ${V.raiz_ok ? `<button type="button" class="btn btn-sm" data-examinar>${icon('folder-search', 'icon-sm')}Examinar…</button>` : ''}</span>
-        <datalist id="uniCarpetas">${carpetas.map((c) => `<option value="${esc(c.ruta)}">${c.temas} temas</option>`).join('')}</datalist>
+        <datalist id="uniCarpetas">${carpetas.map((c) => `<option value="${esc(c.ruta)}">${plural(c.temas, 'tema')}</option>`).join('')}</datalist>
         <span class="field-hint uni-carpeta-estado" id="uniCarpetaEstado" aria-live="polite">Relativa a ${esc(V.raiz || 'la carpeta raíz')} (o pega la ruta completa). Solo se lee.</span></label>
       <div class="row"><label class="field grow"><span class="field-label">Profesor</span><input name="profesor" class="input" maxlength="200" value="${esc(a?.profesor || '')}"></label>
         <label class="field grow"><span class="field-label">Aula</span><input name="aula" class="input" maxlength="120" value="${esc(a?.aula || '')}"></label></div>
@@ -786,7 +843,7 @@
           try { r = await api(`/api/uni/carpeta-estado?ruta=${encodeURIComponent(v)}`, { quiet: true }); } catch { return; }
           if (input.value.trim() !== v) return;
           out.dataset.estado = r.estado;
-          out.innerHTML = r.estado === 'vinculada' ? `${icon('folder-check', 'icon-sm')}Existe${r.temas !== null ? ` · ${r.temas} temas posibles` : ''}${r.ruta !== v ? ` · se guardará como «${esc(r.ruta)}»` : ''}`
+          out.innerHTML = r.estado === 'vinculada' ? `${icon('folder-check', 'icon-sm')}Existe${r.temas !== null ? ` · ${plural(r.temas, 'tema posible', 'temas posibles')}` : ''}${r.ruta !== v ? ` · se guardará como «${esc(r.ruta)}»` : ''}`
             : r.estado === 'no-disponible' ? `${icon('triangle-alert', 'icon-sm')}${esc(r.mensaje)}`
               : `${icon('folder-x', 'icon-sm')}${esc(r.mensaje || 'No existe dentro de la raíz')}`;
           if (r.estado === 'invalida') input.setCustomValidity(r.mensaje || 'Carpeta no válida');
@@ -832,7 +889,7 @@
       <p class="small muted">Marca las carpetas de este cuatrimestre y pon su sigla (la que usarás con @). Cada subcarpeta o PDF suelto será un tema. Nada se toca en el disco.</p>
       <ul class="list uni-wizard">${libres.map((c, i) => `<li class="list-row uni-wiz-row" style="padding-left:${(c.nivel - 1) * 16 + 8}px">
         <input type="checkbox" class="checkbox" name="w${i}" id="uw${i}" ${c.nivel > 1 ? '' : ''}>
-        <label for="uw${i}" class="grow ellipsis" title="${esc(c.ruta)}">${icon('folder', 'icon-sm')}${esc(c.ruta)} <span class="tiny muted">${c.temas} temas</span></label>
+        <label for="uw${i}" class="grow ellipsis" title="${esc(c.ruta)}">${icon('folder', 'icon-sm')}${esc(c.ruta)} <span class="tiny muted">${plural(c.temas, 'tema')}</span></label>
         <input class="input input-sm uni-code-input" name="c${i}" maxlength="20" value="${esc(sigla(c.nombre))}" aria-label="Sigla de ${esc(c.ruta)}">
         <input class="input input-sm" name="n${i}" maxlength="120" value="${esc(c.sugerido)}" aria-label="Nombre de ${esc(c.ruta)}"></li>`).join('')}</ul>`, 'Crear las marcadas');
     if (!res) return;
@@ -870,7 +927,7 @@
       eventos: p.eventos.map((x, i) => (res[`e${i}`] ? { id: x.id, asignatura_id: Number(res[`ea${i}`]) } : null)).filter(Boolean),
     };
     const r = await api('/api/uni/propuesta/aplicar', { method: 'POST', body });
-    toast(`${r.items} tareas y ${r.eventos} eventos pasan a Universidad`, { action: { label: 'Deshacer', onClick: () => api('/api/uni/propuesta/deshacer', { method: 'POST' }).then(() => { Items.load?.(); load(); }) } });
+    toast(`${plural(r.items, 'tarea')} y ${plural(r.eventos, 'evento')} pasan a Universidad`, { action: { label: 'Deshacer', onClick: () => api('/api/uni/propuesta/deshacer', { method: 'POST' }).then(() => { Items.load?.(); load(); }) } });
     Items.load?.().catch(() => {});
     load();
   }

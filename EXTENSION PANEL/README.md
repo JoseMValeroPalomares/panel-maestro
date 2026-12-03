@@ -67,6 +67,7 @@ Al actualizar desde la versión 1.x se conserva la dirección guardada; solo hay
 | Baúl: estado y canal (2.6.1) | «Guardar como»: Normal, Más tarde o Visto. En un vídeo de YouTube avisa si su canal está en el Baúl y, si no, lo añade con un botón. «Paso de…» está plegado en el Inbox |
 | YouTube (2.6) | Si ves un vídeo de un canal guardado en el Baúl, se marca como visto al reproducir la mitad (ajustable en Opciones; si no estaba en el Baúl, se añade ya como visto). En la página de ese canal, los vídeos vistos salen atenuados con «✓ Visto». Los demás canales no se envían al Panel |
 | Enviar | `Ctrl+Intro` |
+| Movimiento (2.12) | Las mismas reglas y curvas que el Panel: la píldora de las pestañas y de los selectores viaja con muelle; la pestaña nueva sube; «Cambiar» y «Paso de…» se abren con altura y fundido; al enviar, el botón dibuja un ✓ y pasa a «Enviado»/«Guardado»; un campo vacío tiembla; en la Agenda, los días entran en cascada, completar deja un halo y el tachado corre, y «Pasar a mañana» saca la fila. Nada en bucle; con «reducir movimiento», sin animaciones |
 
 **Tema**: en las opciones, los mismos 9 temas que el Panel (Catppuccin Mocha por defecto). Se aplica al popup y a las
 opciones; se guarda en este Firefox.
@@ -82,6 +83,8 @@ o token no válido. Se actualiza cada minuto y la cola se reintenta a la vez.
 - `youtube.js`, `youtube.css` — content script de youtube.com: marca vistos y pinta las miniaturas (las peticiones las hace `background.js`).
 - `autologin.js` — content script de `/login` (solo en la dirección configurada): entra con el token. Lo registra `background.js` (`contentScripts.register`) solo para el origen con permiso, igual que `youtube.js`; por eso el fondo es persistente.
 - `popup.*`, `options.*`, `ui.css` — interfaz (variables por función: `--bg`, `--accent`, `--control`…).
+- `lib/mov.js`, `motion.css` — movimiento (2.12): versión pequeña de `static/js/movimiento.js` del Panel (WAAPI, sin
+  rAF vivo) con sus curvas de muelle (`linear()` donde Firefox la entiende; si no, la `cubic-bezier` aproximada).
 - `themes.css`, `lib/themes.js` — temas, **generados** con `python -m scripts.themes` desde `core/themes.py` (las mismas
   paletas que el Panel); `theme-init.js` aplica el elegido antes de pintar.
 - `icons.svg` — iconos Lucide; se regenera con `python -m scripts.build_extension --solo-iconos`.

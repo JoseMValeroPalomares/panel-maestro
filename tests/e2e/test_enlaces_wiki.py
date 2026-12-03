@@ -29,7 +29,9 @@ def notas(api):
 
 def test_enlace_por_titulo_abre_la_nota_aunque_el_id_sea_otro(page, server, api, notas):
     page.goto(server + "/?note=enlace-origen")
-    links = page.locator("#readContent .wiki-link")
+    links = page.locator(
+        "#readContent .wiki-link:not(.related-notes *)"
+    )  # sin «Relacionadas» (depende de las demás notas)
     expect(links).to_have_count(4)
     renovado, por_id, con_tilde, falta = (links.nth(i) for i in range(4))
     expect(renovado).to_have_attribute("data-note-id", "enlace-id-viejo")

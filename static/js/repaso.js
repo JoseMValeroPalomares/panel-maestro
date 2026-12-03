@@ -79,7 +79,7 @@
     $('staleList').innerHTML = cal.stale_notes.length ? cal.stale_notes.map((n) => `<li><a class="list-row" href="/?note=${encodeURIComponent(n.id)}">
       <span class="status-dot" data-status="${escapeHtml(n.status)}" aria-hidden="true"></span>
       <span class="row-main"><span class="row-title">${escapeHtml(n.title)}</span><span class="row-sub">${escapeHtml(n.category)}</span></span>
-      <span class="row-trail">${n.days == null ? 'nunca' : `hace ${n.days} días`}${icon('chevron-right', 'icon-sm')}</span></a></li>`).join('')
+      <span class="row-trail">${n.days == null ? 'nunca' : (n.days === 1 ? 'ayer' : `hace ${n.days} días`)}${icon('chevron-right', 'icon-sm')}</span></a></li>`).join('')
       : `<li>${emptyState({ iconName: 'circle-check', title: 'Todo repasado', text: 'Ninguna nota lleva más de 30 días sin repasar.', compact: true })}</li>`;
   }
 

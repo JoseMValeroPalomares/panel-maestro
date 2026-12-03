@@ -51,16 +51,13 @@ body { width: 380px; padding: 12px 14px 14px; display: flex; flex-direction: col
 .kind[hidden] { display: none; }
 .link { border: 0; padding: 0; background: none; color: var(--link); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
-/* El resultado entra con un fundido corto (sin movimiento si se pide) */
-#result:not([hidden]) { animation: msg-in 180ms cubic-bezier(0.22, 1, 0.36, 1); }
-@keyframes msg-in { from { opacity: 0; transform: translateY(4px); } }
-@media (prefers-reduced-motion: reduce) { #result:not([hidden]) { animation: none; } }
+/* El resultado entra con un fundido corto: motion.css (.msg) */
 
 /* Agenda */
 .cal-new { display: flex; flex-direction: column; gap: 6px; }
 .cal-new-row { display: flex; gap: 6px; }
 .cal-new-row .input { flex: 1; }
-.cal-preview { min-height: 18px; font-size: 12px; color: var(--text-3); }
+.cal-preview { min-height: 18px; margin: 0; font-size: 12px; color: var(--text-3); }
 .cal-preview[data-state="ok"] { color: var(--text); }
 .cal-preview[data-state="warn"] { color: var(--warning); }
 .agenda { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
@@ -68,7 +65,10 @@ body { width: 380px; padding: 12px 14px 14px; display: flex; flex-direction: col
 .agenda-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .agenda-row { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; border-radius: var(--r-sm); }
 .agenda-row:hover { background: var(--field); }
-.agenda-row.is-done .agenda-title { text-decoration: line-through; color: var(--text-3); }
+.agenda-row.is-done .agenda-title { color: var(--text-3); }
+/* Tachado como en el Panel: una raya de fondo que, al completar, corre de izquierda a derecha (motion.css) */
+.agenda-strike { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.agenda-row.is-done .agenda-strike { background: linear-gradient(currentColor, currentColor) 0 58% / 100% 1.5px no-repeat; }
 .agenda-time { flex: 0 0 74px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .agenda-title { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agenda-row .check { border: 0; background: none; padding: 4px; color: var(--link); cursor: pointer; display: inline-flex; }

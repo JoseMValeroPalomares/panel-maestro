@@ -34,13 +34,13 @@
         api('/api/day-templates', { quiet: true }).then((r) => r.plantillas).catch(() => []),
       ]);
       return [...mine, ...serie].map((p) => ({ clase: 'dia', key: p.key, id: p.id, mine: !p.builtin, name: p.name,
-        desc: p.descripcion || `${p.eventos} eventos y bloques${p.comidas ? ` · ${p.comidas} platos` : ''}`, comidas: p.comidas, thumb: { events: p.data?.events || [] } }));
+        desc: p.descripcion || `${plural(p.eventos, 'evento o bloque', 'eventos y bloques')}${p.comidas ? ` · ${plural(p.comidas, 'plato')}` : ''}`, comidas: p.comidas, thumb: { events: p.data?.events || [] } }));
     }
     let list = [];
     try { list = (await api('/api/routine-templates', { quiet: true })).plantillas; } catch {}
     return list.map((t) => ({ clase: 'rutina', key: t.key, id: t.id, mine: !t.builtin, name: t.title, icon: t.icon,
       desc: t.descripcion || `${t.repeat_text}${t.due_time ? ` · ${t.due_time}` : ''}`,
-      meta: `${t.repeat_text}${t.due_time ? ` · ${t.due_time}` : ''} · ${t.steps.length} pasos${t.total_min ? ` · ${fmtMin(t.total_min)}` : ''}`,
+      meta: `${t.repeat_text}${t.due_time ? ` · ${t.due_time}` : ''} · ${plural(t.steps.length, 'paso')}${t.total_min ? ` · ${fmtMin(t.total_min)}` : ''}`,
       tags: t.steps.map((s) => s.title).join(' '), steps: t.steps, raw: t, thumb: { steps: t.steps } }));
   }
 
@@ -179,7 +179,7 @@
     if (!day) { toast(`No entiendo «${v}» como fecha`, { type: 'info' }); return; }
     const r = await api('/api/day-templates/aplicar', { method: 'POST', body: { key, day } });
     closeOwnDialog(root);
-    toast(`«${p.name}»: ${r.eventos} eventos y bloques${r.platos ? `, ${r.platos} platos` : ''} el ${new Date(day + 'T00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}`,
+    toast(`«${p.name}»: ${plural(r.eventos, 'evento o bloque', 'eventos y bloques')}${r.platos ? `, ${plural(r.platos, 'plato')}` : ''} el ${new Date(day + 'T00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}`,
       { action: location.pathname === '/calendario' ? null : { label: 'Ver', onClick: () => { location.href = `/calendario?dia=${day}`; } } });
     window.Calendar?.refreshAll?.();
   }

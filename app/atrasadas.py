@@ -7,7 +7,9 @@ Tareas atrasadas (P-1): tareas e ideas con fecha pasada que siguen sin hacer, y 
     POST /api/items/atrasadas/accion              {ids, action, value}: completar · posponer (value = manana,
                                                    sabado o AAAA-MM-DD) · borrar (papelera, devuelve undo_token)
                                                    · hoy_no (calla su aviso hasta mañana)
-    POST /api/items/atrasadas/avisadas            {ids}: el escritorio anota a cuáles ya avisó hoy
+    POST /api/items/atrasadas/avisadas            {ids}: el escritorio reclama el aviso de hoy; devuelve en
+                                                   `claimed` solo las que nadie había reclamado (con dos barras de
+                                                   Waybar, cada tarea se avisa una vez)
 
 Las rutinas no cuentan (se marcan por días); lo hecho tampoco. Completar, posponer y borrar pasan por el servicio
 de items (`items.bulk`), así que van a item_log, a las notas (casillas) y a la papelera como siempre.
@@ -65,12 +67,16 @@ def estado(d: date | None = None) -> dict:
     return {k: {i: v for i, v in (raw.get(k) or {}).items() if v == d} for k in ("callar", "avisadas")}
 
 
-def _marcar(clave: str, ids: list[int], d: date | None = None) -> None:
+def _marcar(clave: str, ids: list[int], d: date | None = None) -> list[int]:
+    """Anota los ids para hoy y devuelve los que no lo estaban (leer y escribir van bajo el mismo cerrojo: dos
+    clientes a la vez no pueden quedarse los dos con el mismo)."""
     d = d or hoy()
     with _lock:
         st = estado(d)
-        st[clave].update({str(i): d.isoformat() for i in ids})
+        nuevos = [i for i in ids if str(i) not in st[clave]]
+        st[clave].update({str(i): d.isoformat() for i in nuevos})
         put_pref(ESTADO, st)
+    return nuevos
 
 
 def _quitar(ids: list[int]) -> None:
@@ -181,5 +187,4 @@ def api_accion(data: AccionIn):
 
 @router.post("/avisadas")
 def api_avisadas(data: AvisadasIn):
-    _marcar("avisadas", list(dict.fromkeys(data.ids)))
-    return {"status": "success"}
+    return {"status": "success", "claimed": _marcar("avisadas", list(dict.fromkeys(data.ids)))}

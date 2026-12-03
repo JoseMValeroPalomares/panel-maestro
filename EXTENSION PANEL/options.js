@@ -13,7 +13,10 @@ function show(type, text) {
   el.dataset.type = type;
   el.innerHTML = `<svg class="icon"><use href="icons.svg#i-${type === 'ok' ? 'check' : type === 'info' ? 'radar' : 'circle-alert'}"/></svg><span></span>`;
   el.querySelector('span').textContent = text;
+  if (type === 'ok') el.querySelector('svg').replaceWith(Mov.tick());
+  if (!el.hidden) { el.hidden = true; void el.offsetWidth; }   // el aviso nuevo vuelve a entrar
   el.hidden = false;
+  if (type === 'error') Mov.shake(el);
 }
 const formCfg = () => ({ baseUrl: Panel.normalizeUrl($('baseUrl').value), token: $('token').value.trim() });
 
@@ -31,7 +34,7 @@ let sugerida = '';
 function suggest(url, text) {
   sugerida = url;
   $('suggestText').textContent = text;
-  $('suggest').hidden = !url;
+  if (url) Mov.toggle($('suggest'), true); else $('suggest').hidden = true;
 }
 
 // Pide permiso para las candidatas (un solo aviso de Firefox) y se queda con la primera donde contesta el Panel
@@ -136,6 +139,7 @@ function toggleVisible(btn, input, what) {
   btn.setAttribute('aria-pressed', String(show));
   btn.setAttribute('aria-label', `${show ? 'Ocultar' : 'Mostrar'} ${what}`);
   btn.querySelector('use').setAttribute('href', `icons.svg#i-${show ? 'eye-off' : 'eye'}`);
+  Mov.pop(btn.querySelector('svg'), 0.7);
 }
 $('toggleToken').addEventListener('click', (e) => toggleVisible(e.currentTarget, $('token'), 'el token'));
 $('autoLogin').addEventListener('change', () => browser.storage.local.set({ autoLogin: $('autoLogin').checked }));

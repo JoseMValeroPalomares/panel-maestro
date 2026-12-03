@@ -29,9 +29,13 @@
   function render() {
     const d = new Date(data.date + 'T00:00');
     const fecha = d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
-    $('hoyTitle').textContent = fecha.charAt(0).toUpperCase() + fecha.slice(1);
+    // En el móvil el mes va abreviado («Sábado, 28 nov»): la fecha entera no cabe junto a las acciones
+    const corta = matchMedia('(max-width: 767px)').matches ? d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' }).replace(/\.$/, '') : fecha;
+    $('hoyTitle').textContent = corta.charAt(0).toUpperCase() + corta.slice(1);
+    if (corta === fecha) $('hoyTitle').removeAttribute('title'); else $('hoyTitle').title = fecha.charAt(0).toUpperCase() + fecha.slice(1);
     const pend = data.rutinas.filter((r) => !r.done).length + data.tareas.filter((t) => !t.done).length;
-    $('hoySub').textContent = pend ? `${pend} cosa${pend === 1 ? '' : 's'} por hacer hoy · ${data.hechas_hoy} hecha${data.hechas_hoy === 1 ? '' : 's'}` : (data.hechas_hoy ? `Todo hecho por hoy (${data.hechas_hoy})` : 'Día despejado');
+    const hechas = `${data.hechas_hoy} hecha${data.hechas_hoy === 1 ? '' : 's'}`;
+    $('hoySub').textContent = pend ? `${pend} cosa${pend === 1 ? '' : 's'} por hacer hoy · ${hechas}` : (data.hechas_hoy ? `Todo hecho por hoy · ${hechas}` : 'Día despejado');
 
     const agenda = [...data.eventos, ...data.tareas.filter((t) => !t.all_day)].sort((a, b) => (b.all_day - a.all_day) || a.start.localeCompare(b.start));
     const now = data.now;
@@ -153,7 +157,7 @@
     loadRend();
     try { data = await api(`/api/today?contexto=${encodeURIComponent(window.Ctx ? Ctx.active() : 'todo')}`, { quiet: true }); } catch {
       // Sin el resumen del día no hay agenda, rutinas, tareas ni comida: lo dice una vez y ofrece reintentar
-      ['hoyRutinas', 'hoyTareas', 'hoyComida'].forEach((id) => { $(id).innerHTML = ''; });
+      ['hoyRutinas', 'hoyTareas', 'hoyComida', 'hoyRepaso'].forEach((id) => { $(id).innerHTML = '<p class="small muted">No disponible ahora mismo.</p>'; });
       showState($('hoyAgenda'), loadFailed('No se pudo cargar el día', true), load);
       return;
     }

@@ -841,11 +841,11 @@ $('mealForm').addEventListener('submit', async (e) => {
 });
 $('mealDeleteBtn').addEventListener('click', async () => {
   const id = $('mealEditingId').value;
-  const ok = await uiConfirm('¿Eliminar este plato?', 'Se quitará también de los planes donde aparezca.', { confirmLabel: 'Eliminar', danger: true });
+  const ok = await uiConfirm('¿Eliminar este plato?', 'Irá a la papelera durante 30 días y saldrá de los planes donde aparezca; si lo restauras, vuelve a ellos.', { confirmLabel: 'Eliminar', danger: true });
   if (!ok) return;
-  await api(`${API}/meals/${id}`, { method: 'DELETE' });
+  const res = await api(`${API}/meals/${id}`, { method: 'DELETE' });
   closeModal('mealFormModal');
-  toast('Plato eliminado');
+  undoToast('Plato en la papelera', res, async () => { await loadMeals(); loadPlan(); });
   await loadMeals();
   loadPlan();
 });
@@ -1145,10 +1145,10 @@ $('ingForm').addEventListener('submit', async (e) => {
   loadPlan();
 });
 async function deleteIngredient(ing) {
-  const ok = await uiConfirm(`¿Eliminar «${ing.nombre}»?`, 'Desaparecerá de las recetas que lo usan.', { confirmLabel: 'Eliminar', danger: true });
+  const ok = await uiConfirm(`¿Eliminar «${ing.nombre}»?`, 'Irá a la papelera durante 30 días y saldrá de las recetas que lo usan; si lo restauras, vuelve a ellas.', { confirmLabel: 'Eliminar', danger: true });
   if (!ok) return;
-  await api(`${API}/ingredients/${ing.id}`, { method: 'DELETE' });
-  toast('Ingrediente eliminado');
+  const res = await api(`${API}/ingredients/${ing.id}`, { method: 'DELETE' });
+  undoToast('Ingrediente en la papelera', res, async () => { await loadIngredients(); loadMeals(); loadPlan(); });
   await loadIngredients();
   loadMeals();
 }
@@ -1538,7 +1538,7 @@ function renderBodyTable() {
   $('bodyTable').querySelectorAll('[data-body-del]').forEach(b => b.addEventListener('click', async () => {
     const res = await api(`${API}/body/${b.dataset.bodyDel}`, { method: 'DELETE' });
     loadBody();
-    undoToast('Registro borrado', res, loadBody);
+    undoToast('Registro en la papelera', res, loadBody);
   }));
 }
 

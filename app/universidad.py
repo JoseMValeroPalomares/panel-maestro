@@ -694,6 +694,7 @@ def _entregas(conn, conts: dict, desde: date | None = None, asig_id: int | None 
                 "origen": "tarea",
                 "id": r["id"],
                 "titulo": clean_text(r["content"]).split("\n")[0],
+                "texto": clean_text(r["content"]),
                 "tipo": r["uni_tipo"] or "tarea",
                 "fecha": r["due_date"],
                 "hora": r["due_time"],

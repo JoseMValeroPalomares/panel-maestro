@@ -19,28 +19,36 @@ function showResult(type, text, iconName) {
   el.dataset.type = type;
   el.innerHTML = iconSvg(iconName || { ok: 'check', warn: 'cloud-upload', error: 'circle-alert' }[type]) + '<span></span>';
   el.querySelector('span').textContent = text;
+  if (type === 'ok' && !iconName) el.querySelector('svg').replaceWith(Mov.tick());
+  // el mismo aviso otra vez: se reinicia la entrada para que se note que es nuevo
+  if (!el.hidden) { el.hidden = true; void el.offsetWidth; }
   el.hidden = false;
 }
 function setStatus(state, text) {
+  if ($('status').dataset.state !== state) Mov.pop($('status').querySelector('.dot'), 0.4);  // el punto cambia: bote corto
   $('status').dataset.state = state;
   $('statusText').textContent = text;
 }
 
 /* ---------- Pestañas (patrón ARIA: flechas para cambiar) ---------- */
+let tabShown = false;
 function selectTab(name, focus = false) {
   for (const t of TABS) {
     const on = t === name;
     const tab = $('tab-' + t);
     tab.setAttribute('aria-selected', String(on));
     tab.tabIndex = on ? 0 : -1;
-    $('panel-' + t).hidden = !on;
+    const pane = $('panel-' + t), was = !pane.hidden;
+    pane.hidden = !on;
+    if (on && !was && tabShown) Mov.enter(pane);   // al abrir el popup no: solo al cambiar de pestaña
     if (on && focus) tab.focus();
   }
+  tabShown = true;
   $('result').hidden = true;
   browser.storage.local.set({ lastTab: name });
   const first = name === 'inbox' ? $('content') : name === 'cal' ? $('calText') : ($('vaultUrl').value ? $('saveVault') : $('vaultUrl'));
   if (!focus) first.focus();
-  if (name === 'cal') loadAgenda();
+  if (name === 'cal') loadAgenda({ entrance: true });
 }
 document.querySelector('.tabs').addEventListener('click', (e) => {
   const t = e.target.closest('[role=tab]');
@@ -95,13 +103,13 @@ $('vaultState').addEventListener('click', (e) => {
   if (!b) return;
   stateTouched = true;
   setVaultState(b.dataset.state);
-  $('detectedBadge').textContent = { '': 'Normal', later: 'Ver más tarde', seen: 'Visto' }[b.dataset.state];
+  setBadge($('detectedBadge'), { '': 'Normal', later: 'Ver más tarde', seen: 'Visto' }[b.dataset.state]);
   $('detectedReason').textContent = 'Elegido por ti';
   $('detected').dataset.kind = b.dataset.state === 'later' ? 'later' : b.dataset.state === 'seen' ? 'seen' : 'normal';
 });
 $('detectedChange').addEventListener('click', () => {
   const open = $('vaultState').hidden;
-  $('vaultState').hidden = !open;
+  Mov.toggle($('vaultState'), open);
   $('detectedChange').setAttribute('aria-expanded', String(open));
   $('detectedChange').textContent = open ? 'Ocultar' : 'Cambiar';
 });
@@ -128,21 +136,26 @@ async function detectVault() {
   setVaultState(d.save);
   $('detected').dataset.kind = d.state;
   $('detected').dataset.certain = String(d.certain);
-  $('detectedBadge').textContent = d.label;
+  setBadge($('detectedBadge'), d.label);
   $('detectedReason').textContent = d.certain ? d.reason : `${d.reason}. Puedes cambiarlo.`;
 }
 
 /* ---------- Baúl: categoría AUTOMÁTICA (la deduce el Panel: GET /api/ext/categoria); «Cambiar» la elige a mano ---------- */
 let catTouched = false;         // si la has elegido tú, la detección no la pisa
 let catToken = 0;
+function setBadge(el, text) {
+  if (el.textContent === text) return;
+  el.textContent = text;
+  Mov.swap(el);
+}
 function showCategory(cat, reason, certain, kind = 'normal') {
-  $('catBadge').textContent = cat || 'Sin categoría';
+  setBadge($('catBadge'), cat || 'Sin categoría');
   $('catReason').textContent = reason;
   $('catDetected').dataset.certain = String(certain);
   $('catDetected').dataset.kind = kind;
 }
 function setCatPicker(open) {
-  $('catPicker').hidden = !open;
+  Mov.toggle($('catPicker'), open);
   $('catChange').setAttribute('aria-expanded', String(open));
   $('catChange').textContent = open ? 'Ocultar' : 'Cambiar';
 }
@@ -203,7 +216,7 @@ async function checkYoutube() {
   ytChannel = handle;
   try {
     const r = await Panel.request('/api/ext/youtube/canal?channel=' + encodeURIComponent(handle));
-    $('ytCard').hidden = false;
+    Mov.toggle($('ytCard'), true);
     $('ytCard').dataset.state = r.tracked ? 'on' : 'off';
     $('ytText').textContent = r.tracked ? 'Canal en el Baúl: sus vídeos se marcan solos como vistos.' : `El canal ${handle.replace(/^\//, '')} no está en el Baúl.`;
     $('ytAdd').hidden = r.tracked;
@@ -214,6 +227,7 @@ $('ytAdd').addEventListener('click', async () => {
   try {
     await Panel.send('vault', { url: 'https://www.youtube.com' + ytChannel, category: $('vaultCategory').value.trim() || 'General', watch_later: false });
     $('ytCard').dataset.state = 'on';
+    Mov.pop($('ytCard').querySelector('.icon'));
     $('ytText').textContent = 'Canal añadido al Baúl: sus vídeos se marcarán solos como vistos.';
     $('ytAdd').hidden = true;
   } catch (err) {
@@ -415,14 +429,14 @@ async function submit(kind) {
   let body;
   if (kind === 'inbox') {
     const content = Panel.composeInbox($('content').value, page, $('includeLink').checked && !$('includeLink').closest('label').hidden);
-    if (!content) { showResult('error', 'Escribe algo o selecciona texto en la página'); $('content').focus(); return; }
+    if (!content) { showResult('error', 'Escribe algo o selecciona texto en la página'); $('content').focus(); Mov.shake($('content')); return; }
     const parent = Number($('parent').value) || null;
     const where = parent ? {} : wherePatch($('whereInbox'));   // un paso va con su elemento
     if (!parent && PREFIX_RE.test(content)) { kind = 'capture'; body = { text: content, ...where }; }   // t: i: r: e: como en el Panel
     else body = { text: content, type: itemType === 'nota' ? 'idea' : 'tarea', priority: getPriority() || null, category: $('inboxCategory').value.trim() || null, parent_id: parent, ...where };
   } else {
     const url = $('vaultUrl').value.trim();
-    if (!Panel.isWebUrl(url)) { showResult('error', 'El enlace debe empezar por http:// o https://'); $('vaultUrl').focus(); return; }
+    if (!Panel.isWebUrl(url)) { showResult('error', 'El enlace debe empezar por http:// o https://'); $('vaultUrl').focus(); Mov.shake($('vaultUrl')); return; }
     const category = $('vaultCategory').value.trim() || 'General';
     body = { url, category, watch_later: vaultState === 'later', watched: vaultState === 'seen', ...wherePatch($('whereVault')) };
     browser.storage.local.set({ lastVaultCat: $('vaultCategory').value.trim() });
@@ -433,9 +447,11 @@ async function submit(kind) {
     if (kind !== 'capture') rememberCategory(kind, kind === 'inbox' ? body.category : $('vaultCategory').value.trim());
     if (r.sent && r.data?.status === 'error') {  // p. ej. una @mención que no existe: no se ha guardado nada
       showResult('error', r.data.message || 'No se ha guardado');
+      btn.disabled = false;
       return;
     }
     if (r.sent) {
+      Mov.done(btn, tab === 'inbox' ? 'Enviado' : 'Guardado');
       showResult('ok', kind === 'capture' ? (r.data?.message || 'Guardado') : tab === 'inbox' ? (body.parent_id ? 'Añadido como paso' : `Enviado al Inbox como ${itemType === 'tarea' ? 'tarea' : 'idea'}`) : `Guardado en el Baúl${vaultState === 'seen' ? ' como visto' : vaultState === 'later' ? ' para más tarde' : Classify.isChannel(body.url) ? ' como canal de YouTube' : ''}`);
       setTimeout(() => window.close(), 900);
     } else {
@@ -479,7 +495,8 @@ const dayLabel = (iso) => {
   const diff = Math.round((d - today) / 86400000);
   return diff === 0 ? 'Hoy' : diff === 1 ? 'Mañana' : `${DIAS[d.getDay()]} ${d.getDate()}`;
 };
-async function loadAgenda() {
+let agendaKeys = null;   // lo que había en la última agenda pintada: lo nuevo entra subiendo
+async function loadAgenda({ entrance = false } = {}) {
   const box = $('agenda');
   let data, offline = false;
   try {
@@ -510,14 +527,32 @@ async function loadAgenda() {
         : `<span class="dot" aria-hidden="true"></span>`;
       const move = (e.kind === 'event' || e.kind === 'task') && !offline
         ? `<button type="button" class="btn btn-ghost btn-icon" data-act="later" aria-label="Pasar a mañana" title="Pasar a mañana">${iconSvg('arrow-right')}</button>` : '';
-      li.innerHTML = `${check}<span class="agenda-time"></span><span class="agenda-title"></span>${move}`;
+      li.innerHTML = `${check}<span class="agenda-time"></span><span class="agenda-title"><span class="agenda-strike"></span></span>${move}`;
       li.querySelector('.agenda-time').textContent = e.all_day ? 'Todo el día' : e.start.slice(11, 16);
-      li.querySelector('.agenda-title').textContent = e.title;
+      li.querySelector('.agenda-strike').textContent = e.title;
       li.dataset.key = e.key;
       ul.append(li);
     }
     box.append(h, ul);
   }
+  // Al abrir la pestaña, en cascada (tope de 12); al repintar, solo lo que no estaba
+  const rows = [...box.querySelectorAll('.agenda-row')];
+  if (entrance || !agendaKeys) Mov.stagger(rows);
+  else rows.filter((r) => !agendaKeys.has(r.dataset.key)).forEach((r) => Mov.enter(r));
+  agendaKeys = new Set(rows.map((r) => r.dataset.key));
+}
+
+// Completar sin repintar: el ✓ entra, la casilla deja un halo y el tachado corre (como en el Panel)
+function markDone(li, e) {
+  e.done = !e.done;
+  li.classList.toggle('is-done', e.done);
+  li.classList.toggle('is-just-done', e.done && !Mov.reduce());
+  const b = li.querySelector('[data-act="done"]');
+  b.setAttribute('aria-pressed', String(e.done));
+  b.setAttribute('aria-label', e.done ? 'Desmarcar' : 'Completar');
+  b.innerHTML = iconSvg(e.done ? 'circle-check' : 'circle');
+  b.disabled = false;
+  setTimeout(() => li.classList.remove('is-just-done'), 700);
 }
 $('agenda').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-act]');
@@ -525,16 +560,20 @@ $('agenda').addEventListener('click', async (ev) => {
   const e = agenda.find((x) => x.key === b.closest('[data-key]').dataset.key);
   if (!e) return;
   b.disabled = true;
+  const li = b.closest('.agenda-row');
   try {
     if (b.dataset.act === 'done') {
       if (e.kind === 'routine') await Panel.request(`/api/routines/${e.item_id}/check`, { method: 'POST', body: { day: e.day, done: !e.done } });
       else await Panel.request(`/api/items/${e.item_id}`, { method: 'PATCH', body: { done: !e.done } });
+      markDone(li, e);
+      return;
     } else {
       const next = (iso) => { const d = new Date(iso.slice(0, 10) + 'T00:00'); d.setDate(d.getDate() + 1);
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
       if (e.kind === 'event') await Panel.request(`/api/calendar/events/${e.id}`, { method: 'PATCH', body: { start: next(e.start) + e.start.slice(10) } });
       else await Panel.request(`/api/items/${e.item_id}`, { method: 'PATCH', body: { due_date: next(e.start) } });
       showResult('ok', `«${e.title}» pasa a mañana`);
+      await Mov.leave(li);   // sale hacia la derecha y cierra su hueco; al repintar reaparece en mañana
     }
   } catch (err) { showResult('error', err.message); }
   loadAgenda();
@@ -556,7 +595,7 @@ $('calText').addEventListener('input', () => {
 $('calForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const v = $('calText').value.trim();
-  if (!v) { $('calText').focus(); return; }
+  if (!v) { $('calText').focus(); Mov.shake($('calText')); return; }
   $('calSave').disabled = true;
   try {
     const r = await Panel.send('capture', { text: 'e: ' + v });
@@ -568,4 +607,6 @@ $('calForm').addEventListener('submit', async (ev) => {
   $('calSave').disabled = false;
 });
 
+document.querySelectorAll('.segmented').forEach(Mov.pill);
+Mov.details($('moreParent'));
 document.addEventListener('DOMContentLoaded', init);

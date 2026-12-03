@@ -388,10 +388,13 @@ def test_7_plato_doble_desde_la_interfaz(page, server, api):
     page.goto(server + "/comidas/")
     page.wait_for_function("() => typeof planState !== 'undefined' && !!planState")
     page.evaluate("switchTab('plan')")
+    # Otros tests pueden haber dejado platos en ese día, y el generador elige entre todos los primeros y segundos:
+    # se comprueba lo que añade el botón (un primero y un segundo), no qué platos son
+    platos = "(planState.dias?.[selectedDia]?.comidas?.comida?.platos?.length || 0)"
+    antes = page.evaluate(f"() => {platos}")
     page.locator("#dayPanel [data-act=doble][data-franja=comida]").click()
-    page.locator("#dayPanel .dp-plato-name", has_text="Ensalada E2E").wait_for()
+    page.wait_for_function(f"() => {platos} === {antes + 2}")
     st = page.evaluate("planState")
     dia = st["dias"][page.evaluate("selectedDia")]["comidas"]["comida"]
-    roles = {p["nombre"]: p["rol"] for p in dia["platos"]}
-    assert roles["Ensalada E2E"] == "primero" and roles["Pollo plancha E2E"] == "segundo"
+    assert sorted(p["rol"] for p in dia["platos"][antes:]) == ["primero", "segundo"]
     assert abs(dia["total"]["kcal"] - sum(p["macros"]["kcal"] for p in dia["platos"])) < 1.5

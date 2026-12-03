@@ -120,7 +120,9 @@ def test_avisar_una_vez_al_dia_a_la_hora(client):
     ids = atrasadas.a_avisar(lista, hoy9.replace(hour=9))
     assert t in ids and callada not in ids
     r = client.post("/api/items/atrasadas/avisadas", json={"ids": [t]})
-    assert r.status_code == 200
+    assert r.status_code == 200 and r.json()["claimed"] == [t]
+    # la segunda barra de Waybar que pide lo mismo no se queda con nada (no avisa dos veces)
+    assert client.post("/api/items/atrasadas/avisadas", json={"ids": [t, callada]}).json()["claimed"] == [callada]
     assert t not in atrasadas.a_avisar(atrasadas.listar("todo"), hoy9.replace(hour=15))  # no se repite hoy
     assert t not in client.get("/api/items/atrasadas", params={"contexto": "todo", "avisar": 1}).json()["avisar"]
     # otro día sí vuelve a avisar (lo avisado ayer no cuenta)

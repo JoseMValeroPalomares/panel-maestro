@@ -14,7 +14,9 @@
     return escapeHtml(text || '').split(open).join('<mark>').split(close).join('</mark>');
   }
   // Fragmento legible: sin la sintaxis de Markdown (#, **, tablas, citas…)
-  const plain = (text) => String(text || '').replace(/[#*_`>|~]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // y los enlaces [[Nota]] / [[Nota|texto]] como su texto (antes que quitar «|»)
+  const plain = (text) => String(text || '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a)
+    .replace(/[#*_`>|~]+/g, ' ').replace(/\s+/g, ' ').trim();
 
   function params() {
     return { q: $('q').value.trim(), tipo: kind, status: $('fStatus').value, category: $('fCategory').value.trim() };
@@ -241,7 +243,7 @@
     if (del) {
       const res = await api(`/api/saved-filters/${del.dataset.del}`, { method: 'DELETE' });
       loadSaved();
-      undoToast('Filtro borrado', res, loadSaved);
+      undoToast('Filtro en la papelera', res, loadSaved);
     }
   });
 

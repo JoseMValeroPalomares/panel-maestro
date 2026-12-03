@@ -198,7 +198,7 @@
       <div class="pj-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.progreso}" aria-label="Progreso de ${esc(p.nombre)}"><span style="width:${p.progreso}%"></span></div>
       <div class="pj-card-meta tiny">
         <span>${icon('milestone', 'icon-sm')}${v ? `${esc(v.nombre)}${v.fecha_objetivo ? ` · ${fmtDay(v.fecha_objetivo, false)}` : ''}` : p.ultima_version ? esc(p.ultima_version.nombre) : 'Sin versión'}</span>
-        <span class="tabular">${icon('list-todo', 'icon-sm')}${p.tareas_abiertas} abiertas</span>
+        <span class="tabular">${icon('list-todo', 'icon-sm')}${plural(p.tareas_abiertas, 'abierta')}</span>
         ${p.ideas ? `<span class="tabular">${icon('lightbulb', 'icon-sm')}${p.ideas}</span>` : ''}
         <span class="tabular">${p.progreso} %</span></div></a></li>`;
   }
@@ -231,7 +231,7 @@
             <span class="tag pj-estado" data-estado="${P.estado}">${ESTADOS[P.estado]}</span>
             ${prioTag(P.prioridad)}${datesHtml(P, P.estado === 'terminado')}
             <span>${icon('milestone', 'icon-sm')}${v ? `${esc(v.nombre)}${v.titulo ? ` · ${esc(v.titulo)}` : ''} · ${v.hechas}/${v.total}` : 'Sin versión abierta'}</span>
-            <span class="tabular">${icon('list-todo', 'icon-sm')}${P.tareas_abiertas} abiertas · ${P.tareas_hechas} hechas</span>
+            <span class="tabular">${icon('list-todo', 'icon-sm')}${plural(P.tareas_abiertas, 'abierta')} · ${plural(P.tareas_hechas, 'hecha')}</span>
             <span class="ctx-chip" translate="no"><span class="ctx-dot" style="background:${color(P.color)}"></span>#${esc(P.slug)}</span>
             ${tagsHtml(P.etiquetas)}
           </div>
@@ -245,6 +245,7 @@
       <div class="segmented pj-tabs" role="tablist" aria-label="Partes del proyecto">${TABS.map(([k, l, ic], i) => `<button type="button" role="tab" id="pjtab-${k}" data-tab="${k}" aria-selected="${k === tab}" aria-controls="pjBody" tabindex="${k === tab ? 0 : -1}" title="${l} (${i + 1})">${icon(ic, 'icon-sm')}${l}</button>`).join('')}</div>
       <div id="pjBody" class="pj-body" role="tabpanel" aria-labelledby="pjtab-${tab}"></div>`;
     root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    window.scrollFade?.(root.querySelector('.pj-tabs'));  // en el móvil las pestañas que no caben se funden en el borde
     root.querySelector('.pj-tabs').addEventListener('keydown', (e) => {  // flechas entre pestañas
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
       const i = TABS.findIndex(([k]) => k === tab), n = (i + (e.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length;
@@ -350,7 +351,7 @@
     const all = mineAll(), list = mineFiltered();
     syncUrl();
     const count = $('pjTCount');
-    if (count) count.textContent = list.length === all.length ? `${all.length} tareas` : `${list.length} de ${all.length} tareas`;
+    if (count) count.textContent = list.length === all.length ? plural(all.length, 'tarea') : `${list.length} de ${plural(all.length, 'tarea')}`;
     const mode = pref(VIEW_KEY, 'versiones');
     if (mode === 'lista') taskTable(el, list);
     else if (mode === 'cronologia') taskTimeline(el, list);
@@ -544,7 +545,7 @@
           ${v?.estado === 'cerrada' ? `<span class="tag">${icon('circle-check', 'icon-sm')}Cerrada</span>` : ''}
           ${v?.fecha_objetivo ? `<span class="small ${late ? 'is-late' : 'muted'}">${icon('calendar', 'icon-sm')}${fmtDay(v.fecha_objetivo)}</span>` : ''}
           <span class="grow"></span>
-          ${hechas ? `<button type="button" class="btn btn-ghost btn-sm pj-vsec-archive" data-archive-v="${key}" title="Manda las ${hechas} hechas de ${v ? esc(v.nombre) : 'esta sección'} al historial">${icon('archive', 'icon-sm')}<span class="hide-mobile">Al historial</span><span class="sr-only show-mobile">Mandar las hechas al historial</span></button>` : ''}
+          ${hechas ? `<button type="button" class="btn btn-ghost btn-sm pj-vsec-archive" data-archive-v="${key}" title="Manda ${hechas === 1 ? 'la hecha' : `las ${hechas} hechas`} de ${v ? esc(v.nombre) : 'esta sección'} al historial">${icon('archive', 'icon-sm')}<span class="hide-mobile">Al historial</span><span class="sr-only show-mobile">Mandar las hechas al historial</span></button>` : ''}
           <span class="small tabular muted">${hechas}/${items.length}</span>
           <span class="pj-progress pj-vsec-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Progreso de ${v ? esc(v.nombre) : 'las tareas sin versión'}"><span style="width:${pct}%"></span></span>
         </header>
@@ -709,7 +710,7 @@
       if (t.done) await Items.setDone(id, true).catch(() => {});
     }
     await refresh();
-    toast(made === n ? `${made} tareas creadas` : `${made} de ${n} tareas creadas`, { type: made === n ? 'success' : 'info' });
+    toast(made === n ? `${plural(made, 'tarea creada', 'tareas creadas')}` : `${made} de ${plural(n, 'tarea creada', 'tareas creadas')}`, { type: made === n ? 'success' : 'info' });
   }
   function pasteDialog(initial = '') {
     const dlg = document.createElement('dialog');
@@ -1201,7 +1202,7 @@
       <fieldset class="field"><legend class="field-label">Color</legend><div class="uni-colors pj-colors">${Array.from({ length: 10 }, (_, i) => `<label class="uni-color" style="--c:var(--cat-${i})"><input type="radio" name="color" value="cat-${i}" ${(p?.color || 'cat-3') === `cat-${i}` ? 'checked' : ''}><span class="sr-only">Color ${i + 1}</span></label>`).join('')}</div></fieldset>
       <label class="field"><span class="field-label">Enlaces (uno por línea: «Docs https://…»)</span><textarea name="enlaces" class="textarea" rows="2" maxlength="5000">${esc((p?.enlaces || []).map((l) => `${l.titulo} ${l.url}`).join('\n'))}</textarea></label>`, p ? 'Guardar' : 'Crear', '');
     if (!res) return;
-    if (res.fecha_inicio && res.fecha_fin && res.fecha_fin < res.fecha_inicio) { toast('El fin es anterior al inicio', { type: 'error' }); return; }
+    if (res.fecha_inicio && res.fecha_fin && res.fecha_fin < res.fecha_inicio) { toast('El fin tiene que ser después del inicio', { type: 'error' }); return; }
     const enlaces = res.enlaces.split('\n').map((l) => l.trim().match(/^(.*?)\s*(https?:\/\/\S+)$/i)).filter(Boolean).map((m) => ({ titulo: m[1] || 'Enlace', url: m[2] }));
     const body = { nombre: res.nombre.trim(), descripcion: res.descripcion, estado: res.estado, carpeta: res.carpeta.trim(), repo_url: res.repo_url.trim(), color: res.color, enlaces,
       prioridad: res.prioridad, fecha_inicio: res.fecha_inicio, fecha_fin: res.fecha_fin, etiquetas: res.etiquetas.split(',').map((t) => t.trim()).filter(Boolean) };

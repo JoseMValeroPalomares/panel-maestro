@@ -1,6 +1,6 @@
 /* ==========================================================================
    ui.js — piezas comunes de interfaz (script clásico, sin módulos)
-   Expone: icon, escapeHtml, renderMarkdown, sanitizeHtml, api, parseTime, copyText, copied, toast, openModal, closeModal, uiConfirm,
+   Expone: icon, escapeHtml, renderMarkdown, sanitizeHtml, api, parseTime, plural, scrollFade, copyText, copied, toast, openModal, closeModal, uiConfirm,
    uiPrompt, openMenu, skeletonRows, emptyState, stateView, showState, openCapture, timeAgo, CATEGORY_COLORS
    Tooltips: cualquier elemento con data-tip (y los botones de solo icono con title) muestra un globo al pasar
    el ratón o con el foco del teclado.
@@ -169,6 +169,9 @@
     }, 1800);
     return ok;
   }
+
+  // «1 tarea» / «3 tareas»: una cifra con su palabra en singular o plural (sin él salían «1 abiertas», «1 temas»…)
+  function plural(n, one, many = `${one}s`) { return `${n} ${Number(n) === 1 ? one : many}`; }
 
   // Hora escrita a mano, siempre en 24 h: «930», «9:30» o «17» → «09:30», «17:00»; vacío = sin hora; null = no se entiende
   function parseTime(v) {
@@ -1024,8 +1027,24 @@
     tipEl.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     tipEl.classList.add('is-on');
   }
+  /* Texto cortado (elipsis o line-clamp) sin título: el globo enseña el texto entero. Se mira al pasar, así vale para
+     cualquier lista que se repinte; si ya cabe (la ventana creció), el globo automático se quita. */
+  function tipTruncado(from) {
+    for (let el = from, i = 0; el && el.nodeType === 1 && i < 4; el = el.parentElement, i++) {
+      if (el.hasAttribute('title') || (el.dataset.tip && !el.hasAttribute('data-tip-auto'))) return;
+      const cs = getComputedStyle(el);
+      const linea = cs.textOverflow === 'ellipsis', clamp = cs.webkitLineClamp && cs.webkitLineClamp !== 'none';
+      if (!linea && !clamp) continue;
+      const corta = linea ? el.scrollWidth > el.clientWidth + 1 : el.scrollHeight > el.clientHeight + 1;
+      const texto = el.textContent.trim().replace(/\s+/g, ' ');
+      if (corta && texto) { el.dataset.tip = texto; el.setAttribute('data-tip-auto', ''); }
+      else if (el.hasAttribute('data-tip-auto')) { delete el.dataset.tip; el.removeAttribute('data-tip-auto'); }
+      return;
+    }
+  }
   document.addEventListener('pointerover', (e) => {
     if (e.pointerType === 'touch') return;
+    tipTruncado(e.target);
     const el = e.target.closest?.('[data-tip], [title]');
     if (!el) return;
     adoptTitle(el);
@@ -1039,10 +1058,18 @@
     if (el && !el.contains(e.relatedTarget)) hideTip();
   });
   document.addEventListener('focusin', (e) => {
-    const el = e.target.closest?.('[data-tip], [title]');
+    // Con el teclado, una fila enfocada cuyo título va cortado enseña el título entero junto al título
+    let hijo = null;
+    if (e.target.nodeType === 1 && !e.target.matches('input, textarea, select, [contenteditable]')) {
+      tipTruncado(e.target);
+      hijo = e.target.querySelector?.('.row-title, .note-title, .ellipsis, [class$="-title"]');
+      if (hijo) tipTruncado(hijo);
+    }
+    let el = e.target.closest?.('[data-tip], [title]');
+    if (!el && hijo?.hasAttribute('data-tip-auto')) el = hijo;
     if (!el) return;
     adoptTitle(el);
-    if (el.dataset.tip && el.matches(':focus-visible')) showTip(el);
+    if (el.dataset.tip && e.target.matches(':focus-visible')) showTip(el);
   });
   document.addEventListener('focusout', hideTip);
   document.addEventListener('pointerdown', hideTip, true);
@@ -1204,8 +1231,26 @@
   });
 
   /* ---------- Arranque del shell ---------- */
+  /* Barras que se desplazan en horizontal ([data-scroll-fade]): el borde por el que queda más se funde, así se ve
+     que hay más botones (la barra del editor escondía «Dividir» y los modos de vista sin ninguna señal) */
+  function scrollFade(el) {
+    if (!el || el._scrollFade) return;
+    el._scrollFade = true;
+    el.setAttribute('data-scroll-fade', '');
+    const upd = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      el.classList.toggle('fade-start', max > 2 && el.scrollLeft > 2);
+      el.classList.toggle('fade-end', max > 2 && el.scrollLeft < max - 2);
+    };
+    el.addEventListener('scroll', upd, { passive: true });
+    if (window.ResizeObserver) new ResizeObserver(upd).observe(el);
+    new MutationObserver(() => requestAnimationFrame(upd)).observe(el, { childList: true });  // barras que se rellenan por JS
+    upd();
+  }
+
   function init() {
     syncViewport();
+    document.querySelectorAll('[data-scroll-fade]').forEach(scrollFade);
     window.visualViewport?.addEventListener('resize', syncViewport);
     window.visualViewport?.addEventListener('scroll', syncViewport);  // iOS: la vista se desplaza al abrir el teclado
     window.addEventListener('resize', syncViewport);
@@ -1581,7 +1626,7 @@
   Object.assign(window, {
   dayPicker, readDays, repeatFromDays, everyNote,
     CATEGORY_COLORS, categoryIndex, categoryColor,
-    icon, escapeHtml, renderMarkdown, sanitizeHtml, timeAgo, api, parseTime, copyText, copied, toast, undoToast, openModal, closeModal, uiConfirm, uiAlert, uiPrompt,
+    icon, escapeHtml, renderMarkdown, sanitizeHtml, timeAgo, api, parseTime, plural, scrollFade, copyText, copied, toast, undoToast, openModal, closeModal, uiConfirm, uiAlert, uiPrompt,
     openMenu, closeMenu, closeAllSessions, topSlot, skeletonRows, emptyState, stateView, showState, loadFailed, setTheme, openCapture, refreshInboxBadge, wireAllDialogs, onDataChange, Prefs, uiPick, fuzzyScore,
   });
 

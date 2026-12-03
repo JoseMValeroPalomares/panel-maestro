@@ -65,7 +65,7 @@
       sub.innerHTML = `${Mov.ringHTML('rt-prog')}<span class="rt-prog-pct tabular" aria-hidden="true"></span><span class="rt-sub-text"></span>`;
     }
     const ring = sub.querySelector('.mv-ring'), pct = sub.querySelector('.rt-prog-pct');
-    sub.querySelector('.rt-sub-text').textContent = cuenta ? `${texto} · ${cuenta.done} de ${cuenta.total} bloques hechos` : texto;
+    sub.querySelector('.rt-sub-text').textContent = cuenta ? `${texto} · ${cuenta.done} de ${plural(cuenta.total, 'bloque hecho', 'bloques hechos')}` : texto;
     ring.hidden = pct.hidden = !cuenta;
     const otroDia = progFecha !== fecha;
     progFecha = fecha;
@@ -147,7 +147,11 @@
     const clasesCard = sueltas.length ? `<section class="panel rp-card rp-classes" aria-labelledby="rp-h-clases"><header class="rp-head"><div class="rp-head-main">
         <h2 id="rp-h-clases" class="rp-title">Clases</h2><p class="rp-meta tiny muted">Del calendario · se cambian en <a href="/universidad">Universidad → Horario</a></p></div></header>
         <ol class="rp-line">${sueltas.map(classHTML).join('')}</ol></section>` : '';
-    $('rtPage').innerHTML = clasesCard + data.rutinas.map(card).join('') + otras;
+    // Hay rutinas, pero ninguna toca este día: lo dice como estado vacío (antes quedaba solo la línea de «No tocan»)
+    const vacio = !data.rutinas.length && !sueltas.length ? `<section class="panel rp-empty">${emptyState({ iconName: 'repeat',
+      title: isToday ? 'Hoy no toca ninguna rutina' : 'Este día no toca ninguna rutina', text: 'Elige otro día arriba o crea una rutina para este.', compact: true })}
+      <div class="rp-empty-actions"><button type="button" class="btn" data-act="new">${icon('plus', 'icon-sm')}Nueva rutina</button></div></section>` : '';
+    $('rtPage').innerHTML = vacio + clasesCard + data.rutinas.map(card).join('') + otras;
     if (focused) $('rtPage').querySelector(focused)?.focus();  // poner varias horas seguidas con Tab
     liveRail();
     // Arrastrar (o Alt + flechas): el bloque toma la hora del sitio donde cae

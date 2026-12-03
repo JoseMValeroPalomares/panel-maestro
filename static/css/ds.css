@@ -264,6 +264,11 @@ button.sidebar-group-label:hover { color: var(--text-2); }
 .page-title { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .page-title h1 { font-size: var(--fs-22); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-actions { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; flex-shrink: 0; }
+/* Si el título y las acciones no caben en una línea, las acciones bajan a la segunda (a la derecha) en lugar de
+   cortar el título a «Rendi…» o montarse encima; donde caben, nada cambia */
+.page-header { flex-wrap: wrap; row-gap: var(--sp-2); }
+.page-title { flex-shrink: 0; max-width: 100%; }
+.page-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: var(--sp-2); max-width: 100%; }
 .page-body { position: relative; flex: 1; min-height: 0; overflow: auto; padding: var(--sp-6); }  /* relative: lo absoluto sin otro ancestro (.sr-only) no alarga el documento */
 .page-body-narrow { max-width: 1120px; margin: 0 auto; width: 100%; }
 
@@ -458,6 +463,9 @@ button.sidebar-group-label:hover { color: var(--text-2); }
 
 /* Chips de filtro */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+[data-scroll-fade].fade-end { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); }
+[data-scroll-fade].fade-start { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px); mask-image: linear-gradient(90deg, transparent, #000 48px); }
+[data-scroll-fade].fade-start.fade-end { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
 .chips-scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent); mask-image: linear-gradient(90deg, #000 92%, transparent); }
 .chips-scroll::-webkit-scrollbar { display: none; }
 .chip {
@@ -836,7 +844,7 @@ dialog.modal.modal-pick { width: min(560px, calc(100vw - 32px)); }
 .toolbar-sep { width: 1px; height: 20px; background: var(--separator); margin: 0 var(--sp-2); flex-shrink: 0; }
 
 /* ---------- Prosa (lectura de notas) ---------- */
-.prose { font-size: var(--fs-17); line-height: 1.65; color: var(--text); max-width: 72ch; }
+.prose { font-size: var(--fs-17); line-height: 1.65; color: var(--text); max-width: 72ch; overflow-wrap: break-word; }  /* una palabra o URL muy larga no se sale del texto */
 .prose > * + * { margin-top: 0.85em; }
 .prose h1 { font-size: var(--fs-34); letter-spacing: -0.028em; margin-top: 0; line-height: 1.12; }
 .prose h2 { font-size: var(--fs-22); margin-top: 1.8em; }
@@ -1309,7 +1317,7 @@ dialog.modal.palette { width: min(640px, calc(100vw - 32px)); margin: 12vh auto 
 .qf-more-body .span-all { grid-column: 1 / -1; }
 .qf-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; justify-content: flex-end; }
 .qf-actions .qf-keys { margin-right: auto; }
-.qf-keys kbd { font-size: 0.6875rem; }
+.qf-keys kbd { font-size: var(--fs-12); }
 .qf-inline { min-width: 6em; max-width: 100%; font: inherit; min-height: 28px; height: 28px; padding: 0 8px; }
 [data-inline] { cursor: text; border-radius: var(--r-xs); }
 [data-inline]:hover { background: var(--fill); }
@@ -1417,7 +1425,9 @@ a.ctx-chip:hover { background: var(--fill-strong); text-decoration: none; }
 .late-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .late-title { color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 a.late-title:hover { color: var(--accent-text); }
+@media (pointer: coarse) { .late-title { padding-block: 4px; margin-block: -4px; } }  /* toque de 30 px sin mover nada */
 .late-when { color: var(--danger-text); font-weight: 600; }
+.late-when > span { white-space: nowrap; }  /* «hace 7 días · 21 nov» se parte por el punto, nunca dentro de la fecha */
 .late-row.is-quiet .late-when { color: var(--text-2); font-weight: 500; }
 .late-actions { display: flex; gap: 2px; flex-shrink: 0; }
 .late-actions .btn { color: var(--text-2); }
@@ -1429,7 +1439,7 @@ a.late-title:hover { color: var(--accent-text); }
   .late-main { display: contents; }
   .late-title { grid-column: 1 / -1; }
   .late-meta { grid-column: 1; grid-row: 2; }
-  .late-actions { grid-column: 2; grid-row: 2; }
+  .late-actions { grid-column: 2; grid-row: 2 / span 2; }  /* junto a la fecha y a la etiqueta: sin una fila vacía al lado */
   .late-row > .ctx-chip { grid-column: 1; grid-row: 3; justify-self: start; }
 }
 .late-sheet { width: min(620px, calc(100vw - 32px)); }
@@ -1518,7 +1528,7 @@ a.run-title:hover { color: var(--accent-text); }
 .tg.is-embedded .tg-thumb { flex: 0 0 76px; aspect-ratio: 4 / 3; padding: 3px; }
 .tg-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; padding-right: 30px; }
 .tg-name { margin: 0; font-size: var(--fs-13); font-weight: 650; line-height: 1.3; }
-.tg-name .tag { font-size: 0.6875rem; padding: 0 6px; margin-left: 4px; vertical-align: 1px; }
+.tg-name .tag { font-size: var(--fs-12); padding: 0 6px; margin-left: 4px; vertical-align: 1px; }
 .tg-desc { margin: 0; color: var(--text-2); font-size: var(--fs-12); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .tg.is-embedded .tg-desc { -webkit-line-clamp: 2; }
 .tg-more { position: absolute; top: 6px; right: 6px; }
@@ -1598,7 +1608,7 @@ a.run-title:hover { color: var(--accent-text); }
       animation: tema-foco linear both; animation-timeline: view(inline); animation-range: cover; }
     .theme-option[aria-checked="true"]::after {
       content: "Actual"; position: absolute; top: -9px; left: 50%; translate: -50% 0; padding: 1px 7px; border-radius: var(--r-pill);
-      background: var(--accent); color: var(--accent-fg, var(--bg)); font-size: 11px; font-weight: 700; animation: icono-pop 520ms var(--spring-bote);
+      background: var(--accent-fill); color: var(--text-on-accent); font-size: var(--fs-12); font-weight: 700; animation: icono-pop 520ms var(--spring-bote);
     }
   }
 }

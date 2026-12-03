@@ -37,7 +37,7 @@
   async function open(id, opts = {}) {
     await Items.ready();
     const it = Items.get(id);
-    if (!it) { toast('Esa tarea ya no está', { type: 'info' }); return; }
+    if (!it) { toast('Esa tarea ya no existe', { type: 'info' }); return; }
     if (current?.dlg?.open) closeModal(current.dlg);
     const dlg = document.createElement('dialog');
     dlg.className = 'modal pj-ficha';
@@ -283,7 +283,7 @@
           let res;
           try { res = await api(`/api/items/${id}/comentarios/${c.id}`, { method: 'DELETE' }); } catch { return; }
           await loadExtras();
-          undoToast('Comentario borrado', res, loadExtras);
+          undoToast('Comentario en la papelera', res, loadExtras);
         } },
       ]);
     }));

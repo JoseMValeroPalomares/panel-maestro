@@ -197,8 +197,14 @@ def late_jobs() -> list[dict]:
     late = [by_id[i] for i in data.get("avisar") or [] if i in by_id]
     if not late:
         return []
-    # Primero se anota: si no se puede, no se avisa (mejor eso que repetirlo cada minuto)
-    pc.request("POST", "/api/items/atrasadas/avisadas", {"ids": [e["id"] for e in late]})
+    # Primero se reclama: si no se puede, no se avisa (mejor eso que repetirlo cada minuto). Con varias barras, solo
+    # avisa la que se queda cada tarea (un panel sin `claimed` es anterior: entonces, todas).
+    res = pc.request("POST", "/api/items/atrasadas/avisadas", {"ids": [e["id"] for e in late]})
+    if isinstance(res, dict) and "claimed" in res:
+        mias = set(res["claimed"] or [])
+        late = [e for e in late if e["id"] in mias]
+        if not late:
+            return []
     for e in late[:LATE_MAX]:
         spawn("--atrasada", json.dumps(e, ensure_ascii=False))
     if late[LATE_MAX:]:

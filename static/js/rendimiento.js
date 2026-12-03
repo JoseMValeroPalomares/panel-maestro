@@ -77,7 +77,7 @@
   /* ---------- Hoy ---------- */
   async function loadToday() {
     try { P = await api(`/api/rendimiento/panel?fecha=${fecha}`, { quiet: true }); } catch {
-      showState($('rdToday'), loadFailed('No se pudo cargar', true), loadToday);
+      showState($('rdToday'), loadFailed('No se pudo cargar el día', true), loadToday);
       return;
     }
     $('rdLogLabel').textContent = P.registrado ? 'Editar el día' : 'Registrar';
@@ -218,7 +218,7 @@
     skeleton($('rdWeek'));
     let S;
     try { S = await api(`/api/rendimiento/serie?dias=${rango}&hasta=${fecha}`, { quiet: true }); } catch {
-      showState($('rdWeek'), loadFailed('No se pudo cargar', true), loadWeek);
+      showState($('rdWeek'), loadFailed('No se pudo cargar la evolución', true), loadWeek);
       return;
     }
     $('rdRangeLabel').textContent = `${asDate(S.desde).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} – ${asDate(S.hasta).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`;
@@ -313,7 +313,7 @@
     skeleton($('rdAudit'));
     let H;
     try { [IA, H] = await Promise.all([api('/api/rendimiento/ia/estado', { quiet: true }), api('/api/rendimiento/ia/historial', { quiet: true })]); } catch {
-      showState($('rdAudit'), loadFailed('No se pudo cargar', true), loadAudit);
+      showState($('rdAudit'), loadFailed('No se pudo cargar la auditoría', true), loadAudit);
       return;
     }
     const sinClaves = !IA.configurados;
@@ -400,7 +400,7 @@
     skeleton($('rdExams'));
     let A;
     try { A = (await api('/api/rendimiento/examenes', { quiet: true })).asignaturas; } catch {
-      showState($('rdExams'), loadFailed('No se pudo cargar', true), loadExams);
+      showState($('rdExams'), loadFailed('No se pudieron cargar los exámenes', true), loadExams);
       return;
     }
     if (!A.length) {
@@ -446,7 +446,7 @@
     skeleton($('rdCorr'), 1);
     let C;
     try { C = await api('/api/rendimiento/correlaciones', { quiet: true }); } catch {
-      showState($('rdCorr'), loadFailed('No se pudo cargar', true), loadCorr);
+      showState($('rdCorr'), loadFailed('No se pudieron cargar las correlaciones', true), loadCorr);
       return;
     }
     if (!C.suficiente) {

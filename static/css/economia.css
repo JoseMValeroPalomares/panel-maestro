@@ -98,3 +98,5 @@
 .ec-fac-sub { display: flex; align-items: center; gap: 6px; }
 .ec-facturas .panel-header h2 { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ec-movs .panel-header { position: relative; }  /* las etiquetas .sr-only de la cabecera no alargan el documento en el móvil */
+/* El resumen del mes no va pegado a las tarjetas (en Hoy lo separa el hueco de su columna) */
+.page-economia #ecSub { margin-bottom: var(--sp-3); }

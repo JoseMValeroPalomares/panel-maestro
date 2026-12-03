@@ -66,8 +66,8 @@
 .note-row[aria-current="true"] .icon { color: var(--text-on-accent); }
 .note-row .note-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-row .icon { width: 13px; height: 13px; color: var(--text-3); }
-mark { background: rgba(255, 204, 0, 0.35); color: inherit; border-radius: 3px; padding: 0 1px; }
-.note-row[aria-current="true"] mark { background: rgba(255, 255, 255, 0.28); }
+mark { background: var(--warning-soft); color: inherit; border-radius: 3px; padding: 0 1px; }  /* como en Buscar y la paleta */
+.note-row[aria-current="true"] mark { background: color-mix(in srgb, var(--text-on-accent) 22%, transparent); }
 
 /* ---------- Panel de nota ---------- */
 .note-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-elev); }
@@ -418,3 +418,8 @@ dialog.modal.modal-newnote { width: min(620px, calc(100vw - 32px)); overflow: vi
 .wiki-peek-text { font-size: var(--fs-13); line-height: 1.5; color: var(--text-2); margin-top: var(--sp-2) !important;
   display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .wiki-peek { transition: none; scale: 1; } }
+/* Esqueleto de la portada mientras llega /api/notes-home */
+.nh-loading { width: min(700px, 100%); align-self: start; padding: var(--sp-8) var(--sp-6); display: grid; gap: var(--sp-3); grid-template-columns: 1fr 1fr; }
+.nh-loading .skeleton-title, .nh-loading .skeleton-line { grid-column: 1 / -1; }
+.nh-loading .skeleton-line { width: 30%; }
+#charCount { white-space: nowrap; flex-shrink: 0; }  /* «215 palabras» en una línea dentro de la barra */

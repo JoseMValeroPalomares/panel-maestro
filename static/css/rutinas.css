@@ -72,8 +72,8 @@
 
 @media (max-width: 767px) {
   .page-rutinas .page-header { flex-wrap: wrap; row-gap: var(--sp-2); }
-  .page-rutinas .page-actions { flex: 1 1 100%; margin-left: 0; }
-  .page-rutinas .rp-days { flex: 1; }
+  .page-rutinas .page-actions { flex: 1 1 100%; margin-left: 0; flex-wrap: nowrap; justify-content: flex-start; }
+  .page-rutinas .rp-days { flex: 1; min-width: 0; }
   .rp-days > button { flex: 1; min-width: 0; }
   .rp-card { padding: var(--sp-3) var(--sp-3) var(--sp-2); }
   .rp-step, .rp-gap { grid-template-columns: 54px 18px minmax(0, 1fr); column-gap: 6px; }

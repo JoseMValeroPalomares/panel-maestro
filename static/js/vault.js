@@ -509,7 +509,7 @@ document.getElementById('editForm').addEventListener('submit', async (e) => {
 /* ---------- Eliminar ---------- */
 async function deleteResource(id) {
     const r = allResources.find(x => x.id === id);
-    const ok = await uiConfirm('¿Eliminar este recurso?', r?.title || r?.url || '', { confirmLabel: 'Eliminar', danger: true });
+    const ok = await uiConfirm('¿Eliminar este recurso?', `${r?.title || r?.url ? `«${r.title || r.url}» irá` : 'Irá'} a la papelera durante 30 días.`, { confirmLabel: 'Eliminar', danger: true });
     if (!ok) return;
     // A la papelera: «Deshacer» lo devuelve tal cual (mismo id, orden, visto y descripción)
     const res = await api(`/api/resources/${id}`, { method: 'DELETE' });

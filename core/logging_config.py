@@ -32,6 +32,9 @@ def setup_logging() -> logging.Logger:
         root.warning("No se pudo crear el log en %s; solo consola", config.LOGS_DIR)
 
     root.propagate = False
+    # qh3 (HTTP/3 de niquests, que usa caldav con iCloud) avisa en WARNING de cada keepalive que el servidor cierra:
+    # es lo normal y llenaba el journal. Sus errores de verdad siguen saliendo.
+    logging.getLogger("quic").setLevel(logging.ERROR)
     _configured = True
     return root
 

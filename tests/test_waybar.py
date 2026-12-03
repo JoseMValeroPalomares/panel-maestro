@@ -197,6 +197,24 @@ def test_atrasadas_se_anotan_y_se_lanzan_una_por_tarea(monkeypatch):
     assert json.loads(lanzadas[-1][1]) == [12]
 
 
+def test_atrasadas_con_dos_barras_solo_avisa_la_que_reclama(monkeypatch):
+    lanzadas = []
+    otra = {**ATRASADA, "id": 8, "title": "Otra"}
+
+    def req(method, path, body=None):
+        if method == "GET":
+            return {"atrasadas": [ATRASADA, otra], "avisar": [7, 8]}
+        return {"status": "success", "claimed": [8]}  # la 7 ya la reclamó la otra barra
+
+    monkeypatch.setattr(pa.pc, "request", req)
+    monkeypatch.setattr(pa, "spawn", lambda *a: lanzadas.append(a))
+    assert [e["id"] for e in pa.late_jobs()] == [8]
+    assert [json.loads(a[1])["id"] for a in lanzadas] == [8]
+    lanzadas.clear()
+    monkeypatch.setattr(pa.pc, "request", lambda m, p, b=None: req(m, p) if m == "GET" else {"claimed": []})
+    assert pa.late_jobs() == [] and lanzadas == []
+
+
 def test_sin_nada_que_avisar_no_anota_ni_lanza(monkeypatch):
     llamadas = []
     monkeypatch.setattr(

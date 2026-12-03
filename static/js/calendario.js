@@ -291,7 +291,7 @@
     f.addEventListener('submit', (e) => {
       e.preventDefault();
       const start = Number(f.start.value), end = Number(f.end.value);
-      if (end <= start) { toast('El final tiene que ir después del principio', { type: 'info' }); return; }
+      if (end <= start) { toast('El fin tiene que ser después del inicio', { type: 'info' }); return; }
       Calendar.setHourSize(f.size.value);
       Calendar.setHours(start, end);
       closeModal(dlg);
@@ -386,7 +386,7 @@
     });
     if (!name?.trim()) return;
     const r = await api('/api/day-templates', { method: 'POST', body: { name: name.trim(), day } });
-    toast(`Plantilla guardada: ${r.eventos} eventos y bloques, ${r.comidas} platos`);
+    toast(`Plantilla guardada: ${plural(r.eventos, 'evento o bloque', 'eventos y bloques')}, ${plural(r.comidas, 'plato')}`);
   }
   // La galería común (plantillas.js): las de serie y las tuyas, con miniatura; aplica al día que se está viendo
   function applyDayTemplate() { Plantillas.open({ tab: 'dia', day: dayShown() }); }

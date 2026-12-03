@@ -21,7 +21,7 @@
         aria-label="${esc(t.title)}, ${hace(t.dias)}${t.callada ? ', callada hasta mañana' : ''}">
       <div class="late-main">
         <a class="late-title" href="${esc(t.href)}">${esc(t.title)}</a>
-        <span class="late-meta tiny">${t.parent ? `<span class="muted">${esc(t.parent)} ·</span> ` : ''}<span class="late-when tabular">${hace(t.dias)} · ${fecha(t.due_date, { day: 'numeric', month: 'short' })}${t.due_time ? ` ${t.due_time}` : ''}</span>${t.callada ? ' <span class="muted">· callada hasta mañana</span>' : ''}</span>
+        <span class="late-meta tiny">${t.parent ? `<span class="muted">${esc(t.parent)} ·</span> ` : ''}<span class="late-when tabular"><span>${hace(t.dias)}</span> · <span>${fecha(t.due_date, { day: 'numeric', month: 'short' })}${t.due_time ? ` ${t.due_time}` : ''}</span></span>${t.callada ? ' <span class="muted">· callada hasta mañana</span>' : ''}</span>
       </div>
       ${window.Ctx ? Ctx.chip(t, { link: false }) : ''}
       <div class="late-actions" role="group" aria-label="Acciones">

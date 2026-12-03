@@ -2,8 +2,12 @@
 checklist, subtareas, comentarios y adjuntos; versiones con título; registro de cambios; atajos."""
 
 import uuid
+from datetime import date, timedelta
 
 import pytest
+
+# Relativa a hoy: creada y vencida el mismo día, la cronología la pinta como hito (sin barra ni texto)
+_EN_UNA_SEMANA = (date.today() + timedelta(days=7)).isoformat()
 
 
 @pytest.fixture()
@@ -37,7 +41,7 @@ def proyecto(api):
     ).json()
     ids = [
         api.post("/api/items", json={"text": t, "type": "tarea", "proyecto_id": p["id"], **extra}).json()["id"]
-        for t, extra in (("Diseñar columnas", {"priority": "alta", "due_date": "2026-11-20"}), ("Escribir docs", {}))
+        for t, extra in (("Diseñar columnas", {"priority": "alta", "due_date": _EN_UNA_SEMANA}), ("Escribir docs", {}))
     ]
     api.patch(f"/api/items/{ids[0]}", json={"version_id": v["id"]})
     return {**p, "version": v["id"], "tareas": ids}

@@ -5,9 +5,38 @@ import time
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
+# Animaciones finitas en marcha sobre el elemento o sus antepasados (FLIP de una fila, entrada de una lista…)
+_MOVING = """el => { for (let n = el; n; n = n.parentElement)
+  if (n.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity))
+    return true;
+  return false; }"""
+
+
+def wait_still(page, *selectors, timeout=3_000):
+    """Espera a que los elementos dejen de moverse: medir una fila a mitad de su animación (p. ej. el FLIP tras
+    reordenar) da una caja que ya no es la suya y el ratón acaba bajando sobre la de al lado."""
+    deadline = time.monotonic() + timeout / 1000
+    while any(page.locator(s).first.evaluate(_MOVING) for s in selectors):
+        if time.monotonic() > deadline:
+            return
+        page.wait_for_timeout(30)
+
+
+def _lejos_del_borde(page, source, target):
+    """Centra el origen en su contenedor (y, si así el destino queda fuera, lo trae a la vista): con listas largas (la
+    suite completa llena el Baúl y las Notas) la fila quedaba junto al borde y el arrastre caía en la zona de
+    autodesplazamiento de sortable.js, que movía la lista bajo el puntero."""
+    page.locator(source).first.evaluate("e => e.scrollIntoView({ block: 'center', behavior: 'instant' })")
+    page.locator(target).first.evaluate(
+        """e => { const r = e.getBoundingClientRect();
+          if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }"""
+    )
+
 
 def mouse_drag(page, source, target, where="top", during=None):
     """Arrastra `source` (selector) hasta `target`; where = top | bottom | center."""
+    _lejos_del_borde(page, source, target)
+    wait_still(page, source, target)
     a = page.locator(source).first.bounding_box()
     b = page.locator(target).first.bounding_box()
     page.mouse.move(a["x"] + a["width"] / 2, a["y"] + 12)
@@ -24,6 +53,8 @@ def mouse_drag(page, source, target, where="top", during=None):
 
 def touch_drag(page, source, target, where="top", hold_ms=450):
     """Pulsación larga y arrastre con el dedo (eventos táctiles reales por CDP)."""
+    _lejos_del_borde(page, source, target)
+    wait_still(page, source, target)
     cdp = page.context.new_cdp_session(page)
     a = page.locator(source).first.bounding_box()
     b = page.locator(target).first.bounding_box()

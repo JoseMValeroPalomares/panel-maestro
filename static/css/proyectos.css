@@ -19,7 +19,8 @@
 .pj-progress { height: 6px; border-radius: var(--r-xs); background: var(--fill); overflow: hidden; }
 .pj-progress > span { display: block; height: 100%; border-radius: var(--r-xs); background: var(--pj, var(--tile-proyectos)); transition: width var(--dur) var(--ease-out); }
 .pj-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); color: var(--text-2); }
-.pj-card-meta > span { display: inline-flex; align-items: center; gap: 4px; }
+.pj-card-meta > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.pj-card-meta > .ctx-chip { white-space: normal; overflow-wrap: anywhere; }
 
 /* Cabecera de un proyecto */
 .pj-head { --pj: var(--tile-proyectos); display: flex; gap: var(--sp-4); align-items: flex-start; padding: var(--sp-4); margin-bottom: var(--sp-4);
@@ -81,7 +82,7 @@
 
 @media (max-width: 767px) {
   .pj-kanban { grid-template-columns: minmax(0, 1fr); overflow: visible; }
-  .pj-head { flex-direction: column; }
+  .pj-head { flex-direction: column; align-items: stretch; }  /* la cabecera no crece con un nombre o etiqueta sin espacios */
   .pj-capture { flex-wrap: wrap; }
   .pj-capture .input { flex-basis: 100%; }
 }

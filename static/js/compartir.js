@@ -117,7 +117,7 @@
       }).catch((err) => ({ error: err?.status === 409 ? 'dup' : (err?.message || 'error') }));
       if (res?.error === 'dup' || res?.error === 'URL ya existe') {
         closeModal(dlg);
-        toast('Ese enlace ya estaba en el Baúl', { type: 'info' });
+        toast('Ese enlace ya está en el Baúl', { type: 'info' });
         done('Ya estaba en el Baúl.', '/vault');
         return;
       }

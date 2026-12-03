@@ -27,7 +27,7 @@
     const n = (k, one, many) => `<b class="tabular">${k}</b> ${k === 1 ? one : many}`;
     $('revStats').innerHTML = `<p>${n(w.hechas.length, 'completada', 'completadas')} · ${n(w.rutinas.length, 'rutina cumplida', 'rutinas cumplidas')} · ${n(w.creadas, 'creada', 'creadas')}</p>
       <div class="rev-bars" role="img" aria-label="Completadas por día: ${days.map(([d, v], i) => `${DOW[i]} ${v.hechas}`).join(', ')}">
-        ${days.map(([d, v], i) => `<div class="rev-day" title="${fmt(d, { weekday: 'long', day: 'numeric' })}: ${v.hechas} completadas, ${v.rutinas} rutinas">
+        ${days.map(([d, v], i) => `<div class="rev-day" title="${fmt(d, { weekday: 'long', day: 'numeric' })}: ${plural(v.hechas, 'completada')}, ${plural(v.rutinas, 'rutina')}">
           <span class="rev-val tabular">${v.hechas || ''}</span><span class="rev-bar" style="height:${Math.round(v.hechas / max * 100)}%"></span>
           <span class="rev-dow">${DOW[i]}</span><span class="rev-rut tiny tabular">${v.rutinas ? `${v.rutinas} rut.` : ''}</span></div>`).join('')}</div>`;
     const group = (list) => {

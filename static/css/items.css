@@ -105,7 +105,8 @@
 .il-chip { display: inline-flex; align-items: center; gap: 3px; }
 .il-due.is-late { color: var(--danger-text); font-weight: 600; }
 .il-due.is-today { color: var(--warning-text); font-weight: 600; }
-.tag.prio[data-prio="alta"] { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger-text); }
+/* 50 % (no el 60 % de --danger-text): sobre una tarjeta de Everforest el 60 % se quedaba en 4,45:1 */
+.tag.prio[data-prio="alta"] { background: color-mix(in srgb, var(--danger) 14%, transparent); color: color-mix(in srgb, var(--danger) 50%, var(--text)); }
 /* Prioridad: solo la alta llama la atención; media y baja informan sin color (casi todo era «media» en naranja) */
 .tag.prio[data-prio="media"] { background: transparent; color: var(--text-2); padding-inline: 2px; }
 .tag.prio[data-prio="baja"] { background: transparent; color: var(--text-3); padding-inline: 2px; }
@@ -484,7 +485,7 @@ button.tag.prio:hover { background: var(--fill-strong); }
 .capture-days { flex-wrap: wrap; }
 .capture-time { width: 6.5em; }
 .capture-tokens { margin: 0; }
-.capture-tokens code { font-size: 0.6875rem; }
+.capture-tokens code { font-size: var(--fs-12); }
 .inbox-sidebar .capture-opt-row { gap: var(--sp-2); }
 
 /* Micro-interacciones (Fase 5): animaciones comunes en ds.css. --anim-t = lo ya pasado (en negativo): si la lista se

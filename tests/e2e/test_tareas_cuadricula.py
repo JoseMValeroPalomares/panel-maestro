@@ -374,7 +374,7 @@ def _matriz(page, server):
 def _visibles(page, n=9):
     return page.locator(".il-list > .il-item").evaluate_all(
         "(l, n) => l.map((e) => { const r = e.getBoundingClientRect(); return { id: Number(e.dataset.id), x: r.x, y: r.y, w: r.width, h: r.height }; })"
-        ".filter((r) => r.y > 0 && r.y + r.h < 640).slice(0, n)",
+        ".filter((r) => r.y > 0 && r.y + r.h < innerHeight).slice(0, n)",
         n,
     )
 

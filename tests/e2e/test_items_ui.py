@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.helpers import touch_drag
+from tests.e2e.helpers import touch_drag, wait_still
 
 SHOTS = os.environ.get("PANEL_SHOTS")
 CARD = '.il-item[data-id="{}"]'
@@ -71,7 +71,24 @@ def _texto(page, i):
 # ─────────── 1. Crear desde cada punto de entrada ───────────
 
 
-def test_1_crear_desde_cada_punto_de_entrada(context, server, api):
+def _guardar_plan(api, nota, contenido):
+    """Guarda «Plan E2E» con sus metadatos (GET da las etiquetas como texto; POST las quiere en lista)."""
+    tags = nota["tags"] if isinstance(nota["tags"], list) else [t for t in nota["tags"].split(",") if t.strip()]
+    body = {k: nota[k] for k in ("title", "category", "status")}
+    r = api.post("/api/notes/plan-e2e", json={**body, "tags": tags, "content": contenido})
+    assert r.status_code == 200, r.text
+
+
+@pytest.fixture()
+def nota_intacta(api):
+    """Deja «Plan E2E» como estaba: una casilla de más empuja los grupos de debajo hacia el borde de la ventana y los
+    arrastres de los tests siguientes acaban en la zona de autodesplazamiento."""
+    antes = api.get("/api/notes/plan-e2e").json()
+    yield
+    _guardar_plan(api, antes, antes["content"])
+
+
+def test_1_crear_desde_cada_punto_de_entrada(context, server, api, nota_intacta):
     _limpiar(api)
     inbox, tareas = context.new_page(), context.new_page()
     _abrir(inbox, server, "/inbox")
@@ -167,6 +184,7 @@ def test_2_reordenar_en_tareas_persiste_y_se_ve_en_el_inbox(page, server, api):
 
 def _arrastrar(page, src, target, where="top", during=None):
     """Como mouse_drag, pero mide el destino ya empezado el arrastre (la lista se reacomoda al ocultar el origen)."""
+    wait_still(page, src, target)  # la tarjeta del arrastre anterior puede estar aún aterrizando
     a = page.locator(src).first.bounding_box()
     page.mouse.move(a["x"] + min(40, a["width"] / 2), a["y"] + 8)
     page.mouse.down()
@@ -190,6 +208,7 @@ def _drop_como_paso(page, src, parent, during=None, sobre="> .il-row"):
     """Arrastra src y lo suelta sobre el centro de la tarjeta parent (= meterlo como paso). `sobre` elige
     la zona de parent: su fila (por defecto) o su lista de pasos («> .il-children»), que no se mueve
     cuando el hueco del arrastre empuja la tarjeta."""
+    wait_still(page, card(src), card(parent))
     a = page.locator(f"{card(src)} > .il-row .il-text").bounding_box()
     page.mouse.move(a["x"] + 10, a["y"] + 6)
     page.mouse.down()
@@ -350,8 +369,11 @@ def test_5_contadores_y_listados_iguales_entre_pestanas(context, server, api):
 # ─────────── Teclado, lote, táctil ───────────
 
 
-def test_teclado_editar_marcar_mover_y_anidar(page, server, api):
+def test_teclado_editar_marcar_mover_y_anidar(page, server, api, nota_intacta):
     _limpiar(api)
+    # Alt+→ pasa por las notas con casillas: «Plan E2E» tiene que tener alguna, la dejen o no los tests de antes
+    n = api.get("/api/notes/plan-e2e").json()
+    _guardar_plan(api, n, n["content"].rstrip("\n") + "\n- [ ] Casilla para el teclado\n")
     a, b = _nuevo(api, "Tecla a"), _nuevo(api, "Tecla b")
     _abrir(page, server, "/tareas")
     assert _orden(page) == [b, a]

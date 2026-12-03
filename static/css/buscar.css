@@ -37,3 +37,5 @@
 .ctx-note[hidden] { display: none; }
 @media (max-width: 479px) { .ctx-note { align-items: start; } .ctx-note .icon { margin-top: 2px; } .ctx-note .btn { grid-column: 2; justify-self: start; margin-left: calc(-1 * var(--sp-3)); } }
 .result-group .row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+/* La flecha de cada resultado, centrada en la fila (el texto va arriba para que los extractos largos no bailen) */
+.result-list .list-row > .icon:last-child { align-self: center; }

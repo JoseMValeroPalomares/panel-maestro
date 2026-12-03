@@ -86,7 +86,7 @@
   const FTS_GROUPS = [['notes', 'notebook-pen'], ['items', null], ['resources', null], ['events', 'calendar']];
   const FTS_MAX = 6;
   let fts = { q: '', rows: [] }, ftsTimer = null, ftsSeq = 0;
-  const marked = (t, [o, c]) => escapeHtml(String(t || '').replace(/[#*_`>|~]+/g, ' ').replace(/\s+/g, ' ').trim()).split(o).join('<mark>').split(c).join('</mark>');
+  const marked = (t, [o, c]) => escapeHtml(String(t || '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a).replace(/[#*_`>|~]+/g, ' ').replace(/\s+/g, ' ').trim()).split(o).join('<mark>').split(c).join('</mark>');
   function ftsRows(data) {
     const m = data.marks || ['\u0002', '\u0003'];
     const rows = [];
@@ -118,10 +118,18 @@
     if (!q.trim()) return all.filter((c) => c.group === 'Acciones');
     const found = all.map((c) => ({ c, s: Math.max(fuzzyScore(q, c.label) * 1.2, fuzzyScore(q, c.sub || '') * 0.5) + (c.boost || 0) - (c.penalty || 0) }))
       .filter((r) => r.s > (r.c.boost || 0) - (r.c.penalty || 0)).sort((a, b) => b.s - a.s).slice(0, 60).map((r) => r.c);
-    const seen = new Set(found.slice(0, 12).map((c) => c.href).filter(Boolean));
+    // Cada grupo junto (en el orden de su mejor resultado): sin juntarlos, «Acciones» o «Platos» salían dos veces
+    const byGroup = new Map();
+    found.forEach((c) => { if (!byGroup.has(c.group)) byGroup.set(c.group, []); byGroup.get(c.group).push(c); });
+    const grouped = [...byGroup.values()].flat();
+    // Lo de «Dentro del texto» va tras los ~12 mejores, sin partir un grupo corto
+    let cut = Math.min(12, grouped.length);
+    while (cut < grouped.length && cut < 20 && grouped[cut].group === grouped[cut - 1].group) cut++;
+    if (cut < grouped.length && grouped[cut].group === grouped[cut - 1].group) cut = 12;  // grupo largo: se parte a los 12
+    const seen = new Set(grouped.slice(0, cut).map((c) => c.href).filter(Boolean));
     const inText = fts.q === q.trim() ? fts.rows.filter((r) => !seen.has(r.href)).slice(0, FTS_MAX) : [];
     // Siempre, al final: la búsqueda completa en /buscar (agrupada por tipo, con filtros)
-    return [...found.slice(0, 12), ...inText, ...found.slice(12), { group: 'Texto completo', label: `Ver todos los resultados de «${q.trim()}»`, icon: 'file-search',
+    return [...grouped.slice(0, cut), ...inText, ...grouped.slice(cut), { group: 'Texto completo', label: `Ver todos los resultados de «${q.trim()}»`, icon: 'file-search',
       run: go(`/buscar?q=${encodeURIComponent(q.trim())}`) }];
   }
 

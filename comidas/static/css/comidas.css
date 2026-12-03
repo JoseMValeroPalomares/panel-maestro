@@ -98,8 +98,10 @@
 .day-panel .panel-header h2 { font-size: var(--fs-20); }
 .dp-summary { font-size: var(--fs-15); color: var(--text-2); }
 .dp-summary b { color: var(--text); }
-.meters { display: flex; flex-direction: column; gap: var(--sp-2); }
-.meter-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); font-size: var(--fs-13); }
+/* Una sola rejilla para todas las filas: las barras acaban a la vez aunque las cifras midan distinto */
+.meters { display: grid; grid-template-columns: 76px minmax(0, 1fr) max-content; align-items: center; column-gap: var(--sp-3); row-gap: var(--sp-2); font-size: var(--fs-13); }
+.meter-row { display: contents; }
+.meter-row .meter-value { text-align: right; }
 .meter-label { color: var(--text-2); font-weight: 500; }
 .meter-value { color: var(--text-2); white-space: nowrap; }
 .meter-value b { color: var(--text); font-weight: 600; }
@@ -137,7 +139,7 @@
 .thumb-icon[data-franja="cena"] { background: #b4befe; }
 .thumb-sm .icon { width: 17px; height: 17px; }
 
-.week-summary .meters { gap: var(--sp-3); }
+.week-summary .meters { row-gap: var(--sp-3); }
 
 /* ---------- Platos ---------- */
 .list-toolbar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-3); }
@@ -298,11 +300,11 @@
   .week-nav { width: 100%; justify-content: space-between; }
   .week-label { flex: 1; min-width: 0; }
   .plan-toolbar .segmented { flex: 1; }
-  .plan-toolbar .segmented > button { flex: 1; justify-content: center; }
+  .plan-toolbar .segmented > button { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding-inline: var(--sp-2); }
   #btnGenerate span { display: none; }
   .list-toolbar .btn-primary span, .list-toolbar .btn-tinted span { display: none; }
   .list-toolbar .btn-primary, .list-toolbar .btn-tinted { width: var(--touch); padding: 0; }
-  .meter-row { grid-template-columns: 68px minmax(0, 1fr) auto; gap: var(--sp-2); }
+  .meters { grid-template-columns: 68px minmax(0, 1fr) max-content; column-gap: var(--sp-2); }
   .form-grid, .goals-form { grid-template-columns: minmax(0, 1fr); }
   /* Cada ingrediente es una tarjeta: nombre arriba; cantidad, unidad, kcal y quitar debajo */
   .ing-rows { gap: var(--sp-3); }
@@ -421,7 +423,8 @@
 
 /* ---------- P-10 · Modo cocina ---------- */
 .cp-done { display: inline-flex; vertical-align: -2px; margin-left: 4px; color: var(--tile-comidas); }
-.tag-done { display: inline-flex; align-items: center; gap: 3px; margin-left: var(--sp-2); color: color-mix(in srgb, var(--tile-comidas) 50%, var(--text)); }
+/* 25 % del verde: con el 50 % se quedaba en 4,08:1 sobre .tag en Latte; así el peor tema (Latte) da 4,76:1 */
+.tag-done { display: inline-flex; align-items: center; gap: 3px; margin-left: var(--sp-2); color: color-mix(in srgb, var(--tile-comidas) 25%, var(--text)); }
 dialog.modal.cook {
   width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; inset: 0; border-radius: 0;
   background: var(--bg); box-shadow: none;

@@ -43,7 +43,7 @@ MOCK = """(() => {
       async remove(k) { const s = read(); [].concat(k).forEach((x) => delete s[x]); write(s); },
     } },
     tabs: { query: async () => [init.tab], executeScript: async (o) => [String((o && o.code) || '').includes('panel-progress') ? init.progress : init.selection], create: async (o) => __calls.push(['tab', o.url]) },
-    runtime: { getManifest: () => ({ version: '2.11.0' }), getURL: (p) => 'http://ext.test/' + p, sendMessage: async (m) => __calls.push(['msg', m.type]), openOptionsPage: async () => __calls.push(['options']),
+    runtime: { getManifest: () => ({ version: '2.12.0' }), getURL: (p) => 'http://ext.test/' + p, sendMessage: async (m) => __calls.push(['msg', m.type]), openOptionsPage: async () => __calls.push(['options']),
                onMessage: ev(), onStartup: ev(), onInstalled: ev('installed') },
     permissions: {
       contains: async ({ origins }) => origins.every(has),
@@ -740,7 +740,7 @@ def test_detectar_encuentra_el_panel_y_manda_el_latido(nocors, server, api):
         assert store_of(page)["baseUrl"] == server
         page.wait_for_function("(JSON.parse(localStorage.getItem('__ext_store')).panelUrls || []).length > 0")
         ext = api.get("/api/red").json()["extension"]
-        assert ext["conocida"] and ext["version"] == "2.11.0" and ext["url"] == server
+        assert ext["conocida"] and ext["version"] == "2.12.0" and ext["url"] == server
         if SHOTS:
             page.screenshot(path=f"{SHOTS}/ext-opciones-detectar.png", full_page=True)
         assert not errors, errors

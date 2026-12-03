@@ -7,7 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => escapeHtml(String(s ?? ''));
   const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
-  const money = (n) => eur.format(n || 0);
+  const money = (n) => eur.format(n || 0).replace('-', '−');  // el signo menos, como en los movimientos («−20,00 €»), no el guion
   const pad = (n) => String(n).padStart(2, '0');
   const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   const shift = (m, k) => { const [y, mm] = m.split('-').map(Number); const i = y * 12 + mm - 1 + k; return `${Math.floor(i / 12)}-${pad(i % 12 + 1)}`; };

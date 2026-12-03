@@ -24,12 +24,19 @@
   }
 
   const when = (ts) => (ts ? `${timeAgo(ts)} · ${new Date(ts * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` : 'nunca');
+  // «Último contacto» es de una conexión; las copias dicen «Última copia» y, si no hay ninguna, solo el detalle
+  const sub = (i) => {
+    const detail = i.detail ? String(i.detail).slice(0, 140) : '';
+    const copia = /^backup/.test(i.key || '');
+    if (copia && !i.last_ok && detail) return detail;
+    return `${copia ? 'Última copia' : i.key === 'notes-guard' ? 'Detectado' : 'Último contacto'}: ${when(i.last_ok)}${detail ? ` · ${detail}` : ''}`;
+  };
   let dlg = null;
   function paint() {
     dlg.querySelector('.status-list').innerHTML = last.items.map((i) => `<li class="status-row" data-state="${i.state}">
         <span class="tile tile-sm" data-section="gestion" aria-hidden="true">${icon(i.icon, 'icon-sm')}</span>
         <span class="row-main"><span class="row-title">${escapeHtml(i.name)} <span class="status-pill" data-state="${GOOD.has(i.state) ? 'ok' : i.state === 'error' || i.state === 'sin-copias' ? 'error' : 'warn'}">${escapeHtml(i.label)}</span></span>
-          <span class="row-sub">Último contacto: ${escapeHtml(when(i.last_ok))}${i.detail ? ` · ${escapeHtml(String(i.detail).slice(0, 140))}` : ''}</span></span>
+          <span class="row-sub">${escapeHtml(sub(i))}</span></span>
         ${i.action ? `<button type="button" class="btn btn-sm" data-act-url="${escapeHtml(i.action.url)}" data-act-method="${i.action.method}">${escapeHtml(i.action.label)}</button>` : ''}</li>`).join('');
   }
   async function open() {

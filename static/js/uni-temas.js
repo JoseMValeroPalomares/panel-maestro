@@ -105,7 +105,7 @@
     if (!res) return;
     let r;
     try { r = await api(`/api/uni/asignaturas/${a.id}/escaneo`, { method: 'POST', body: res }); } catch { return; }
-    const partes = [r.creados && `${r.creados} temas creados`, r.fusionados && `${r.fusionados} fusionados`, r.descartados && `${r.descartados} descartados`,
+    const partes = [r.creados && plural(r.creados, 'tema creado', 'temas creados'), r.fusionados && `${r.fusionados} fusionados`, r.descartados && `${r.descartados} descartados`,
       r.recuperados && `${r.recuperados} vuelven a proponerse`, r.por_confirmar && `${r.por_confirmar} para luego`].filter(Boolean);
     toast(`${a.codigo}: ${partes.join(', ') || 'sin cambios'}`);
     Uni.load();
