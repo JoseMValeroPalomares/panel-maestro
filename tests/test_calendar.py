@@ -161,9 +161,10 @@ def test_papelera(client):
 def test_recordatorios(client):
     from datetime import datetime
 
+    from app.calendar import TZ
     from app.reminders import due
 
-    now = datetime.now().replace(second=0, microsecond=0)
+    now = datetime.now(TZ).replace(tzinfo=None, second=0, microsecond=0)
     client.post(
         "/api/calendar/events",
         json={"title": "Aviso pronto", "start": (now + timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M")},

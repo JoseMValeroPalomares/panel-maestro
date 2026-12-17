@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from app.calendar import TZ
 from tests.conftest import TEST_API_TOKEN
 from tests.test_desktop_capture import panel  # noqa: F401 — fixture
 
@@ -195,7 +196,7 @@ def _aviso(desk, r, boton):
 
 
 def test_aviso_de_tarea_con_botones(desk):
-    when = datetime.now().replace(second=0, microsecond=0) + timedelta(minutes=5)
+    when = datetime.now(TZ).replace(tzinfo=None, second=0, microsecond=0) + timedelta(minutes=5)
     t = desk.item("Mando aviso", due_date=when.date().isoformat(), due_time=when.strftime("%H:%M"))
     r = next(x for x in desk.api("GET", "/api/reminders?horizon=30").json()["reminders"] if x.get("item_id") == t)
     _aviso(desk, r, "1h")

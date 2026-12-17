@@ -45,7 +45,7 @@ def test_resumen_sale_a_su_hora_y_hasta_tres_horas_tarde(client):
 
 
 def test_los_avisos_de_tareas_traen_lo_de_los_botones(client):
-    now = datetime.now().replace(second=0, microsecond=0) + timedelta(minutes=5)
+    now = datetime.now(reminders.TZ).replace(tzinfo=None, second=0, microsecond=0) + timedelta(minutes=5)
     r = client.post(
         "/api/items",
         json={"text": "Llamar", "type": "tarea", "due_date": now.date().isoformat(), "due_time": now.strftime("%H:%M")},
