@@ -28,7 +28,11 @@ PAGES = [
     "/backups",
     "/papelera",
     "/comidas/",
-    "/estudio/",
+    "/rutinas",
+    "/universidad",
+    "/proyectos",
+    "/economia",
+    "/compartir",
 ]
 
 CONTRAST = """() => {
@@ -83,6 +87,7 @@ NUEVAS = [
     "gruvboxclaro",
 ]
 CASES = [(t, 1280, 800) for t in ["system", *THEMES]] + [(t, 375, 812) for t in ("mocha", "light", "latte", *NUEVAS)]
+CASES += [("mocha", 768, 1024)]
 
 
 @pytest.mark.parametrize("theme,w,h", CASES, ids=[f"{t}-{w}" for t, w, _ in CASES])
@@ -127,6 +132,36 @@ def test_tema_en_todas_las_paginas(browser, server, theme, w, h):
         ctx.close()
 
 
+def test_contraste_en_agenda_con_hora_y_lugar(page, server, api):
+    """Las horas y lugares van sobre el fondo teñido de cada tipo de evento."""
+    dia = "2032-03-08"
+    tipos = ("evento", "examen", "entrega", "clase", "bloque")
+    ids = []
+    try:
+        for hora, tipo in enumerate(tipos, 10):
+            datos = {"title": tipo, "start": f"{dia}T{hora}:00", "kind": tipo, "location": "Biblioteca"}
+            ids.append(api.post("/api/calendar/events", json=datos).json()["id"])
+        page.emulate_media(reduced_motion="reduce")
+        page.goto(f"{server}/calendario?vista=agenda&dia={dia}")
+        page.locator(".cal-alist .cal-loc").nth(len(tipos) - 1).wait_for(state="visible")
+        problemas = {}
+        for tema in THEMES:
+            page.evaluate("tema => document.documentElement.dataset.theme = tema", tema)
+            page.wait_for_function(
+                "color => getComputedStyle(document.body).backgroundColor === color && "
+                "!document.getAnimations().some(a => a instanceof CSSTransition && a.playState === 'running')",
+                arg=_hex_to_rgb(THEMES[tema]["bg"]),
+                timeout=3000,
+            )
+            resultado = page.evaluate(CONTRAST)
+            if resultado["bad"]:
+                problemas[tema] = resultado["bad"]
+        assert not problemas, problemas
+    finally:
+        for eid in ids:
+            api.delete(f"/api/calendar/events/{eid}")
+
+
 def test_selector_de_tema(page, server):
     page.goto(server + "/")
     page.wait_for_load_state("networkidle")
@@ -156,7 +191,7 @@ def test_foco_visible_con_teclado(browser, server, theme):
     page.add_init_script(f"localStorage.setItem('theme', '{theme}')")
     sin_foco = []
     try:
-        for path in ["/", "/inbox", "/tareas", "/vault", "/comidas/", "/estudio/"]:
+        for path in ["/", "/inbox", "/tareas", "/vault", "/comidas/", "/hoy"]:
             page.goto(server + path)
             page.wait_for_load_state("networkidle")
             for _ in range(18):

@@ -63,7 +63,7 @@ def test_dia_de_serie_en_una_fecha(page, server, api):
 
 def test_rutina_de_serie_copia_editada_y_aplicada(page, server, api):
     _limpiar(api)
-    page.goto(f"{server}/rutinas")
+    page.goto(f"{server}/rutinas?vista=dia")
     page.locator("#rtTemplates").click()
     card = page.locator('.tg-item[data-key="b:estirar"]')
     card.wait_for()

@@ -415,4 +415,40 @@
     try { movs = (await api(`/api/finance/movements?month=${month}`, { quiet: true })).movements; renderMovs(); } catch { /* ya avisa la carga */ }
   });
   load();
+
+  /* ---------- Colocar (R): los paneles en una rejilla, cada uno con su tamaño y su sitio (rejilla.js) ----------
+     Fuera de «Colocar» todo vuelve a su columna de siempre. Tamaños en 'economia.tamanos', sitios en
+     'economia.tamanos-sitios' y, para lo que aún no tiene sitio, el orden de 'economia.orden'. */
+  const VISTA = 'economia.vista';
+  const ec = $('ec'), caja = $('ecRejilla');
+  const paneles = [...ec.querySelectorAll('section[data-panel]')].map((el) => ({ el, padre: el.parentElement }));
+  const rejilla = Rejilla.crear({
+    host: () => caja, activa: () => ec.classList.contains('is-matrix'),
+    clave: 'economia.tamanos', listas: '#ecRejilla', tarjetas: '#ecRejilla > section[data-panel]', idDe: (el) => el.dataset.panel,
+    porDefecto: (id) => ({ facturas: { w: 'todo' }, movimientos: { w: 'todo' }, mes: { w: 20 } })[id] || {}, asas: true, mover: true, orden: 'economia.orden', ambito: () => 'economia',
+  });
+  rejilla.init();
+  function colocar(on, { animar = false } = {}) {
+    const activo = on && matchMedia('(min-width: 768px)').matches;
+    if (activo === ec.classList.contains('is-matrix')) { rejilla.layout(); return; }
+    const cambiar = () => {
+      ec.classList.toggle('is-matrix', activo);
+      caja.hidden = !activo;
+      if (activo) paneles.forEach(({ el }) => caja.append(el));
+      else {
+        rejilla.layout();  // fuera tamaños, orden y asas mientras siguen en la rejilla
+        paneles.forEach(({ el, padre }) => padre.append(el));  // en el orden del documento: cada uno a su columna
+      }
+      $('ecColocar').setAttribute('aria-pressed', String(activo));
+      rejilla.layout();
+    };
+    // Al pulsar, cada panel viaja de su columna a su sitio en la rejilla (y al revés); al cargar, directo
+    if (animar && window.Mov) Mov.flip(paneles.map(({ el }) => el), cambiar, { duration: 420 }); else cambiar();
+  }
+  const setVista = (on) => { Prefs.set(VISTA, on ? 'colocar' : 'columnas'); colocar(on, { animar: true }); };
+  $('ecColocar').addEventListener('click', () => setVista(!ec.classList.contains('is-matrix')));
+  Rejilla.teclaR(() => setVista(!ec.classList.contains('is-matrix')));
+  matchMedia('(min-width: 768px)').addEventListener('change', () => colocar(Prefs.get(VISTA) === 'colocar'));
+  colocar(Prefs.get(VISTA) === 'colocar');
+  Prefs.ready?.then(() => colocar(Prefs.get(VISTA) === 'colocar')).catch(() => {});
 })();

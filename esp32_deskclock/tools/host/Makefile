@@ -6,7 +6,7 @@ ARDUINOJSON ?= $(HOME)/Arduino/libraries/ArduinoJson/src
 BUILD ?= /tmp/esp32-host-build
 CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-maybe-uninitialized -Wno-format-truncation -I$(ROOT)/src -isystem $(ARDUINOJSON) -DHOST_BUILD
 SRC := $(ROOT)/src/gfx/scene.cpp $(ROOT)/src/gfx/font.cpp $(ROOT)/src/core/util.cpp \
-       $(ROOT)/src/model/calendar.cpp $(ROOT)/src/model/lists.cpp $(ROOT)/src/model/pomodoro.cpp \
+       $(ROOT)/src/model/calendar.cpp $(ROOT)/src/model/rutina.cpp $(ROOT)/src/model/pomodoro.cpp \
        $(ROOT)/src/model/media.cpp $(ROOT)/src/model/notes.cpp $(ROOT)/src/app/protocol.cpp $(ROOT)/src/ui/ui.cpp $(ROOT)/src/ui/screens.cpp \
        platform_host.cpp
 OUT ?= $(BUILD)/capturas

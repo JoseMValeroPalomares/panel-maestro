@@ -44,6 +44,7 @@ def test_plantilla_con_las_protecciones_probadas():
 
 
 @pytest.mark.skipif(not shutil.which("systemd-analyze"), reason="sin systemd")
+@pytest.mark.solo_linux
 def test_plantilla_valida_para_systemd(tmp_path):
     unidad = tmp_path / "panel-maestro.service"
     unidad.write_text(PLANTILLA.read_text(encoding="utf-8").replace("@PANEL_DIR@", str(ROOT)))
@@ -75,6 +76,7 @@ def _start_dry(tmp_path, env_text, **env):
     return r
 
 
+@pytest.mark.solo_linux
 def test_start_lee_host_puerto_y_certificado_del_env(tmp_path):
     cert, key = tmp_path / "c.pem", tmp_path / "k.pem"
     cert.write_text("x")
@@ -93,6 +95,7 @@ def test_start_lee_host_puerto_y_certificado_del_env(tmp_path):
     assert out[out.index("--host") + 1] == "0.0.0.0" and out[out.index("--port") + 1] == "9000"
 
 
+@pytest.mark.solo_linux
 def test_start_sin_nada_escucha_en_la_red_y_sin_tls(tmp_path):
     r = _start_dry(tmp_path, "# vacío\n")
     out = r.stdout.split()
@@ -100,6 +103,7 @@ def test_start_sin_nada_escucha_en_la_red_y_sin_tls(tmp_path):
     assert "--ssl-certfile" not in out
 
 
+@pytest.mark.solo_linux
 def test_start_certificado_ilegible_no_arranca(tmp_path):
     r = _start_dry(tmp_path, "PANEL_SSL_CERT=/no/existe.pem\nPANEL_SSL_KEY=/no/existe.pem\n")
     assert r.returncode == 1 and "PANEL_SSL_CERT" in r.stderr

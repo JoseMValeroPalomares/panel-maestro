@@ -71,7 +71,7 @@
     closeModal('shareLinkModal');
     ta.value = isLink ? [linkTitle !== link ? linkTitle : '', link].filter(Boolean).join('\n') : asText();
     ta.dispatchEvent(new Event('input'));
-    openCapture();
+    openCapture('', { modal: true });
     ta.setSelectionRange(0, 0);
     ta.scrollTop = 0;
   }

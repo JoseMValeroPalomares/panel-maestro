@@ -97,8 +97,8 @@ Estas son las reglas de mis notas. Al corregir una nota aplica SOLO estas reglas
 ## 10. Enlaces entre notas (en lugar de etiquetas)
 
 - **No hay etiquetas**: no uses `#algo`, no escribas `tags:` ni «Etiquetas:». Las conexiones se hacen con enlaces.
-- Enlaza con `[[Título exacto]]` solo notas de la lista de TÍTULOS EXISTENTES, con el título tal cual (mayúsculas y acentos incluidos).
-- Enlaza la primera mención de un concepto que tenga nota propia, no todas las menciones.
+- Enlaza con `[[Título exacto]]` solo notas de la lista de TÍTULOS EXISTENTES, con el título tal cual, o `[[Título exacto|texto que se lee]]` si en la frase va de otra forma. El singular, el plural y las mayúsculas dan igual: `[[neurotransmisor]]` lleva a «Neurotransmisores».
+- Enlaza la primera mención de un concepto que tenga nota propia, no todas las menciones, y solo si esa nota ayuda a entender esta: nada de palabras básicas de otro tema.
 - Si no existe la nota, **no inventes el enlace**: déjalo como texto normal.
 - Los marcadores `[[tarea:12]]` son enlaces a tareas: déjalos exactamente igual.
 

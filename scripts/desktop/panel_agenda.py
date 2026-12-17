@@ -4,7 +4,7 @@ Módulo de la Waybar con la agenda del Panel (sustituye al reloj nativo). Solo b
 
     panel_agenda.py              JSON para Waybar: texto (hora, lo siguiente con cuenta atrás, número de atrasadas y
                                  un icono si las copias no están al día), tooltip (mes con hoy resaltado + agenda de
-                                 hoy y mañana) y clase (sin-eventos, proximo, ahora, retrasado, atrasadas,
+                                 hoy y mañana) y clase (sin-eventos, proximo, ahora, rutina, retrasado, atrasadas,
                                  copias-aviso, sin-conexion)
     panel_agenda.py --mes +1|-1|0   cambia el mes del tooltip (rueda; 0 = el actual) y refresca
     panel_agenda.py --menu [modo]   el centro de mando (panel_mando.py; clic izquierdo y Super+Alt+K)
@@ -308,7 +308,13 @@ def reminder_actions(r: dict) -> list[tuple[str, str]]:
         return [("start", "Empezar"), ("done", "Hecha"), ("default", "Abrir en el panel")]
     if r["kind"] == "resumen":
         return [("mando", "Ver el día"), ("default", "Abrir Hoy")]
+    if r["kind"] in ("rend_manana", "rend_noche"):  # la pregunta principal se responde aquí mismo
+        return [*((f"r{n}", f"{n} · {t}") for n, t in RESPUESTAS), ("default", "Abrir en el panel")]
     return [("default", "Abrir en el panel")]
+
+
+RESPUESTAS = ((1, "Fatal"), (2, "Mal"), (3, "Normal"), (4, "Bien"), (5, "Genial"))
+CAMPO_PREGUNTA = {"manana": "calidad_sueno", "noche": "energia"}
 
 
 def reminder_notification(r: dict) -> str:
@@ -316,7 +322,8 @@ def reminder_notification(r: dict) -> str:
     import panel_mando
 
     urgency = "critical" if r["kind"] == "evento" else "low" if r["kind"] == "resumen" else "normal"
-    icon = {"resumen": "weather-clear", "evento": "appointment-soon"}.get(r["kind"], "appointment-soon")
+    icon = {"resumen": "weather-clear", "evento": "appointment-soon", "rend_manana": "weather-clear-night",
+            "rend_noche": "face-smile"}.get(r["kind"], "appointment-soon")  # fmt: skip
     what = notify_actions(urgency, r["title"], r["body"], reminder_actions(r), icon=icon)
     if what == "default":
         subprocess.Popen(["xdg-open", pc.base_url() + (r.get("url") or "/hoy")],
@@ -325,6 +332,16 @@ def reminder_notification(r: dict) -> str:
     if what == "mando":
         spawn("--menu")
         return ""
+    if r.get("momento") in CAMPO_PREGUNTA and what in {f"r{n}" for n, _ in RESPUESTAS}:
+        n = int(what[1:])
+        body = {"fecha": r.get("day"), "momento": r["momento"], "valores": {CAMPO_PREGUNTA[r["momento"]]: n}}
+        try:
+            pc.request("POST", "/api/rendimiento/respuesta", body)
+        except (pc.Offline, pc.AuthError, RuntimeError) as ex:
+            notify("critical", "Panel: no se pudo guardar", str(ex))
+            return ""
+        notify("low", "Panel: apuntado", f"{dict(RESPUESTAS)[n]} ({n}/5)", tag="panel-accion")
+        return "apuntado"
     if what not in ("start", "done", "1h", "manana"):
         return ""  # cerrada sin elegir
     e = reminder_entry(r)
@@ -434,7 +451,9 @@ def kind_of(e: dict) -> str:
 
 def status(data: dict | None, now: datetime) -> dict:
     """Texto y clase: lo que está pasando, lo próximo con hora (cuenta atrás si falta menos de una hora)
-    o lo atrasado de hoy (tareas y rutinas con hora pasada sin hacer). `label` es lo que va tras la hora."""
+    o lo atrasado de hoy (tareas con hora pasada sin hacer). `label` es lo que va tras la hora.
+    Las rutinas son una guía (Uso real, tanda 2): el bloque en curso sale como «rutina» si no hay un evento ahora ni
+    uno a menos de una hora, y una rutina pasada sin marcar nunca cuenta como pendiente."""
     hora = now.strftime("%H:%M")
     out = lambda label, cls, nxt=None, **kw: {
         "text": f"{hora}  {I_DOT} {label}" if label else hora,
@@ -448,11 +467,16 @@ def status(data: dict | None, now: datetime) -> dict:
     today = now.date().isoformat()
     timed = [e for e in data["entries"] if not e["all_day"] and not e.get("done")]
     ahora = [e for e in timed if e["kind"] == "event" and parse(e["start"]) <= now < parse(e["end"] or e["start"])]
-    late = [e for e in timed if e["kind"] != "event" and e["start"][:10] == today and parse(e["start"]) <= now]
+    late = [e for e in timed if e["kind"] == "task" and e["start"][:10] == today and parse(e["start"]) <= now]
     nxt = sorted((e for e in timed if parse(e["start"]) > now), key=lambda e: e["start"])
+    guia = [e for e in timed if e["kind"] == "routine" and parse(e["start"]) <= now < parse(e["end"] or e["start"])]
     if ahora:
         e = ahora[0]
         return out(f"{short(e['title'])} (hasta {e['end'][11:16]})", "ahora", e)
+    pronto = [e for e in nxt if e["kind"] == "event" and (parse(e["start"]) - now).total_seconds() < 3600]
+    if guia and not pronto:
+        e = guia[0]
+        return out(f"{short(e['title'])} (hasta {e['end'][11:16]})", "rutina", e, late=len(late))
     if nxt:
         e = nxt[0]
         mins = int((parse(e["start"]) - now).total_seconds() // 60)

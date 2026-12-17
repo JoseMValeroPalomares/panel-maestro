@@ -10,10 +10,10 @@
 #include "../../src/core/util.h"
 #include "../../src/gfx/font.h"
 #include "../../src/model/calendar.h"
-#include "../../src/model/lists.h"
 #include "../../src/model/media.h"
 #include "../../src/model/notes.h"
 #include "../../src/model/pomodoro.h"
+#include "../../src/model/rutina.h"
 #include "../../src/ui/ui.h"
 #include "../../src/ui/ui_internal.h"
 #include "host.h"
@@ -27,6 +27,12 @@ static int failures = 0, checks = 0;
   } while (0)
 
 static void send(const std::string& json) { protocol::handleText(json.c_str(), json.size()); }
+
+static bool sentHas(const char* what) {
+  for (const std::string& m : host::sent)
+    if (m.find(what) != std::string::npos) return true;
+  return false;
+}
 
 static std::string readFile(const char* p) {
   char* d = nullptr;
@@ -170,37 +176,42 @@ static void testCalendar() {
   CHECK(calendar::count() == 0 && fsExists("/eventos.ilegible.json"));
 }
 
-static void testLists() {
-  freshSd("lists");
-  setDate(2026, 10, 19);
-  // Formato anterior
-  fsMkdir("/checklists");
-  writeRaw("/checklists/_index.json", R"(["Casa","Física II"])");
-  writeRaw("/checklists/Casa.json", R"([{"text":"Fregar","done":true,"daily":true},{"text":"Barrer","done":false,"daily":false}])");
-  writeRaw("/checklists/Física II.json", R"([{"text":"Tema 4","done":false,"daily":false}])");
-  lists::load();
-  CHECK(lists::categoryCount() == 2);
-  int idx[10];
-  CHECK(lists::itemsOf(lists::category(0).id, idx, 10) == 2 && lists::item(idx[0]).done);
-  CHECK(fsExists("/listas.json") && fsExists("/checklists/Casa.json"));  // los antiguos no se borran
-  lists::load();  // segunda vez: lee el nuevo, no vuelve a importar
-  CHECK(lists::categoryCount() == 2);
-  // Ids estables: tocar «Barrer» por id aunque la web mande otro índice
-  const uint16_t barrer = lists::item(idx[1]).id;
-  send("{\"type\":\"checklist_toggle_item\",\"category\":\"Casa\",\"id\":" + std::to_string(barrer) + ",\"index\":0}");
-  CHECK(lists::item(idx[1]).done && lists::item(idx[0]).done);
-  // Operar en otra categoría no cambia lo que se ve de esta (antes había una sola caché)
-  send(R"({"type":"checklist_add_item","category":"Física II","text":"Tema 5","daily":false})");
-  CHECK(lists::itemsOf(lists::category(0).id, idx, 10) == 2);
-  // Nombres raros: no tocan rutas de la SD
-  send(R"({"type":"checklist_add_category","name":"../../hack"})");
-  CHECK(lists::categoryIndex("../../hack") == 2 && !fsExists("/hack.json"));
-  // Reinicio diario: solo las diarias, una vez al día
-  lists::dailyTick(daysFromCivil(2026, 10, 20));
-  lists::itemsOf(lists::category(0).id, idx, 10);
-  CHECK(!lists::item(idx[0]).done && lists::item(idx[1]).done);
-  send(R"({"type":"checklist_delete_category","name":"Casa"})");
-  CHECK(lists::categoryCount() == 2 && lists::categoryIndex("Casa") < 0);
+// La rutina de hoy llega del panel; marcar es opcional y avisa al panel; la de otro día no vale
+static void testRutina() {
+  freshSd("rutina");
+  setDate(2026, 12, 16, 8, 10);
+  static HostCanvas canvas;
+  ui::begin(&canvas);
+  send(R"({"type":"rutina_dia","fecha":"2026-12-16","titulo":"Miércoles","pasos":[
+    {"id":267,"t":"Levantarme","h":"06:00","f":"06:20","ok":true},
+    {"id":268,"t":"Desayunar","h":"07:45","f":"08:30","ok":false},
+    {"id":269,"t":"Universidad","h":"08:30","f":"12:30","ok":false},
+    {"id":270,"t":"Leer","ok":false}]})");
+  CHECK(rutina::forToday() && rutina::count() == 4 && strcmp(rutina::title(), "Miércoles") == 0);
+  CHECK(rutina::at(3).start == rutina::NO_TIME);
+  CHECK(rutina::current(8 * 60 + 10) == 1 && rutina::next(8 * 60 + 10) == 2);
+  CHECK(rutina::current(5 * 60) == -1 && rutina::next(5 * 60) == 0);
+  CHECK(rutina::current(14 * 60) == -1);  // la última acabó hace más de una hora: no se señala
+  // Tecla 3: la pantalla de la rutina, con el cursor en lo de ahora
+  ui::key(ui::K_3);
+  CHECK(ui::current() == ui::RUTINA && ui::st.rutSel == 1);
+  host::sent.clear();
+  ui::key(ui::K_OK);
+  CHECK(rutina::at(1).done && sentHas(R"("type":"rutina_marcar","id":268,"ok":true)"));
+  ui::key(ui::K_OK);
+  CHECK(!rutina::at(1).done && sentHas(R"("id":268,"ok":false)"));
+  static Scene sc;
+  sc.reset(0); ui::build(sc);
+  CHECK(!sc.full());
+  // Al día siguiente la de ayer ya no vale y no se marca nada
+  setDate(2026, 12, 17, 9, 0);
+  CHECK(!rutina::forToday());
+  host::sent.clear();
+  ui::key(ui::K_OK);
+  CHECK(host::sent.empty());
+  // Los mensajes de las antiguas listas se ignoran sin error
+  send(R"({"type":"checklist_get_categories"})");
+  CHECK(host::sent.empty());
 }
 
 static void testPomodoro() {
@@ -225,6 +236,39 @@ static void testPomodoro() {
   pomodoro::reset();
   pomodoro::setMinutes(500, 0);
   CHECK(pomodoro::workMin() == 180 && pomodoro::breakMin() == 1);
+}
+
+// Con el panel: adopta su estado (pomodoro_sync) y avisa de lo que se hace con el mando (pomodoro_action)
+static void testPomodoroSync() {
+  freshSd("pomo-sync");
+  setDate(2026, 12, 16);
+  host::ms = 1000;
+  pomodoro::load();
+  pomodoro::reset();
+  send(R"({"type":"pomodoro_sync","run":"running","phase":"work","work_min":50,"break_min":10,"remaining_sec":600,"titulo":"Estudiar"})");
+  CHECK(pomodoro::run() == pomodoro::RUNNING && pomodoro::workMin() == 50 && pomodoro::remainingSec() == 600);
+  CHECK(strcmp(pomodoro::title(), "Estudiar") == 0 && host::prefs["work_min"] == 50);
+  pomodoro::Phase f;
+  CHECK(!pomodoro::takeFinished(f));
+  // El panel pasa a descanso antes que el reloj de aquí: el aviso sale igual, una vez
+  send(R"({"type":"pomodoro_sync","run":"running","phase":"break","work_min":50,"break_min":10,"remaining_sec":590})");
+  CHECK(pomodoro::phase() == pomodoro::BREAK && pomodoro::takeFinished(f) && f == pomodoro::WORK && !pomodoro::takeFinished(f));
+  send(R"({"type":"pomodoro_sync","run":"paused","phase":"break","work_min":50,"break_min":10,"remaining_sec":500})");
+  host::ms += 60000;
+  CHECK(pomodoro::run() == pomodoro::PAUSED && pomodoro::remainingSec() == 500);
+  send(R"({"type":"pomodoro_sync","run":"stopped"})");
+  CHECK(pomodoro::run() == pomodoro::STOPPED && !*pomodoro::title());
+  // El mando: OK en la pantalla del pomodoro arranca y lo dice al panel
+  static HostCanvas canvas;
+  ui::begin(&canvas);
+  ui::goTo(ui::POMODORO);
+  host::sent.clear();
+  ui::key(ui::K_OK);
+  CHECK(sentHas(R"("type":"pomodoro_action","action":"start_pause","run_state":"running")"));
+  ui::key(ui::K_BACK);
+  CHECK(sentHas(R"("action":"reset","run_state":"stopped")"));
+  ui::key(ui::K_7);
+  CHECK(sentHas(R"("action":"preset")") && pomodoro::workMin() == 50);
 }
 
 // La nota de repaso: ocupa la pantalla, no se pisa con el reloj y vuelve al reloj al acabar
@@ -266,11 +310,6 @@ static void testReview() {
 
 // Al cambiar el minuto solo se repinta la zona de la hora, no la pantalla entera
 // Pantalla de notas: pide la lista al entrar, abre una, se desplaza y la abre en el PC
-static bool sentHas(const char* what) {
-  for (const std::string& m : host::sent)
-    if (m.find(what) != std::string::npos) return true;
-  return false;
-}
 
 static void testNotes() {
   freshSd("notes");
@@ -323,7 +362,7 @@ static void testNotes() {
   CHECK(!ui::st.notesReading && ui::current() == ui::NOTES);
   // En la lista, las flechas laterales cambian de pantalla en el orden de SCREEN_ORDER
   ui::key(ui::K_LEFT);
-  CHECK(ui::current() == ui::LISTS);
+  CHECK(ui::current() == ui::RUTINA);
   ui::key(ui::K_RIGHT);
   CHECK(ui::current() == ui::NOTES && !ui::st.notesReading);
   ui::key(ui::K_RIGHT);
@@ -459,7 +498,7 @@ static void testHeartbeat() {
   strcpy(host::sys.ip, "192.168.1.34");
   strcpy(host::sys.host, "panel-estudio");
   strcpy(host::sys.mac, "24:0a:c4:12:34:56");
-  strcpy(host::sys.fw, "2026.11");
+  strcpy(host::sys.fw, "2026.12");
   strcpy(host::sys.resetReason, "encendido");
   host::sys.clients = 3;
   host::sys.sd = true;
@@ -474,7 +513,8 @@ static void testHeartbeat() {
   CHECK(j.find(R"("ip":"192.168.1.34")") != std::string::npos);
   CHECK(j.find(R"("mac":"24:0a:c4:12:34:56")") != std::string::npos);
   CHECK(j.find(R"("host":"panel-estudio")") != std::string::npos);
-  CHECK(j.find(R"("fw":"2026.11")") != std::string::npos);
+  CHECK(j.find(R"("fw":"2026.12")") != std::string::npos);
+  CHECK(j.find(R"("rutina":1)") != std::string::npos);
   CHECK(j.find(R"("uptime":4321)") != std::string::npos);
   CHECK(j.find(R"("heap":153600)") != std::string::npos);
   CHECK(j.find(R"("heap_min":98304)") != std::string::npos);
@@ -527,8 +567,9 @@ int main() {
   testUtil();
   testStorage();
   testCalendar();
-  testLists();
+  testRutina();
   testPomodoro();
+  testPomodoroSync();
   testReview();
   testNotes();
   testNotesParts();

@@ -46,9 +46,6 @@ def uni(tmp_path, monkeypatch):
     (asig / "tema2.pdf").write_bytes(b"%PDF-1.4 t2")
     (asig / "main.cpp").write_text("int main(){}")
     (asig / "notas.zip").write_bytes(b"PK")
-    fuera = tmp_path / "secreto"
-    fuera.mkdir()
-    (asig / "atajo").symlink_to(fuera)  # un enlace que sale de la raíz: ni tema ni ruta válida
     monkeypatch.setenv("PANEL_UNI_ROOT", str(root))
     return root
 
@@ -282,9 +279,7 @@ def test_sincronizar_con_carpeta(client, uni):
     huella = _tree_hash(uni)
     aid = _asig(client, "SYNC", carpeta="Tercero/Bases de datos")
     r = client.post(f"/api/uni/asignaturas/{aid}/sync").json()
-    assert r["por_confirmar"] == 4, (
-        r
-    )  # Practica 2, Practica 3, tema1.pdf, tema2.pdf (no build, main.cpp, zip ni el enlace)
+    assert r["por_confirmar"] == 4, r  # Practica 2, Practica 3, tema1.pdf, tema2.pdf (no build, main.cpp ni zip)
     assert not [t for t in client.get("/api/uni").json()["temas"] if t["asignatura_id"] == aid]  # nada sin confirmar
     assert _confirmar(client, aid)["creados"] == 4
     temas = {t["ruta"]: t for t in client.get("/api/uni").json()["temas"] if t["asignatura_id"] == aid}
@@ -316,7 +311,7 @@ def test_sincronizar_con_carpeta(client, uni):
     rec = client.get(f"/api/uni/temas/{temas['Practica 3']['id']}/recursos").json()["recursos"]
     assert {x["nombre"] for x in rec} == {"práctica3.pdf", "trg.sql"}
     sueltos = {x["nombre"] for x in client.get(f"/api/uni/asignaturas/{aid}/recursos").json()["recursos"]}
-    assert {"main.cpp", "notas.zip"} <= sueltos and "atajo" not in sueltos
+    assert {"main.cpp", "notas.zip"} <= sueltos
     # un tema que sigue en la carpeta no se borra; uno que falta, sí (sin tocar el disco)
     assert client.delete(f"/api/uni/temas/{temas['Practica 3']['id']}").status_code == 409
     assert client.delete(f"/api/uni/temas/{temas['Practica 2']['id']}").status_code == 200
@@ -333,19 +328,35 @@ def test_sin_disco_no_se_marca_nada(client, uni, monkeypatch):
     assert not any(t["falta"] for t in client.get("/api/uni").json()["temas"] if t["asignatura_id"] == aid)
 
 
+def test_enlace_fuera_de_la_raiz_se_rechaza(client, uni, crear_enlace):
+    carpeta = "Tercero/Bases de datos"
+    fuera = uni.parent / "secreto"
+    fuera.mkdir()
+    crear_enlace(uni / carpeta / "atajo", fuera)
+    aid = _asig(client, "ENLACE", carpeta=carpeta)
+    assert client.post(f"/api/uni/asignaturas/{aid}/sync").json()["por_confirmar"] == 4
+    sueltos = client.get(f"/api/uni/asignaturas/{aid}/recursos").json()["recursos"]
+    assert "atajo" not in {x["nombre"] for x in sueltos}
+    _rechazar_carpeta(client, f"{carpeta}/atajo")
+
+
+def _rechazar_carpeta(client, mala):
+    r = client.post(
+        "/api/uni/asignaturas",
+        json={"nombre": "Mala", "codigo": "MALA" + str(abs(hash(mala)) % 1000), "carpeta": mala},
+    )
+    if r.status_code == 200:  # el enlace es una ruta «limpia»: se rechaza al usarla
+        aid = r.json()["id"]
+        assert client.post(f"/api/uni/asignaturas/{aid}/sync").status_code == 422
+        assert client.get(f"/api/abrir/asignatura/{aid}").json()["absoluta"] is None
+        client.delete(f"/api/uni/asignaturas/{aid}")
+    else:
+        assert r.status_code == 422, (mala, r.text)
+
+
 def test_rutas_fuera_de_la_raiz_se_rechazan(client, uni):
-    for mala in ("../secreto", "/etc", "Tercero/../../secreto", "~/x", "Tercero/Bases de datos/atajo"):
-        r = client.post(
-            "/api/uni/asignaturas",
-            json={"nombre": "Mala", "codigo": "MALA" + str(abs(hash(mala)) % 1000), "carpeta": mala},
-        )
-        if r.status_code == 200:  # el enlace es una ruta «limpia»: se rechaza al usarla
-            aid = r.json()["id"]
-            assert client.post(f"/api/uni/asignaturas/{aid}/sync").status_code == 422
-            assert client.get(f"/api/abrir/asignatura/{aid}").json()["absoluta"] is None
-            client.delete(f"/api/uni/asignaturas/{aid}")
-        else:
-            assert r.status_code == 422, (mala, r.text)
+    for mala in ("../secreto", "/etc", "Tercero/../../secreto", "~/x"):
+        _rechazar_carpeta(client, mala)
     assert client.get("/api/abrir/asignatura/999999").status_code == 404
     assert client.get("/api/abrir/carpeta/1").status_code == 404
 

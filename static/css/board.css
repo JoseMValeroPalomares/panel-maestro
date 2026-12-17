@@ -35,7 +35,9 @@
 @container tablero (max-width: 1099px) {
   .board-bar-break { display: block; order: 9; flex-basis: 100%; height: 0; }
   .board-tools { order: 10; flex: 0 1 auto; }
-  #boardSaveStatus { order: 11; margin-left: auto; }
+  /* En la fila del nombre y sin empujar nada: si la barra creciese al guardar, el lienzo saltaría a mitad de un trazo */
+  #boardSaveStatus { flex: 1 1 0; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+  #boardSaveStatus:has(button) { flex: 1 0 100%; }
   .board-select { min-width: 120px; }
 }
 @media (pointer: coarse) { .board-tools .tool-btn, .board-bar-tools .tool-btn { min-width: var(--touch); height: var(--touch); } }
@@ -52,7 +54,7 @@
 
 @media (max-width: 767px) {
   .board-zoom { left: 8px; bottom: 8px; }
-  .board-wrap .board-minimap { right: 8px; bottom: 62px; width: 132px; height: 88px; }
+  .board-body .board-minimap { right: 8px; bottom: 62px; width: 132px; height: 88px; }
 }
 /* Hoja de propiedades abierta (tablero estrecho): el zoom se aparta como el minimapa */
 .board-body.props-sheet:has(> .board-props:not([hidden])) .board-zoom { display: none; }
@@ -85,7 +87,7 @@
 .board-wrap[data-tool="eraser"] .board-svg { cursor: cell; }
 .grid-dot { fill: var(--board-grid, var(--separator-strong)); }
 .board-wrap.is-light { background: #f7f7f9; }
-.board-wrap.is-light > :is(.board-svg, .board-minimap, .board-empty, .edge-label-editor) { filter: invert(0.93) hue-rotate(180deg); }
+.board-wrap.is-light > :is(.board-svg, .board-empty, .edge-label-editor), .board-wrap.is-light ~ .board-minimap { filter: invert(0.93) hue-rotate(180deg); }
 .board-wrap.is-light .board-svg:focus-visible { box-shadow: inset 0 0 0 2px #2a4b85; }
 .board-grid { transition: opacity var(--dur); pointer-events: none; }
 
@@ -240,9 +242,47 @@
   top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 52%; border-radius: var(--r-lg); animation-name: props-up;
 }
 @keyframes props-up { from { opacity: 0; translate: 0 12px; } }
-.board-body.props-sheet:has(> .board-props:not([hidden])) .board-minimap { display: none; }
+/* Con el panel flotando (o como hoja) el minimapa se aparta: si no, uno tapa al otro */
+.board-body:not(.props-docked):has(> .board-props:not([hidden])) > .board-minimap { display: none; }
+.board-body.props-docked:has(> .board-props:not([hidden])) > .board-minimap { right: 276px; }
 
-.board-area.fullscreen { position: fixed; inset: 0; z-index: 100; border-radius: 0; height: auto; padding-top: env(safe-area-inset-top); }
+/* ---------- Pantalla completa (F): nada flota sobre el lienzo ---------- */
+.board-area.fullscreen {
+  --pie: calc(44px + env(safe-area-inset-bottom));
+  position: fixed; inset: 0; z-index: 100; border-radius: 0; height: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+/* El resto de la página se aparta (también del teclado) sin perder su sitio: al salir, todo sigue igual */
+body.tablero-completo :is(.sidebar, .page-header, .tabbar, .inbox-sidebar, .fab) { visibility: hidden; }
+.fullscreen .board-svg { height: calc(100% - var(--pie)); }
+.fullscreen .board-body.props-sheet .board-zoom, .fullscreen .board-zoom {
+  display: flex; left: 0; right: 0; bottom: 0; height: var(--pie); padding: 0 var(--sp-3) env(safe-area-inset-bottom); border-radius: 0;
+  background: var(--bg-elev); box-shadow: none; border-top: 1px solid var(--separator); -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+/* Minimapa: con el panel abierto, a su pie; con el panel cerrado, solo mientras se mueve el lienzo */
+.fullscreen .board-body.props-docked:has(> .board-props:not([hidden])):has(> .board-minimap:not([hidden])) {
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 264px;
+}
+.fullscreen .board-body.props-docked:has(> .board-props:not([hidden])) > .board-wrap { grid-area: 1 / 1 / -1 / 2; }
+.fullscreen .board-body.props-docked:has(> .board-props:not([hidden])) > .board-props { grid-area: 1 / 2; min-height: 0; }
+.fullscreen .board-body.props-docked:has(> .board-props:not([hidden])) > .board-minimap {
+  grid-area: 2 / 2; position: relative; inset: auto; width: auto; height: clamp(96px, 18vh, 168px); border-radius: 0; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--board-bg); border-top: 1px solid var(--separator); border-left: 1px solid var(--separator);
+}
+.fullscreen .board-body:not(:has(> .board-props:not([hidden]))) > .board-minimap {
+  bottom: calc(var(--pie) + 12px); background: #181825; -webkit-backdrop-filter: none; backdrop-filter: none;
+  opacity: 0; pointer-events: none; transition: opacity var(--dur) var(--ease-out);
+}
+.fullscreen .board-body > .board-minimap:is(.is-on, :hover) { opacity: 1 !important; pointer-events: auto !important; }
+.fullscreen .board-body.props-sheet > .board-props { bottom: calc(var(--pie) + 8px); }
+.fullscreen .board-body:not(.props-docked, .props-sheet) > .board-props { max-height: calc(100% - var(--pie) - 24px); }
+@media (pointer: coarse) { .board-area.fullscreen { --pie: calc(52px + env(safe-area-inset-bottom)); } }
+/* Móvil apaisado: la barra en una sola fila que se desplaza, para dejar alto al lienzo */
+@media (max-height: 500px) {
+  .board-area.fullscreen .board-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-block: 4px; }
+  .fullscreen .board-bar > * { flex-shrink: 0; }
+  .fullscreen .board-bar :is(.board-tools, .board-bar-tools) { order: 0; flex: none; max-width: none; overflow: visible; }
+  .fullscreen .board-bar-break { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .tool-btn, .swatch, .board-grid { transition: none; } .board-props { animation: none; } }
 .props-frames .shape-icon { width: 28px; height: 21px; }
 .props-frames > button { flex: 1; justify-content: center; }
@@ -293,3 +333,52 @@
 .shape-preview { animation: shape-in 360ms cubic-bezier(0.34, 1.6, 0.64, 1) both; transform-box: fill-box; transform-origin: center; }
 @keyframes shape-in { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .anchor.is-snap, .shape-preview { animation: none; } }
+
+/* ---------- Lápiz perfecto (lapiz-perfecto.js) ----------
+   El selector sale junto al lápiz al elegirlo; la chispa del lápiz dice, también con otra herramienta, que está en «Perfecto» */
+.pen-modes { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; margin-inline: 2px; }
+.pen-modes[hidden] { display: none; }
+.pen-modes .segmented > button { min-height: 28px; padding: 0 10px; white-space: nowrap; }
+.pen-modes .segmented > button[data-modo="perfecto"][aria-pressed="true"] { color: var(--accent-text); }
+.board-tools .pen-modes .tool-btn { min-width: 24px; padding: 0 4px; }
+.board-tools .pen-modes .tool-btn .icon { width: 14px; height: 14px; }
+.tool-btn[data-tool="pen"] { position: relative; }
+.pen-chispa { position: absolute; top: 2px; right: 2px; display: grid; color: var(--accent-text); opacity: 0; scale: 0.4; transition: opacity var(--dur), scale 360ms var(--spring-bote); }
+.tool-btn .pen-chispa .icon { width: 11px; height: 11px; stroke-width: 2.4; }
+.es-perfecto .pen-chispa { opacity: 1; scale: 1; }
+@media (prefers-reduced-motion: no-preference) { .pen-modes:not([hidden]) { animation: pen-modes-in 260ms var(--spring-suave); } }
+@keyframes pen-modes-in { from { opacity: 0; translate: -8px 0; } }
+@media (pointer: coarse) {
+  .pen-modes .segmented > button { min-height: var(--touch); }
+  .board-tools .pen-modes .tool-btn { min-width: var(--touch); }
+}
+/* La tinta que viaja hasta su sitio y, si se pregunta antes, la tinta en duda y la pastilla */
+.trazo-vivo { stroke-linecap: round; stroke-linejoin: round; transition: stroke 260ms var(--ease-out) 120ms, stroke-width 260ms var(--ease-out) 120ms; }
+.stroke.en-duda { opacity: 0.35; }
+.lapiz-pregunta {
+  position: absolute; z-index: 5; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 16px); padding: 5px 5px 5px 12px; border-radius: var(--r-md);
+  background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow-2), 0 0 0 0.5px var(--separator-strong); font-size: var(--fs-13);
+}
+.lapiz-que { min-width: 0; max-width: 260px; margin-right: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) { .lapiz-pregunta { animation: pregunta-in 260ms var(--spring-suave); } }
+@keyframes pregunta-in { from { opacity: 0; translate: 0 6px; } }
+
+/* Barra corta junto a la selección (tanda 6): color, tamaño, trazo a mano, pincel y «todas las propiedades» */
+.board-quick { z-index: 4; gap: 3px; padding: 4px 5px; }
+.board-quick[hidden] { display: none; }
+.board-quick .toolbar-sep { width: 1px; height: 20px; margin: 0 3px; background: var(--separator-strong); }
+.board-quick .quick-swatch { width: 22px; height: 22px; }
+.board-quick .quick-size { min-width: 28px; padding: 0 6px; font-weight: 700; }
+.board-quick .quick-size[data-quick-size="13"] { font-size: var(--fs-12); }
+.board-quick .quick-size[data-quick-size="24"] { font-size: var(--fs-17, 17px); }
+@media (pointer: coarse) { .board-quick .quick-swatch { width: 30px; height: 30px; } }
+/* Pincel: el cursor dice que el clic pinta */
+.board-wrap.is-pincel, .board-wrap.is-pincel .board-svg { cursor: copy; }
+
+/* /ruta/<id> (tanda 6): el lienzo de una hoja de ruta del Baúl, a pantalla completa y sin elegir tablero */
+.page-ruta #boardSelect, .page-ruta #btnNewBoard { display: none; }
+.board-ruta-titulo { font-weight: 650; font-size: var(--fs-15); min-width: 0; max-width: 28ch; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.board-volver { flex: none; }
+.page-ruta .inbox-sidebar { display: none; }
+.page-ruta .inbox-layout, .page-ruta .inbox-layout.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); gap: 0; }

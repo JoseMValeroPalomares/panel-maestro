@@ -252,8 +252,9 @@ def test_8_evento_en_nota_inbox_y_rutina_en_todos(page, server, api):
     api.delete("/api/notes/nota-con-agenda")
 
 
-def test_9_arrastrar_tarea_crea_bloque_y_moverlo_la_actualiza(page, server, api):
-    tid = _nuevo(api, "Tarea para bloque E2E")
+def test_9_mover_un_bloque_actualiza_la_tarea(page, server, api):
+    # (el lateral «Sin fecha» ya no está: la tarea se pone en el día desde su ventana, ver test_calendario_dia)
+    tid = _nuevo(api, "Tarea para bloque E2E", due_date=_hoy(2), due_time="10:00", duration_min=60)
     page.goto(server + f"/calendario?vista=day&dia={_hoy(2)}")
     page.wait_for_selector(".cal-col")
     # el alto de una hora depende del horario visible: se mide con las etiquetas de 10:00 y 11:00
@@ -271,9 +272,6 @@ def test_9_arrastrar_tarea_crea_bloque_y_moverlo_la_actualiza(page, server, api)
     page.locator(".cal-scroll").evaluate("(el, y) => el.scrollTop = y - 20", top)
     col = page.locator(".cal-col").first.bounding_box()
     sc = page.locator(".cal-scroll").bounding_box()
-    page.locator(f'[data-cal-drag-item="{tid}"]').drag_to(
-        page.locator(".cal-col").first, target_position={"x": 30, "y": top + 4}
-    )  # 10:00 (posición dentro de la columna)
     page.wait_for_function(f"() => !!document.querySelector('.cal-ev[data-key=\"t{tid}\"]')")
     it = _items(api)[tid]
     assert (it["due_date"], it["due_time"], it["duration_min"]) == (_hoy(2), "10:00", 60)
@@ -306,7 +304,7 @@ def test_14_papelera_borra_y_restaura(page, server, api):
 
 def test_10_ctrl_k_encuentra_una_nota(page, server, api):
     page.goto(server + "/hoy")
-    page.wait_for_selector("#hoyAgenda .hoy-list, #hoyAgenda .hoy-empty")
+    page.wait_for_selector("#hoyDia .hoy-list, #hoyDia .hoy-empty, #hoyDia .hoy-chips")
     page.keyboard.press("Control+k")
     page.wait_for_selector("dialog.palette[open]")
     page.keyboard.type("plan e2")
@@ -325,29 +323,15 @@ def test_10_ctrl_k_encuentra_una_nota(page, server, api):
 def test_14_hoy_muestra_datos_reales(page, server, api):
     hoy = _hoy()
     api.post("/api/calendar/events", json={"title": "Reunión de Hoy E2E", "start": f"{hoy}T23:30"})
-    rid = _nuevo(api, "Rutina de Hoy E2E", type="rutina")
+    rid = _nuevo(api, "Rutina de Hoy E2E", type="rutina", due_time="23:00")
     page.goto(server + "/hoy")
-    page.locator("#hoyAgenda .hoy-row", has_text="Reunión de Hoy E2E").wait_for()
-    page.locator("#hoyRutinas .hoy-row", has_text="Rutina de Hoy E2E").locator("[data-check]").click()
+    page.locator("#hoyDia .hoy-row", has_text="Reunión de Hoy E2E").wait_for()
+    # la rutina es la guía del día: marcarla es opcional, pero se puede
+    page.locator("#hoyDia .hoy-row.is-guia", has_text="Rutina de Hoy E2E").locator("[data-check]").click()
     page.wait_for_timeout(600)
     assert _items(api)[rid]["done"]
     assert page.locator("#hoyComida").inner_text().strip()
     assert page.locator("#hoyRepaso").inner_text().strip()
-
-
-def test_4_esp32_desconectado_se_para_con_reintentar(page, server):
-    page.goto(server + "/estudio/")
-    page.wait_for_function(
-        "() => document.querySelector('#connStatus .conn-label').textContent === 'Sin conexión'", timeout=60000
-    )
-    assert page.locator("#offlineNotice").is_visible() and page.locator("#btnRetry").is_visible()
-    n = []
-    page.on("request", lambda r: n.append(r.url) if "esp32" in r.url else None)
-    page.wait_for_timeout(5000)
-    assert not n  # parado: no sigue intentando solo
-    page.click("#btnRetry")
-    page.wait_for_timeout(500)
-    assert any("esp32/retry" in u for u in n)
 
 
 def test_7_plato_doble_desde_la_interfaz(page, server, api):

@@ -3,6 +3,7 @@
 .ec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--sp-4); align-items: start; }
 .ec-col { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .ec-month .btn-sm { min-width: 7.5em; justify-content: center; }
+#ecColocar[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
 
 .ec-total { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; margin: 0 0 var(--sp-2); }
 .ec-total-n { font-size: var(--fs-28); font-weight: 700; letter-spacing: -0.02em; }
@@ -100,3 +101,31 @@
 .ec-movs .panel-header { position: relative; }  /* las etiquetas .sr-only de la cabecera no alargan el documento en el móvil */
 /* El resumen del mes no va pegado a las tarjetas (en Hoy lo separa el hueco de su columna) */
 .page-economia #ecSub { margin-bottom: var(--sp-3); }
+
+/* Colocar (R, rejilla.js): todos los paneles en una rejilla fina de 10 pistas por columna y filas de 4 px; cada uno con
+   su tamaño (asas en los bordes) y su sitio (asa de la cabecera o Alt + flechas). Fuera de aquí, las columnas de siempre */
+@media (min-width: 768px) {
+  .ec.is-matrix > .ec-grid { display: none; }
+  .ec-rejilla {
+    display: grid; grid-template-columns: repeat(var(--tracks, 30), minmax(0, 1fr)); grid-auto-rows: 4px;
+    align-items: start; gap: 0 12px;
+  }
+  .ec-rejilla > section { position: relative; min-width: 0; margin: 0; height: var(--card-h, auto);
+    grid-column-end: span var(--card-w, 10); grid-row-end: span var(--card-rows, 20); }
+  .ec-rejilla > section.is-sized { display: flex; flex-direction: column; overflow: hidden; }
+  .ec-rejilla > section.is-sized > .panel-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .ec-rejilla .rj-asa { display: block; position: absolute; z-index: 2; }
+  .ec-rejilla .rj-asa[data-resize="e"] { top: 0; right: 0; bottom: 14px; width: 7px; cursor: ew-resize; }
+  .ec-rejilla .rj-asa[data-resize="s"] { left: 0; right: 14px; bottom: 0; height: 7px; cursor: ns-resize; }
+  .ec-rejilla .rj-asa[data-resize="se"] { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+  .ec-rejilla .rj-asa[data-resize="se"]::after {
+    content: ""; position: absolute; right: 4px; bottom: 4px; width: 7px; height: 7px; border-right: 2px solid var(--text-3);
+    border-bottom: 2px solid var(--text-3); border-bottom-right-radius: 3px; opacity: .45; transition: opacity var(--dur-fast);
+  }
+  .ec-rejilla > section:hover > .rj-asa[data-resize="se"]::after { opacity: 1; }
+  .ec-rejilla .rj-asa:not([data-resize="se"]):hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .ec-rejilla .rj-mover { cursor: grab; margin-left: calc(-1 * var(--sp-1)); color: var(--text-3); touch-action: none; }
+  .ec-rejilla .rj-mover:hover { color: var(--text); }
+  .is-rj-moviendo, .is-rj-moviendo * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+}
+.is-resizing, .is-resizing * { user-select: none !important; -webkit-user-select: none !important; }

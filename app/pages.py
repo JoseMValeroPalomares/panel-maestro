@@ -29,6 +29,20 @@ def read_inbox(request: Request):
     return render(request, "inbox.html", "inbox", "Inbox")
 
 
+@router.get("/ruta/{ruta_id}")
+def read_ruta_page(request: Request, ruta_id: int):
+    """El lienzo de una hoja de ruta del Baúl a pantalla completa (tanda 6): el mismo tablero del Inbox, sin la lista."""
+    from app.database import get_db
+
+    with get_db() as conn:
+        r = conn.execute("SELECT id, titulo, board_id FROM rutas WHERE id=?", (ruta_id,)).fetchone()
+        if r and r["board_id"] and not conn.execute("SELECT 1 FROM boards WHERE id=?", (r["board_id"],)).fetchone():
+            r = {**dict(r), "board_id": None}  # su tablero se borró: la página lo vuelve a dibujar
+    if not r:
+        raise HTTPException(status_code=404, detail="Esa hoja de ruta ya no existe")
+    return render(request, "inbox.html", "baul", r["titulo"], ruta=dict(r))
+
+
 @router.get("/tareas")
 def read_tasks_page(request: Request):
     return render(request, "tareas.html", "tareas", "Tareas")

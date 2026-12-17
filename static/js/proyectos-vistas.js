@@ -17,22 +17,28 @@
 
   /* ---------- Tabla ordenable ----------
      columns: [{ key, label, sortable, cls, render(row) → html, value(row) → para ordenar }] */
-  function table(el, rows, { columns, sort = { key: null, dir: 1 }, onSort, onOpen, caption }) {
+  /* grupos: [{ label, meta, rows }] opcional: una fila de título por grupo (las versiones de un proyecto, en el orden de
+     las demás vistas); la columna elegida ordena dentro de cada grupo */
+  function table(el, rows, { columns, sort = { key: null, dir: 1 }, onSort, onOpen, caption, grupos = null }) {
     const col = columns.find((c) => c.key === sort.key);
-    const sorted = col ? [...rows].sort((a, b) => {
+    const ordenar = (list) => (col ? [...list].sort((a, b) => {
       const va = col.value(a), vb = col.value(b);
       if (va == null && vb == null) return 0;
       if (va == null) return 1;  // lo vacío siempre al final
       if (vb == null) return -1;
       return (typeof va === 'string' ? va.localeCompare(vb, 'es', { sensitivity: 'base' }) : va - vb) * sort.dir;
-    }) : rows;
+    }) : list);
+    const fila = (r) => `<tr data-row="${r.id}" class="${r.done ? 'is-done' : ''}">${columns.map((c) => `<td class="${c.cls || ''}">${c.render(r)}</td>`).join('')}</tr>`;
+    const cuerpo = grupos
+      ? grupos.map((g) => `<tbody class="pjt-group"><tr class="pjt-group-head"><th scope="colgroup" colspan="${columns.length}"><span class="pjt-group-in">${icon('milestone', 'icon-sm')}<span>${esc(g.label)}</span>${g.meta ? `<span class="tiny muted tabular">${esc(g.meta)}</span>` : ''}</span></th></tr>${ordenar(g.rows).map(fila).join('')}</tbody>`).join('')
+      : `<tbody>${ordenar(rows).map(fila).join('')}</tbody>`;
     el.innerHTML = `<div class="pjt-wrap"><table class="pjt">${caption ? `<caption class="sr-only">${esc(caption)}</caption>` : ''}
       <thead><tr>${columns.map((c) => {
         const on = c.key === sort.key;
         const aria = c.sortable ? ` aria-sort="${on ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}"` : '';
         return `<th scope="col" class="${c.cls || ''}"${aria}>${c.sortable ? `<button type="button" class="pjt-sort" data-sort="${c.key}">${esc(c.label)}${icon(on ? (sort.dir > 0 ? 'arrow-up' : 'arrow-down') : 'arrow-down-up', 'icon-sm')}</button>` : c.label}</th>`;
       }).join('')}</tr></thead>
-      <tbody>${sorted.map((r) => `<tr data-row="${r.id}" class="${r.done ? 'is-done' : ''}">${columns.map((c) => `<td class="${c.cls || ''}">${c.render(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      ${cuerpo}</table></div>`;
     el.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.sort;
       onSort?.({ key: k, dir: sort.key === k ? -sort.dir : 1 });
@@ -72,13 +78,18 @@
         ${milestone ? '' : `<span class="pjg-bar-label">${esc(r.label)}</span>`}</${tag}>`;
     };
     const undated = rows.length - dated.length;
+    // r.grupo (opcional): una fila de título cada vez que cambia (las versiones, en el orden de las demás vistas)
+    const filas = [];
+    let ultimo;
+    dated.forEach((r) => { if (r.grupo && r.grupo !== ultimo) { filas.push({ grupo: r.grupo }); ultimo = r.grupo; } filas.push({ r }); });
     el.innerHTML = `<div class="pjg" role="region" aria-label="${esc(label)}" tabindex="0">
       <div class="pjg-grid" style="--W:${W}px">
         <div class="pjg-corner"></div>
         <div class="pjg-scale" aria-hidden="true">${months.map((m) => `<span class="pjg-month" style="left:${m.x}px;width:${m.w}px">${esc(m.label)}</span>`).join('')}</div>
-        ${dated.map((r, i) => `<div class="pjg-label${r.done ? ' is-done' : ''}" style="grid-row:${i + 2}">${r.href ? `<a href="${esc(r.href)}">${esc(r.label)}</a>` : `<button type="button" class="pjg-name" data-open="${r.id}">${esc(r.label)}</button>`}${r.sub ? `<span class="tiny muted">${esc(r.sub)}</span>` : ''}</div>
-          <div class="pjg-track" style="grid-row:${i + 2}">${bar(r)}</div>`).join('')}
-        <div class="pjg-lines" aria-hidden="true" style="grid-row: 2 / span ${dated.length}">
+        ${filas.map((f, i) => (f.grupo ? `<div class="pjg-group" style="grid-row:${i + 2}"><span class="pjg-group-in">${icon('milestone', 'icon-sm')}${esc(f.grupo)}</span></div>`
+          : `<div class="pjg-label${f.r.done ? ' is-done' : ''}" style="grid-row:${i + 2}">${f.r.href ? `<a href="${esc(f.r.href)}">${esc(f.r.label)}</a>` : `<button type="button" class="pjg-name" data-open="${f.r.id}">${esc(f.r.label)}</button>`}${f.r.sub ? `<span class="tiny muted">${esc(f.r.sub)}</span>` : ''}</div>
+          <div class="pjg-track" style="grid-row:${i + 2}">${bar(f.r)}</div>`)).join('')}
+        <div class="pjg-lines" aria-hidden="true" style="grid-row: 2 / span ${filas.length}">
           ${weeks.map((w) => `<span class="pjg-week" style="left:${w}px"></span>`).join('')}
           ${months.map((m) => `<span class="pjg-mline" style="left:${m.x}px"></span>`).join('')}
           ${markers.map((m) => `<span class="pjg-marker" style="left:${x(parse(m.date)) + ppd / 2}px"><span class="pjg-marker-label">${esc(m.label)}</span></span>`).join('')}

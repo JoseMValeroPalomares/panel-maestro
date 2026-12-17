@@ -8,13 +8,11 @@ let allNotes = [];
 let activeNoteId = null;
 let activeStatus = 'por-escribir';
 let statusFilter = 'all';
-let tagFilter = null;
 let currentMode = 'read';
 let autoSaveTimer = null;
 const SAVE_RETRY_MS = 5000;
 let currentPreviewPct = 50;
 let lastSavedSnapshot = '';
-window.__simCodes = {};
 
 /* Conflictos entre dispositivos (app/notes.py): cada guardado lleva la versión (hash del .md) con que se cargó la
    nota o que devolvió el guardado anterior. Si otro dispositivo guardó entretanto, 409 y se pregunta (conflict.js).
@@ -176,7 +174,8 @@ document.addEventListener('prefs:changed', () => { if (allNotes.length) applyFil
 
 let treeSeq = 0, notesPill = null;
 function renderTreeNode(node, container, path, depth, highlight, color) {
-  const isOpen = highlight ? true : getCatState(path);
+  const filtered = !!highlight || statusFilter !== 'all';  // con un filtro, todo abierto: lo encontrado se ve sin desplegar
+  const isOpen = filtered || getCatState(path);
   const wrapper = document.createElement('div');
   wrapper.className = 'tree-group';
   const header = document.createElement('button');
@@ -196,32 +195,52 @@ function renderTreeNode(node, container, path, depth, highlight, color) {
     const open = header.getAttribute('aria-expanded') !== 'true';
     header.setAttribute('aria-expanded', String(open));
     children.hidden = !open;
-    setCatState(path, open);
+    if (!filtered) setCatState(path, open);
     notesPill?.track(450);  // la píldora de la nota abierta sigue a su fila mientras se abre o cierra lo de encima
   });
   // Orden manual (si lo hay) y si no, alfabético
   node.notes.sort((a, b) => ((a.position ?? Infinity) - (b.position ?? Infinity)) || (a.title || '').localeCompare(b.title || '', 'es'))
     .forEach(note => children.appendChild(makeNoteItem(note, highlight)));
   makeNotesSortable(children, path, highlight);
+  makeCategoryDropTarget(header, path, highlight);
   Object.values(node.children).sort((a, b) => a.label.localeCompare(b.label, 'es'))
     .forEach(child => renderTreeNode(child, children, path + '/' + child.label, depth + 1, highlight, color));
   wrapper.append(header, children);
   container.appendChild(wrapper);
 }
 
-/* Arrastrar notas para ordenarlas dentro de su categoría (componente común sortable.js) */
+/* Arrastrar notas (componente común sortable.js): dentro de su categoría las ordena; soltarla en otra categoría
+   (en su lista abierta o sobre su cabecera, aunque esté plegada) le cambia la categoría en el .md. */
+const categoryOf = (path) => path.split('/').join(' - ');
+function noteDropCheck(highlight) {
+  return highlight ? 'Quita la búsqueda para mover notas' : true;
+}
+async function moveNoteTo(id, path, beforeId, fromPath) {
+  const res = await api(`/api/notes/${encodeURIComponent(id)}/move`, {
+    method: 'POST', quiet: true,
+    body: { before_id: beforeId ?? null, ...(fromPath.toLowerCase() !== path.toLowerCase() ? { category: categoryOf(path) } : {}) },
+  });
+  await loadNotes();
+  if (fromPath.toLowerCase() === path.toLowerCase()) return;
+  toast(`Movida a «${res.category || categoryOf(path)}»`, {
+    action: { label: 'Deshacer', onClick: async () => {
+      await api(`/api/notes/${encodeURIComponent(id)}/move`, { method: 'POST', body: { category: categoryOf(fromPath) } });
+      await loadNotes();
+    } },
+  });
+}
 function makeNotesSortable(container, path, highlight) {
   Sortable.create(container, {
     group: 'notas', items: '.note-row', label: path.split('/').pop(),
-    id: (el) => el.dataset.id, data: { path: path.toLowerCase() },
-    accepts: (ctx) => {
-      if (highlight) return 'Quita la búsqueda para ordenar';
-      return ctx.to.data.path === ctx.from.data.path ? true : 'Las notas solo se ordenan dentro de su categoría';
-    },
-    onDrop: async (ctx) => {
-      await api(`/api/notes/${encodeURIComponent(ctx.id)}/move`, { method: 'POST', quiet: true, body: { before_id: ctx.beforeId } });
-      await loadNotes();
-    },
+    id: (el) => el.dataset.id, data: { path },
+    accepts: () => noteDropCheck(highlight),
+    onDrop: (ctx) => moveNoteTo(ctx.id, ctx.to.data.path, ctx.beforeId, ctx.from.data.path),
+  });
+}
+function makeCategoryDropTarget(header, path, highlight) {
+  Sortable.addDropTarget(header, {
+    accepts: (ctx) => (ctx.from?.group !== 'notas' ? 'Aquí solo van notas' : noteDropCheck(highlight)),
+    onDrop: (ctx) => moveNoteTo(ctx.id, path, null, ctx.from.data.path),
   });
 }
 
@@ -278,23 +297,9 @@ function setStatusFilter(status) {
 }
 document.querySelectorAll('[data-status-filter]').forEach(c => c.addEventListener('click', () => setStatusFilter(c.dataset.statusFilter)));
 
-function renderTagChips() {
-  const allTags = new Set();
-  allNotes.forEach(n => (n.tags || '').split(',').map(t => t.trim()).filter(Boolean).forEach(t => allTags.add(t)));
-  const container = $('tagChips');
-  container.innerHTML = [...allTags].sort((a, b) => a.localeCompare(b, 'es')).map(tag =>
-    `<button type="button" class="chip" data-tag="${escapeHtml(tag)}" aria-pressed="${tagFilter === tag}">#${escapeHtml(tag)}</button>`).join('');
-  container.querySelectorAll('[data-tag]').forEach(b => b.addEventListener('click', () => {
-    tagFilter = tagFilter === b.dataset.tag ? null : b.dataset.tag;
-    renderTagChips();
-    applyFilters($('searchInput').value.trim());
-  }));
-}
-
 function applyFilters(query) {
   let filtered = allNotes;
   if (statusFilter !== 'all') filtered = filtered.filter(n => (n.status || 'por-escribir') === statusFilter);
-  if (tagFilter) filtered = filtered.filter(n => (n.tags || '').split(',').map(t => t.trim()).includes(tagFilter));
   if (query) {
     const scored = filtered.map(n => ({ note: n, ...fuzzyMatch((n.title || '') + ' ' + (n.category || ''), query) }))
       .filter(x => x.match).sort((a, b) => b.score - a.score);
@@ -429,7 +434,8 @@ async function loadNotes() {
     showState($('notesList'), loadFailed('No se pudieron cargar las notas', true), loadNotes);
     return;
   }
-  renderTagChips();
+  resolveWikiLinks($('readContent'));  // la nota pudo pintarse antes de tener la lista
+  resolveWikiLinks($('previewContent'));
   applyFilters($('searchInput').value.trim());
   if (!$('emptyState').hidden) renderNotesHome();
 }
@@ -557,7 +563,8 @@ window.addEventListener('popstate', async () => {
   else history.pushState({ fromHome: true }, '', '?note=' + encodeURIComponent(activeNoteId));
 });
 
-async function openNote(id) {
+// `titulo`: cómo se llamaba en el [[enlace]], por si la nota no existe y hay que crearla
+async function openNote(id, titulo = '') {
   if (activeNoteId && activeNoteId !== id) {  // lo pendiente de la anterior se guarda antes de cambiar (con su id)
     if (conflict) { resolveConflict(); return; }
     await flushAutoSave();
@@ -567,9 +574,9 @@ async function openNote(id) {
     note = await api(`/api/notes/${encodeURIComponent(id)}`, { quiet: true });
   } catch (err) {
     if (err.status === 404) {
-      const title = id.replace(/-/g, ' ');
+      const t = titulo || id.replace(/-/g, ' '), title = t.charAt(0).toUpperCase() + t.slice(1);
       const ok = await uiConfirm('Esa nota todavía no existe', `¿Crear «${title}»?`, { confirmLabel: 'Crear nota' });
-      if (ok) createNoteDirect(title.charAt(0).toUpperCase() + title.slice(1), $('noteCategory').value.trim() || 'General', id);
+      if (ok) createNoteDirect(title, $('noteCategory').value.trim() || 'General', id);
     } else toast('No se pudo abrir la nota', { type: 'error' });
     return;
   }
@@ -587,7 +594,6 @@ async function openNote(id) {
   $('noteTitle').value = note.title || '';
   requestAnimationFrame(autosizeTitle);
   $('noteCategory').value = note.category || '';
-  $('noteTags').value = note.tags || '';
   showNotePane(true);
   updateStatusBadge();
   updateBreadcrumbs();
@@ -655,26 +661,29 @@ async function unlockCurrentNote() {
   }
 }
 
-async function checkWikilinkSuggestions(noteId) {
-  try {
-    const data = await api(`/api/notes/${encodeURIComponent(noteId)}/wikilink-suggestions`, { quiet: true });
-    if (!data.suggestions?.length) return;
-    const list = data.suggestions.map(s => `«${s.title}» (${s.occurrences}×)`).join(', ');
-    const ok = await uiConfirm('Conceptos sin enlazar', `Esta nota menciona notas que ya existen: ${list}. ¿Convertir la primera aparición de cada una en enlace?`, { confirmLabel: 'Enlazar' });
-    if (!ok) return;
-    const ta = $('noteContent');
-    let content = ta.value;
-    data.suggestions.forEach(s => {
-      const escapedTitle = s.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      content = content.replace(new RegExp(`\\b${escapedTitle}\\b`, 'i'), `[[${s.title}]]`);
-    });
-    ta.value = content;
-    updateCharCount(); updatePreview(); scheduleAutoSave();
-  } catch {}
+// Al guardar a mano: si la nota menciona otras que ya existen y vienen a cuento, se ofrece enlazarlas (una vez por nota
+// y visita; nunca se enlaza nada solo). El criterio está en app/autoenlace.py
+const linkHinted = new Set();
+async function hintLinks(noteId) {
+  if (linkHinted.has(noteId)) return;
+  const data = await api(`/api/notes/${encodeURIComponent(noteId)}/enlaces-sugeridos`, { quiet: true }).catch(() => null);
+  const n = data?.sugerencias.filter((x) => x.recomendada).length;
+  if (!n || activeNoteId !== noteId) return;
+  linkHinted.add(noteId);
+  toast(`Menciona ${plural(n, 'nota')} sin enlazar`, { type: 'info', duration: 7000, action: { label: 'Revisar', onClick: () => suggestLinks() } });
+}
+// Diálogo de enlaces sugeridos (enlaces-sugeridos.js): de la nota abierta o de todas
+async function suggestLinks(todas = false) {
+  if (activeNoteId) await flushAutoSave();  // el servidor busca en el .md
+  if (conflict) { resolveConflict(); return; }
+  EnlacesSugeridos.abrir({
+    nota: todas ? null : { id: activeNoteId, title: $('noteTitle').value.trim() },
+    hecho: async () => { await loadNotes(); await reloadActiveNote(true); },
+  });
 }
 
 function snapshot() {
-  return JSON.stringify([$('noteTitle').value, $('noteCategory').value, $('noteTags').value, $('noteContent').value, noteIsEncrypted, activeStatus]);
+  return JSON.stringify([$('noteTitle').value, $('noteCategory').value, $('noteContent').value, noteIsEncrypted, activeStatus]);
 }
 
 function saveNote(silent = false) {
@@ -709,7 +718,6 @@ async function doSaveNote(silent) {
     category: $('noteCategory').value,
     content: contentToSend,
     status: activeStatus,
-    tags: $('noteTags').value.split(',').map(t => t.trim()).filter(Boolean),
     encrypted: noteIsEncrypted,
   };
   if (noteVersion !== null) payload.base_version = noteVersion;
@@ -741,7 +749,7 @@ async function doSaveNote(silent) {
   if (currentMode === 'read' && !noteIsEncrypted) renderReadMode();
   await loadNotes();
   loadFlashcardStats();
-  if (!silent && !noteIsEncrypted) checkWikilinkSuggestions(id);
+  if (!silent && !noteIsEncrypted) hintLinks(id);
 }
 
 /* ---------- Conflicto: otro dispositivo guardó esta nota después de que la abrieras ---------- */
@@ -771,7 +779,6 @@ async function resolveConflict() {
       const meta = [];
       if ((current.title || '') !== $('noteTitle').value.trim()) meta.push(`título «${escapeHtml(current.title || '')}»`);
       if ((current.category || '') !== $('noteCategory').value) meta.push(`categoría «${escapeHtml(current.category || '')}»`);
-      if ((current.tags || '') !== $('noteTags').value.split(',').map((t) => t.trim()).filter(Boolean).join(',')) meta.push(`etiquetas «${escapeHtml(current.tags || '')}»`);
       return (meta.length ? `<p class="tiny conflict-meta">En el otro: ${meta.join(', ')}.</p>` : '')
         + Conflict.renderDiff(Conflict.lineDiff($('noteContent').value, theirs));
     },
@@ -798,7 +805,7 @@ async function keepMineInHistory(id) {
     if (noteIsEncrypted) content = await encryptContent(content, currentPassphrase);
     await api(`/api/notes/${encodeURIComponent(id)}/versions`, { method: 'POST', body: {
       title: $('noteTitle').value.trim() || 'Sin título', category: $('noteCategory').value, content, status: activeStatus,
-      tags: $('noteTags').value.split(',').map((t) => t.trim()).filter(Boolean), encrypted: noteIsEncrypted,
+      encrypted: noteIsEncrypted,
     } });
   } catch {
     toast('No se pudo guardar tu versión en el historial: sigue en el editor', { type: 'error' });
@@ -822,7 +829,6 @@ async function applyServerNote(n) {
   $('noteTitle').value = n.title || '';
   requestAnimationFrame(autosizeTitle);
   $('noteCategory').value = n.category || '';
-  $('noteTags').value = n.tags || '';
   activeStatus = n.status || activeStatus;
   noteVersion = n.version;
   if (n.encrypted) {
@@ -952,9 +958,11 @@ function openMarkMenu(anchor) {
 function openNoteMenu(anchor) {
   openMenu(anchor, [
     { label: 'Guardar ahora', icon: 'save', onClick: () => saveNote(false) },
+    { label: 'Dar formato', icon: 'wand-sparkles', onClick: darFormato },
     { label: 'Mover selección a nota nueva', icon: 'scissors', onClick: splitSelectionToNewNote },
     { label: 'Copiar enlace a la nota', icon: 'link', onClick: copyNoteLink },
     { label: 'Enlazar tarea o idea…', icon: 'square-check', onClick: linkItemToNote },
+    ...(noteIsEncrypted ? [] : [{ label: 'Sugerir enlaces a otras notas', icon: 'waypoints', onClick: () => suggestLinks() }]),
     { label: 'Historial de versiones', icon: 'history', onClick: openVersions },
     { label: 'Proponer flashcards con IA', icon: 'layers', onClick: () => openAiFlashcards() },
     { separator: true },
@@ -998,7 +1006,6 @@ function createNoteDirect(title, category, id = slugify(title)) {
   $('currentNoteId').value = id;
   $('noteTitle').value = title;
   $('noteCategory').value = category;
-  $('noteTags').value = '';
   $('noteContent').value = '# ' + title + '\n\n';
   lastSavedSnapshot = '';
   noteVersion = '';  // nueva: si ya existiera (creada en otro dispositivo), 409 en vez de pisarla
@@ -1039,7 +1046,7 @@ function renderReadMode() {
     container.innerHTML = emptyState({ iconName: 'pencil', title: 'Esta nota está vacía', text: 'Pulsa E o el botón Edición para empezar a escribir.', compact: true });
     return;
   }
-  container.innerHTML = renderMarkdownWithWikiLinks(raw);
+  Simulacion.pintar(container, renderMarkdownWithWikiLinks(raw), { auto: true });
   // Si la nota empieza con «# Su título», ese H1 repetiría el título de arriba: se oculta solo al leer (el .md no cambia)
   const first = container.firstElementChild;
   const plain = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
@@ -1121,25 +1128,25 @@ function enhanceRendered(container) {
     if (window.hljs) highlightCode(container);
     else loadScript(libUrl('hljs')).then(() => { if (container.isConnected) highlightCode(container); }).catch(() => {});
   }
-  if (!allNotes.length) return;
-  const known = new Set(allNotes.map(n => n.id));
-  const alias = wikiAliases();
-  container.querySelectorAll('.wiki-link[data-note-id]').forEach(a => {
-    if (known.has(a.dataset.noteId)) return;
-    // [[Título]] → slug; si la nota se llama así pero su id es otro (título cambiado, id con tildes), se abre esa
-    const id = alias.get(a.dataset.noteId);
-    if (id) { a.dataset.noteId = id; a.href = `?note=${encodeURIComponent(id)}`; return; }
-    a.classList.add('missing'); a.title = 'Nota inexistente: pulsa para crearla';
-  });
+  resolveWikiLinks(container);
 }
 
-// slug del título (y del id, por si lleva tildes) → id; el primero que llega se queda
-function wikiAliases() {
-  const map = new Map();
-  for (const n of allNotes) {
-    for (const k of [slugify(n.title || ''), slugify(n.id)]) if (k && !map.has(k)) map.set(k, n.id);
-  }
-  return map;
+/* A qué nota lleva cada [[enlace]] (enlaces.js, la misma regla que el servidor). Con la lista de notas delante se
+   corrigen los que se pintaron antes de tenerla */
+let wikiFor = null, wikiFind = null;
+function wikiId(text) {
+  if (wikiFor !== allNotes) { wikiFor = allNotes; wikiFind = Enlaces.resolutor(allNotes); }
+  return wikiFind(text);
+}
+function resolveWikiLinks(container) {
+  if (!allNotes.length) return;
+  container.querySelectorAll('.wiki-link[data-wiki]').forEach((a) => {
+    const id = wikiId(a.dataset.wiki);
+    a.dataset.noteId = id || slugify(a.dataset.wiki);
+    a.href = `?note=${encodeURIComponent(a.dataset.noteId)}`;
+    a.classList.toggle('missing', !id);
+    if (id) a.removeAttribute('title'); else a.title = 'Nota inexistente: pulsa para crearla';
+  });
 }
 
 /* ---------- Cambios hechos en otra pestaña (Tareas, Inbox, Gestión…) ----------
@@ -1223,9 +1230,10 @@ async function renderRelatedNotes() {
   const id = $('currentNoteId').value;
   if (!id) return;
   const enc = encodeURIComponent(id);
-  const [related, back] = await Promise.all([
+  const [related, back, sug] = await Promise.all([
     api(`/api/notes/${enc}/related`, { quiet: true }).catch(() => ({})),
     api(`/api/notes/${enc}/backlinks`, { quiet: true }).catch(() => ({})),
+    noteIsEncrypted ? {} : api(`/api/notes/${enc}/enlaces-sugeridos`, { quiet: true }).catch(() => ({})),
   ]);
   if ($('currentNoteId').value !== id) return; // se cambió de nota mientras cargaba
   const container = $('readContent');
@@ -1236,7 +1244,7 @@ async function renderRelatedNotes() {
     box.innerHTML = `<h2>Enlazan aquí <span class="badge">${back.backlinks.length}</span></h2><ul class="list">` +
       back.backlinks.map((b) => `<li><a class="list-row" href="?note=${encodeURIComponent(b.id)}" data-open-note="${escapeHtml(b.id)}">
         <span class="row-main"><span class="row-title">${escapeHtml(b.title)}</span>
-        <span class="row-sub">${escapeHtml(b.context[0]).replace(/\[\[(.+?)\]\]/g, '<mark>$1</mark>')}</span></span>
+        <span class="row-sub">${escapeHtml(b.context[0]).replace(/\[\[([^[\]\n]+?)\]\]/g, (_, x) => `<mark>${Enlaces.visible(x)}</mark>`)}</span></span>
         ${icon('chevron-right', 'icon-sm subtle')}</a></li>`).join('') + '</ul>';
     container.appendChild(box);
   }
@@ -1245,6 +1253,14 @@ async function renderRelatedNotes() {
     box.className = 'related-notes';
     box.innerHTML = `<h2>Notas relacionadas</h2><div class="chips">` +
       related.related.map(n => `<a href="?note=${encodeURIComponent(n.id)}" class="wiki-link" data-note-id="${escapeHtml(n.id)}">${escapeHtml(n.title)}</a>`).join('') + '</div>';
+    container.appendChild(box);
+  }
+  const sin = [...(sug.sugerencias || []), ...(sug.entrantes || [])].filter((x) => x.recomendada).length;
+  if (sin) {
+    const box = document.createElement('section');
+    box.className = 'related-notes es-hint';
+    box.innerHTML = `<button type="button" class="btn btn-tinted btn-sm">${icon('waypoints', 'icon-sm')}Revisar ${plural(sin, 'enlace sugerido', 'enlaces sugeridos')}</button>`;
+    box.firstElementChild.addEventListener('click', () => suggestLinks());
     container.appendChild(box);
   }
 }
@@ -1321,7 +1337,7 @@ async function splitSelectionToNewNote() {
   const newId = slugify(title);
   if (!newId || allNotes.some(n => n.id === newId)) { toast('Ya existe una nota con ese título', { type: 'error' }); return; }
   await api(`/api/notes/${newId}`, { method: 'POST', body: {
-    title, category: $('noteCategory').value || 'General', content: selectedText, status: 'por-escribir', tags: [], encrypted: false,
+    title, category: $('noteCategory').value || 'General', content: selectedText, status: 'por-escribir', encrypted: false,
     base_version: '',  // nunca encima de una que ya exista
   } });
   ta.setRangeText(`[[${title}]]`, s, e, 'end');
@@ -1338,7 +1354,7 @@ async function quickRecall() {
     const data = await api('/api/notes/recall', { quiet: true });
     if (data.note_id) await openNote(data.note_id);
   } catch {
-    toast('Todavía no hay notas para repasar', { type: 'info' });
+    toast('Todavía no hay notas con contenido que repasar', { type: 'info' });
   }
 }
 
@@ -1362,57 +1378,51 @@ async function openAnnotationsModal() {
 
 /* ---------- Render Markdown: wikilinks + fórmulas + simulaciones + anotaciones ---------- */
 function renderMarkdownWithWikiLinks(raw) {
-  const mathStore = [], simStore = [], annotStore = [];
+  const mathStore = [], simStore = [], annotStore = [], wikiStore = [], codeStore = [];
+  // Lo de dentro de un bloque de código o de `código` no se interpreta: allí [[1, 2]] es una matriz y $x una variable
   let processed = raw.replace(/```sim[ \t]*\r?\n([\s\S]*?)```/g, (_, code) => { simStore.push(code); return `@@SIM${simStore.length - 1}@@`; });
+  processed = processed.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[ \t]*$|`[^`\n]+`/gm, (code) => { codeStore.push(code); return `@@CODIGO${codeStore.length - 1}@@`; });
   processed = processed.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => { mathStore.push({ expr, display: true }); return `@@MATH${mathStore.length - 1}@@`; });
   processed = processed.replace(/\$([^\$\n]+?)\$/g, (_, expr) => { mathStore.push({ expr, display: false }); return `@@MATH${mathStore.length - 1}@@`; });
-  processed = processed.replace(/\{\{(resumir|entender|mal|duda|examen|importante):([\s\S]+?)\}\}/g, (_, tag, text) => { annotStore.push({ tag, text: text.trim() }); return `@@ANNOT${annotStore.length - 1}@@`; });
   processed = processed.replace(/\[\[(?:tarea|idea|rutina|item):(\d+)\]\]/g, (_, id) => `@@ITEMLINK@@${id}@@`);
-  const placeholder = processed.replace(/\[\[(.+?)\]\]/g, (_, name) => `@@WIKILINK@@${name}@@`);
+  // Por índice y no con el texto dentro: «[[Título|texto]]» en una tabla partiría la celda por la barra
+  processed = processed.replace(/\[\[([^[\]\n]+?)\]\]/g, (_, link) => { wikiStore.push(link); return `@@WIKI${wikiStore.length - 1}@@`; });
+  processed = processed.replace(/\{\{(resumir|entender|mal|duda|examen|importante):([\s\S]+?)\}\}/g, (_, tag, text) => { annotStore.push({ tag, text: text.trim() }); return `@@ANNOT${annotStore.length - 1}@@`; });
+  const conCodigo = (t) => t.replace(/@@CODIGO(\d+)@@/g, (m, i) => codeStore[i] ?? m);
 
   // El HTML de marked se sanea ANTES de reinsertar nuestros marcadores (todo escapado).
-  let html = renderMarkdown(placeholder);
-  html = html.replace(/@@WIKILINK@@(.+?)@@/g, (_, name) => {
-    const id = slugify(name);
-    return `<a href="?note=${encodeURIComponent(id)}" class="wiki-link" data-note-id="${escapeHtml(id)}">${escapeHtml(name)}</a>`;
+  let html = renderMarkdown(conCodigo(processed));
+  html = html.replace(/@@ANNOT(\d+)@@/g, (m, idx) => {
+    const a = annotStore[idx];
+    if (!a) return m;
+    return `<mark class="annotation-block" data-tag="${a.tag}"><span class="annot-label">${ANNOT_LABELS[a.tag]}</span>${renderMarkdown(conCodigo(a.text), { inline: true })}</mark>`;
+  });
+  html = html.replace(/@@WIKI(\d+)@@/g, (m, idx) => {
+    if (wikiStore[idx] === undefined) return m;
+    const to = Enlaces.destino(wikiStore[idx]), id = (allNotes.length && wikiId(to)) || slugify(to);
+    return `<a href="?note=${encodeURIComponent(id)}" class="wiki-link" data-note-id="${escapeHtml(id)}" data-wiki="${escapeHtml(to)}">${escapeHtml(Enlaces.visible(wikiStore[idx]))}</a>`;
   });
   // Enlace a una tarea, idea o rutina ([[tarea:N]], app/links.py): ficha con su texto actual
   html = html.replace(/@@ITEMLINK@@(\d+)@@/g, (_, id) =>
     `<a href="/tareas?item=${id}" class="item-link" data-item-id="${id}">${icon('square-check', 'icon-sm')}<span>Elemento ${id}</span></a>`);
   html = html.replace(/@@MATH(\d+)@@/g, (_, idx) => {
     const m = mathStore[parseInt(idx, 10)];
+    if (!m) return _;
     const delim = m.display ? '$$' : '$';
     return `<span class="katex-source">${delim}${escapeHtml(m.expr)}${delim}</span>`;
   });
-  html = html.replace(/<p>@@SIM(\d+)@@<\/p>|@@SIM(\d+)@@/g, (_, i1, i2) => {
-    const code = simStore[parseInt(i1 !== undefined ? i1 : i2, 10)];
-    const widgetId = 'sim-' + Math.random().toString(36).slice(2, 9);
-    window.__simCodes[widgetId] = code;
-    return `<div class="sim-widget" id="${widgetId}">
-      <div class="sim-header">${icon('circle-play', 'icon-sm')}<span class="grow">Simulación interactiva</span>
-        <button type="button" class="btn btn-tinted btn-sm" data-sim-run="${widgetId}">${icon('play', 'icon-sm')}Ejecutar</button></div>
-      <div class="sim-frame-wrap"></div></div>`;
-  });
-  html = html.replace(/@@ANNOT(\d+)@@/g, (_, idx) => {
-    const a = annotStore[parseInt(idx, 10)];
-    const inner = renderMarkdown(a.text, { inline: true });
-    return `<mark class="annotation-block" data-tag="${a.tag}"><span class="annot-label">${ANNOT_LABELS[a.tag]}</span>${inner}</mark>`;
-  });
-  return html;
+  return html.replace(/<p>@@SIM(\d+)@@<\/p>|@@SIM(\d+)@@/g, (m, i1, i2) => (simStore[i1 ?? i2] === undefined ? m : Simulacion.html(simStore[i1 ?? i2])));
 }
 
-// Delegación: wikilinks, notas en listas y simulaciones sin onclick inline.
+// Delegación: wikilinks y notas en listas, sin onclick inline (las simulaciones, en simulacion.js)
 document.addEventListener('click', (e) => {
   const link = e.target.closest('.wiki-link[data-note-id], [data-open-note]');
   if (link) {
     e.preventDefault();
     const id = link.dataset.noteId || link.dataset.openNote;
     if (link.closest('dialog')) closeModal(link.closest('dialog'));
-    openNote(id);
-    return;
+    openNote(id, link.dataset.wiki);
   }
-  const simBtn = e.target.closest('[data-sim-run]');
-  if (simBtn) runSimulation(simBtn.dataset.simRun);
 });
 
 function markBlock(tag) {
@@ -1426,38 +1436,6 @@ function markBlock(tag) {
   updatePreview();
 }
 
-function runSimulation(widgetId) {
-  const wrapper = $(widgetId);
-  if (!wrapper) return;
-  const frameWrap = wrapper.querySelector('.sim-frame-wrap');
-  const btn = wrapper.querySelector('[data-sim-run]');
-  let iframe = frameWrap.querySelector('iframe');
-  if (!iframe) {
-    iframe = document.createElement('iframe');
-    iframe.setAttribute('sandbox', 'allow-scripts');
-    iframe.title = 'Simulación';
-    frameWrap.appendChild(iframe);
-    btn.innerHTML = icon('rotate-ccw', 'icon-sm') + 'Reiniciar';
-  }
-  // /sim (core/pwa.py) es un documento vacío con su propia CSP; al cargar avisa con «sim-ready» y recibe el código.
-  // Recargarlo es reiniciar la simulación.
-  iframe.dataset.sim = widgetId;
-  iframe.src = '/sim?r=' + Date.now();
-}
-window.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'sim-ready') {
-    const f = [...document.querySelectorAll('.sim-frame-wrap iframe')].find((x) => x.contentWindow === e.source);
-    const code = f && window.__simCodes[f.dataset.sim];
-    if (code != null) e.source.postMessage({ type: 'sim-run', code }, '*');  // origen opaco: no hay otro destino posible
-    return;
-  }
-  if (e.data && e.data.type === 'sim-resize') {
-    document.querySelectorAll('.sim-frame-wrap iframe').forEach(f => {
-      if (f.contentWindow === e.source) f.style.height = Math.min(Math.max(e.data.height, 120), 900) + 'px';
-    });
-  }
-});
-
 /* ---------- Atajos ---------- */
 document.addEventListener('keydown', (e) => {
   const tag = (e.target.tagName || '').toLowerCase();
@@ -1467,6 +1445,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && currentMode === 'edit' && activeNoteId && !$('previewPane').classList.contains('mobile-open')) setMode('read');
   if (e.key === 'Escape' && $('previewPane').classList.contains('mobile-open')) closeMobilePreview();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && activeNoteId) { e.preventDefault(); saveNote(false); }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f' && activeNoteId) { e.preventDefault(); darFormato(); }
   if (e.key === '/' && !typing) { e.preventDefault(); $('searchInput').focus(); }
 });
 
@@ -1492,13 +1471,18 @@ function insertHeading(level) {
   } else ta.setRangeText('#'.repeat(level) + ' ' + sel, s, e, 'end');
   afterEdit();
 }
+// Sin nada seleccionado abre las sugerencias (wiki-autocompletar.js); con una selección, la enlaza si ya es el nombre de
+// una nota y, si no, deja elegir a cuál: [[Nota|lo seleccionado]]
 function insertWikiLink() {
   const ta = $('noteContent');
   const s = ta.selectionStart, e = ta.selectionEnd;
-  const sel = ta.value.substring(s, e).trim();
-  ta.setRangeText('[[' + (sel || 'Concepto') + ']]', s, e, 'end');
-  if (!sel) { ta.selectionStart = s + 2; ta.selectionEnd = s + 10; }
-  afterEdit();
+  const sel = ta.value.substring(s, e).trim().replace(/[[\]|\n]+/g, ' ');
+  if (sel && wikiId(sel)) { ta.setRangeText(`[[${sel}]]`, s, e, 'end'); afterEdit(); return; }
+  ta.setRangeText(sel ? `[[|${sel}]]` : '[[', s, e, 'start');
+  ta.selectionStart = ta.selectionEnd = s + 2;
+  ta.focus();
+  updateCharCount(); scheduleAutoSave(); updatePreview();
+  WikiAuto.abrir();
 }
 function insertLine(prefix) {
   const ta = $('noteContent');
@@ -1563,17 +1547,25 @@ function insertFormula() {
   if (!sel) { ta.selectionStart = s + 1; ta.selectionEnd = s + text.length - 1; }
   afterEdit();
 }
-function insertSimulationTemplate() {
-  insertBlock('```sim\n<!DOCTYPE html>\n<html>\n<head><style>\n' +
-    '  body { margin:0; background:#0a0a0b; color:#ededee; font-family:sans-serif; display:flex; justify-content:center; }\n' +
-    '  canvas { background:#131316; border-radius:8px; margin-top:10px; }\n' +
-    '</style></head>\n<body>\n  <canvas id="c" width="400" height="300"></canvas>\n  <script>\n' +
-    '    const ctx = document.getElementById("c").getContext("2d");\n    let x = 50, y = 50, vx = 2, vy = 1.5;\n' +
-    '    function loop() {\n      ctx.clearRect(0,0,400,300);\n      x += vx; y += vy;\n' +
-    '      if (x < 10 || x > 390) vx *= -1;\n      if (y < 10 || y > 290) vy *= -1;\n' +
-    '      ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI*2);\n      ctx.fillStyle = "#5e9dff"; ctx.fill();\n' +
-    '      requestAnimationFrame(loop);\n    }\n    loop();\n  <\/script>\n</body>\n</html>\n```\n');
-}
+// Punto de partida para una simulación: un péndulo con un control. Lo que aporta SIM está en core/sim.html
+const SIM_PLANTILLA = `<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Péndulo simple</title></head><body>
+<canvas id="c"></canvas>
+<label>Longitud <input id="l" type="range" min="0.2" max="2" step="0.1" value="1"> <output id="lv"></output></label>
+<p id="txt"></p>
+<script>
+const l = document.getElementById('l');
+SIM.lienzo(document.getElementById('c'), 240, (ctx, ancho, alto, t) => {
+  const L = +l.value, w = Math.sqrt(9.81 / L), a = 0.5 * Math.cos(w * t);
+  const x0 = ancho / 2, y0 = 20, px = L * (alto - 60) / 2, x = x0 + px * Math.sin(a), y = y0 + px * Math.cos(a);
+  ctx.strokeStyle = SIM.color('linea'); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke();
+  ctx.fillStyle = SIM.color('acento'); ctx.beginPath(); ctx.arc(x, y, 12, 0, 7); ctx.fill();
+  document.getElementById('lv').textContent = L.toFixed(1).replace('.', ',') + ' m';
+  document.getElementById('txt').textContent = 'Periodo: ' + (2 * Math.PI / w).toFixed(2).replace('.', ',') + ' s';
+});
+<\/script></body></html>`;
+function insertSimulationTemplate() { insertBlock(`\`\`\`sim\n${SIM_PLANTILLA}\n\`\`\`\n`); }
 function insertFlashcardTemplate() { insertBlock('¿Pregunta de repaso? >> Respuesta breve\n'); }
 
 $('noteContent').addEventListener('keydown', (e) => {
@@ -1584,6 +1576,41 @@ $('noteContent').addEventListener('keydown', (e) => {
     if (k === 'k') { e.preventDefault(); insertWikiLink(); }
   } else if (e.key === 'Enter' && !e.shiftKey) handleListEnter(e);
 });
+
+WikiAuto.mount($('noteContent'), { notas: () => allNotes, actual: () => activeNoteId, cambiar: () => afterEdit() });
+
+/* ---------- Dar formato (formato.js decide, dar-formato.js lo enseña): vale leyendo y editando ---------- */
+function darFormato() {
+  if (!activeNoteId) return;
+  if (noteIsEncrypted && !currentPassphrase) { showLockScreen(); return; }
+  const id = activeNoteId, ta = $('noteContent'), antes = ta.value;
+  if (!antes.trim()) { toast('La nota está vacía: no hay nada que decorar', { type: 'info' }); return; }
+  const poner = (texto) => {
+    const arriba = ta.scrollTop, cursor = Math.min(ta.selectionStart, texto.length);
+    ta.value = texto;
+    ta.setSelectionRange(cursor, cursor);
+    ta.scrollTop = arriba;
+    updateCharCount();
+    updatePreview();
+    if (currentMode === 'read') renderReadMode();
+    saveNote(true);
+  };
+  DarFormato.abrir({
+    texto: antes,
+    titulo: $('noteTitle').value,
+    ia: noteIsEncrypted ? null : () => openAiCorrect(),
+    pintar: (caja, md) => { Simulacion.pintar(caja, renderMarkdownWithWikiLinks(md)); paintItemLinks(caja); enhanceRendered(caja); },
+    aplicar: (texto, n) => {
+      if (activeNoteId !== id || ta.value !== antes) { toast('La nota ha cambiado mientras tanto: vuelve a pulsar «Dar formato»', { type: 'info' }); return; }
+      poner(texto);
+      toast(`Formato aplicado: ${plural(n, 'cambio')}`, { duration: 9000, action: { label: 'Deshacer', onClick: () => {
+        if (activeNoteId !== id || ta.value !== texto) { toast('Has seguido escribiendo: recupera la de antes en ⋯ → Historial de versiones', { type: 'info' }); return; }
+        poner(antes);
+        toast('Formato deshecho', { type: 'info' });
+      } } });
+    },
+  });
+}
 
 /* Pegar imágenes directamente en el editor */
 $('noteContent').addEventListener('paste', async (e) => {
@@ -1626,7 +1653,7 @@ function updatePreview(force = false) {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => {
     const container = $('previewContent');
-    container.innerHTML = renderMarkdownWithWikiLinks($('noteContent').value);
+    Simulacion.pintar(container, renderMarkdownWithWikiLinks($('noteContent').value));
     paintItemLinks(container);
     window.Calendar?.mountEmbeds(container);
     enhanceRendered(container);
@@ -1670,7 +1697,6 @@ function autosizeTitle() {
 }
 $('noteTitle').addEventListener('input', () => { autosizeTitle(); scheduleAutoSave(); });
 $('noteTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); setMode('edit'); $('noteContent').focus(); } });
-$('noteTags').addEventListener('input', scheduleAutoSave);
 
 /* ---------- Flashcards (SM-2) ---------- */
 async function loadFlashcardStats() {

@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.solo_linux
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/desktop"))
 spec = importlib.util.spec_from_file_location("panel_contador", ROOT / "scripts/desktop/panel_contador.py")
@@ -145,3 +147,24 @@ def test_poke_avisa_a_cada_barra_y_olvida_pids_viejos(monkeypatch):
 def test_es_modulo_no_confunde_el_clic_ni_otros_programas():
     assert not pcon._es_modulo(pcon.os.getpid())  # pytest no es el módulo
     assert not pcon._es_modulo(0)
+
+
+def test_pomodoro_cuenta_la_fase_y_avisa_al_cambiar(monkeypatch):
+    avisos = []
+    monkeypatch.setattr(pcon, "notify", lambda *a: avisos.append(a))
+    pomo = {"trabajo": 25, "descanso": 5, "desde": 0}
+    st = {"activa": activa(segundos=0.0, prevista_min=None, pomodoro=pomo)}
+    out = pcon.render(st, now=T0 + 60)
+    assert "24:00" in out["text"] and out["class"] == ["marcha", "pomodoro"] and "vuelta 1" in out["tooltip"]
+    descanso = pcon.render(st, now=T0 + 26 * 60)
+    assert "4:00  Descanso" in descanso["text"] and "descanso" in descanso["class"]
+    # Avisos: al empezar (el de siempre), luego uno por fase y nunca repetido
+    assert pcon.notices(st, now=T0 + 60) == ["empezada"]
+    assert pcon.notices(st, now=T0 + 120) == []
+    assert pcon.notices(st, now=T0 + 25 * 60 + 2) == ["descanso"]
+    assert pcon.notices(st, now=T0 + 26 * 60) == []
+    assert pcon.notices(st, now=T0 + 30 * 60 + 1) == ["trabajo"]
+    assert [a[1] for a in avisos][1:] == ["Descanso: 5 min", "A trabajar: vuelta 2"]
+    # En pausa no avisa (la fase no avanza sola)
+    pausa = {"activa": activa(segundos=31 * 60.0, tramo_inicio=None, estado="pausa", prevista_min=None, pomodoro=pomo)}
+    assert "pausa" in pcon.render(pausa)["class"]

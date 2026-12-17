@@ -8,8 +8,9 @@ servidor reescribe posiciones enteras de todo el grupo afectado.
 - Baúl: grupo = categoría + tipo (vídeos de YouTube o web). Soltar en otra
   categoría del mismo tipo cambia la categoría. sort_order descendente.
 - Notas: grupo = su categoría (misma normalización que el árbol del front:
-  partes separadas por « - » o «->», sin distinguir mayúsculas). Solo se ordena
-  dentro de su categoría; el orden vive en la tabla note_order, nunca en el .md.
+  partes separadas por « - » o «->», sin distinguir mayúsculas). El orden vive en
+  la tabla note_order, nunca en el .md. Soltar en otra categoría (`category`)
+  cambia la del .md (como la edición en lote) y la coloca allí.
 """
 
 import re
@@ -94,6 +95,7 @@ def move_resource(resource_id: int, data: ResourceMove):
 
 class NoteMove(BaseModel):
     before_id: str | None = Field(default=None, max_length=200)
+    category: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 def note_positions(conn) -> dict[str, float]:
@@ -107,6 +109,11 @@ def move_note(note_id: str, data: NoteMove):
         note = conn.execute("SELECT id, title, category FROM notes WHERE id=?", (note_id,)).fetchone()
         if not note:
             raise HTTPException(status_code=404, detail="Nota no encontrada")
+        moving_away = data.category is not None and category_key(data.category) != category_key(note["category"])
+    if moving_away:
+        _change_category(note_id, data.category.strip())
+    with get_db() as conn:
+        note = conn.execute("SELECT id, title, category FROM notes WHERE id=?", (note_id,)).fetchone()
         key = category_key(note["category"])
         siblings = [
             r
@@ -124,4 +131,16 @@ def move_note(note_id: str, data: NoteMove):
             "INSERT OR REPLACE INTO note_order (note_id, category_key, position) VALUES (?, ?, ?)",
             [(nid, key, float(i)) for i, nid in enumerate(order)],
         )
-    return {"status": "success", "order": order}
+    return {"status": "success", "order": order, "category": note["category"]}
+
+
+def _change_category(note_id: str, category: str) -> None:
+    """Cambia la categoría en el .md, con su versión previa y los índices de las dos áreas (app.bulk)."""
+    from app import bulk  # aquí: bulk importa medio Cerebro
+
+    path, post = bulk._load(note_id)
+    if post is None:
+        raise HTTPException(status_code=404, detail="Nota no encontrada")
+    if post.get("status") == "indice":
+        raise HTTPException(status_code=422, detail="Los índices automáticos no cambian de categoría")
+    bulk.bulk_update(bulk.NotesUpdate(ids=[note_id], category=category))

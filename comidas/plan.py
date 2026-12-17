@@ -58,6 +58,7 @@ def _plato(index: dict, meal_id: int, gramos_custom, kind: str, plan_id: int, it
         "gramos_estandar": round(m["gramos_base"] or 0),
         "personalizado": gramos_custom is not None,
         "macros": nu.redondear(macros),
+        "sin_datos": not m["gramos_receta"],  # solo el nombre (p. ej. de «Escribir la semana»): no cuenta kcal
         "_raw": macros,
     }
 

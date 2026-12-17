@@ -4,8 +4,7 @@
   display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; flex-wrap: wrap;
   padding: var(--sp-2) var(--sp-6); border-bottom: 1px solid var(--separator); background: var(--bg-elev);
 }
-.graph-controls #tagChips { flex: 1 1 200px; min-width: 0; }
-.graph-controls #tagChips:empty { display: none; }
+.graph-controls .chips-scroll { flex-wrap: wrap; overflow: visible; -webkit-mask-image: none; mask-image: none; }
 .edit-banner {
   display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; flex-shrink: 0;
   padding: var(--sp-2) var(--sp-6); background: var(--warning-soft); color: var(--warning-text);
@@ -91,7 +90,7 @@
 
 @media (max-width: 767px) {
   .graph-controls { padding: var(--sp-2) var(--sp-4); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .graph-controls .chips-scroll { flex-shrink: 0; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+  .graph-controls .chips-scroll { flex-shrink: 0; flex-wrap: nowrap; }
   .graph-legend { display: none; }
   .graph-stage { margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
   .node-panel { left: var(--sp-3); right: var(--sp-3); top: auto; bottom: var(--sp-3); width: auto; max-height: 60%; overflow-y: auto; }

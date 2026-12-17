@@ -81,40 +81,59 @@
   }
 
   // Control segmentado: Puntual · Universidad · Proyectos · Todo
-  function html({ compact = false, label = 'Contexto' } = {}) {
-    const c = active();
+  function html({ compact = false, label = 'Contexto', actual = null } = {}) {
+    const c = actual || active();
     return `<div class="segmented ctx-switch${compact ? ' is-compact' : ''}" role="radiogroup" aria-label="${escapeHtml(label)}">
       ${LIST.map((x) => `<button type="button" role="radio" data-ctx="${x.id}" aria-checked="${x.id === c}" aria-pressed="${x.id === c}"
         title="${x.label}">${icon(x.icon, 'icon-sm')}<span class="${compact ? 'ctx-label' : ''}">${x.label}</span></button>`).join('')}
     </div>`;
   }
 
+  // opts.valor / opts.cambiar: un contexto propio de la página (Tareas) en vez del común
   function mount(el, opts = {}) {
     if (!el) return;
+    const valor = opts.valor || active;
+    const cambiar = opts.cambiar ? (c) => { if (c !== valor()) { opts.cambiar(c); paint(); } } : set;
     const paint = () => {
-      el.innerHTML = html(opts);
-      el.querySelectorAll('[data-ctx]').forEach((b) => b.addEventListener('click', () => set(b.dataset.ctx)));
+      el.innerHTML = html({ ...opts, actual: valor() });
+      el.querySelectorAll('[data-ctx]').forEach((b) => b.addEventListener('click', () => cambiar(b.dataset.ctx)));
       el.querySelector('[role=radiogroup]').addEventListener('keydown', (e) => {  // flechas como en un radiogroup
         if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
         e.preventDefault();
-        const i = LIST.findIndex((x) => x.id === active());
+        const i = LIST.findIndex((x) => x.id === valor());
         const next = LIST[(i + (e.key === 'ArrowRight' ? 1 : LIST.length - 1)) % LIST.length].id;
-        set(next);
+        cambiar(next);
         el.querySelector(`[data-ctx="${next}"]`)?.focus();
       });
     };
     paint();
-    document.addEventListener('contexto:changed', paint);
+    if (!opts.valor) document.addEventListener('contexto:changed', paint);
     window.Prefs?.ready?.then(paint).catch(() => {});
+    return { paint };
   }
 
   // Opciones de «dónde va» (editor de tareas, captura): contexto, asignatura o proyecto
   function whereOptions(it = {}) {
     const cur = it.asignatura_id ? `a:${it.asignatura_id}` : it.proyecto_id ? `p:${it.proyecto_id}` : (it.contexto || forNew());
     const opt = (v, l) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${escapeHtml(l)}</option>`;
-    return opt('puntual', 'Puntual')
+    // Lo elegido siempre está, aunque la lista no haya llegado: si faltase, el desplegable lo cambiaría por «Puntual»
+    const falta = (/^a:/.test(cur) && !D.asignaturas.some((a) => `a:${a.id}` === cur)) || (/^p:/.test(cur) && !D.proyectos.some((p) => `p:${p.id}` === cur));
+    return (falta ? opt(cur, cur[0] === 'a' ? 'Asignatura elegida' : 'Proyecto elegido') : '') + opt('puntual', 'Puntual')
       + `<optgroup label="Universidad">${opt('universidad', 'Universidad (sin asignatura)')}${D.asignaturas.map((a) => opt(`a:${a.id}`, `${a.codigo} · ${a.nombre}`)).join('')}</optgroup>`
       + `<optgroup label="Proyectos">${opt('proyectos', 'Proyectos (sin proyecto)')}${D.proyectos.filter((p) => p.estado !== 'terminado' || p.id === it.proyecto_id).map((p) => opt(`p:${p.id}`, p.nombre)).join('')}</optgroup>`;
+  }
+
+  // Rellena un <select> de «dónde va» y, si asignaturas y proyectos aún no han llegado, los pide y lo completa sin
+  // perder lo que se haya elegido mientras tanto. Úsalo siempre en vez de whereOptions a secas.
+  function fillWhere(select, it = {}) {
+    const sin = !D.loaded;
+    select.innerHTML = whereOptions(it);
+    if (!sin) return Promise.resolve();
+    return load().then(() => {
+      const v = select.value;
+      select.innerHTML = whereOptions(it);
+      select.value = v;
+    }).catch(() => {});
   }
 
   // «a:3» → {asignatura_id: 3}; «p:2» → {proyecto_id: 2}; «universidad» → {contexto: 'universidad'}
@@ -150,7 +169,7 @@
 
   window.Ctx = {
     openFolder, copyPath,
-    LIST, active, set, match, forNew, load, mount, html, chip, color, asig, proy, whereOptions, whereToPatch, whereOf,
+    LIST, active, set, match, forNew, load, mount, html, chip, color, asig, proy, whereOptions, fillWhere, whereToPatch, whereOf,
     get data() { return D; },
     label: (c) => LIST.find((x) => x.id === c)?.label || c,
   };

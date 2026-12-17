@@ -76,27 +76,102 @@
 
   /* ---------- Hoy ---------- */
   async function loadToday() {
-    try { P = await api(`/api/rendimiento/panel?fecha=${fecha}`, { quiet: true }); } catch {
+    let Q = null;
+    try {
+      [P, Q] = await Promise.all([api(`/api/rendimiento/panel?fecha=${fecha}`, { quiet: true }), api(`/api/rendimiento/preguntas?fecha=${fecha}`, { quiet: true }).catch(() => null)]);
+    } catch {
       showState($('rdToday'), loadFailed('No se pudo cargar el día', true), loadToday);
       return;
     }
     $('rdLogLabel').textContent = P.registrado ? 'Editar el día' : 'Registrar';
     $('rdLog').setAttribute('aria-label', P.registrado ? 'Editar el registro del día' : 'Registrar el día');
-    const s = P.resumen;
-    $('rdSub').textContent = `${cap(longDay(fecha))} · ` + (P.registrado
-      ? [P.horas_sueno != null ? `${dur(P.horas_sueno * 60)} de sueño` : null, s.n ? `${dur(s.minutos)} de enfoque en ${s.n} bloque${s.n > 1 ? 's' : ''}` : 'sin bloques de estudio']
-        .filter(Boolean).join(' · ')
-      : 'sin registrar');
-    const sinRegistro = !P.registrado ? `<div class="rd-callout">
+    pintarSub();
+    const preguntas = preguntasHTML(Q);
+    const sinRegistro = !P.registrado && !preguntas ? `<div class="rd-callout">
         <span class="rd-callout-ico" aria-hidden="true">${icon('pencil', 'icon-sm')}</span>
         <div class="grow"><p class="rd-callout-title">${fecha === today() ? 'Aún no has registrado hoy' : 'Este día no tiene registro'}</p>
         <p class="small muted">Dos minutos: lo que se repite viene ya relleno de tu último registro y de las rutinas que marcaste.</p></div>
         <button type="button" class="btn btn-primary btn-sm" data-log>${icon('pencil', 'icon-sm')}Registrar</button></div>` : '';
     const ayer = P.registrado || P.ayer_registrado || fecha !== today() ? '' : `<p class="small muted rd-yesterday">¿Te faltó ayer? <button type="button" class="link-btn" data-log-day="${addDays(fecha, -1)}">Registrar ayer</button></p>`;
-    $('rdToday').innerHTML = `${sinRegistro}${ayer}
+    $('rdToday').innerHTML = `${preguntas}${sinRegistro}${ayer}
       <div class="rd-lights">${TARJETAS.map(([k, t, ic, que]) => light(k, t, ic, P.semaforos[k], que)).join('')}</div>
       ${alertsHTML(P.alertas)}`;
+    if (pedida) {  // desde la notificación: a la pregunta
+      const q = $('rdToday').querySelector(`[data-momento="${pedida}"]`);
+      pedida = null;
+      if (q) { q.scrollIntoView({ block: 'center' }); q.querySelector('input:checked, input')?.focus({ preventScroll: true }); }
+    }
   }
+
+  function pintarSub() {
+    const s = P.resumen;
+    $('rdSub').textContent = `${cap(longDay(fecha))} · ` + (P.registrado
+      ? [P.horas_sueno != null ? `${dur(P.horas_sueno * 60)} de sueño` : null, s.n ? `${dur(s.minutos)} de enfoque en ${s.n} bloque${s.n > 1 ? 's' : ''}` : 'sin bloques de estudio']
+        .filter(Boolean).join(' · ')
+      : 'sin registrar');
+    $('rdLogLabel').textContent = P.registrado ? 'Editar el día' : 'Registrar';
+  }
+
+  /* ---------- Dos preguntas de 30 s (tanda 6): mañana y noche; lo demás sale del contador y las rutinas ---------- */
+  let pedida = ['manana', 'noche'].includes(params.get('pregunta')) ? params.get('pregunta') : null;
+  const PALABRAS = ['Fatal', 'Mal', 'Normal', 'Bien', 'Genial'];
+  const escala5 = (name, val, label, palabras = PALABRAS) => `<div class="choice-chips choice-chips-sm rd-q-escala" role="radiogroup" aria-label="${esc(label)}">${[1, 2, 3, 4, 5].map((n) =>
+    `<label class="choice-chip"><input type="radio" name="${name}" value="${n}" ${Number(val) === n ? 'checked' : ''}><span><b class="tabular">${n}</b><small class="rd-q-palabra">${palabras[n - 1]}</small></span></label>`).join('')}</div>`;
+  function preguntasHTML(Q) {
+    if (!Q) return '';
+    const h = new Date().getHours();
+    const esHoy = fecha === today();
+    const ver = {
+      manana: Q.manana.pendiente || pedida === 'manana',
+      noche: (Q.noche.pendiente && (!esHoy || h >= 18)) || pedida === 'noche',
+    };
+    if (!ver.manana && !ver.noche) return '';
+    const bloque = (momento, titulo, ic, cuerpo, hecho) => `<form class="rd-q${hecho ? ' is-hecha' : ''}" data-momento="${momento}" aria-labelledby="rdQ-${momento}">
+        <div class="rd-q-head">${icon(ic, 'icon-sm')}<h3 id="rdQ-${momento}">${titulo}</h3>${hecho ? `<span class="rd-q-ok" role="status">${icon('check', 'icon-sm')}Apuntado</span>` : ''}</div>
+        ${cuerpo}</form>`;
+    const m = Q.manana.valores, n = Q.noche.valores;
+    return `<section class="rd-preguntas" aria-label="Preguntas de 30 segundos">
+      ${ver.manana ? bloque('manana', '¿Qué tal has dormido?', 'sunrise', `${escala5('calidad_sueno', m.calidad_sueno, 'Calidad del sueño de 1 a 5')}
+          <label class="rd-q-hora"><span>Te acostaste a las</span>${time('acostarse', m.acostarse, 'Hora de acostarte')}</label>`, !Q.manana.pendiente) : ''}
+      ${ver.noche ? bloque('noche', '¿Cómo ha ido el día?', 'moon-star', `<div class="rd-q-filas">
+          <div class="rd-q-fila"><span>Energía</span>${escala5('energia', n.energia, 'Energía de 1 a 5')}</div>
+          <div class="rd-q-fila"><span>Niebla mental <small class="muted">(5 = mucha)</small></span>${escala5('niebla', n.niebla, 'Niebla mental de 1 a 5, más alto es peor', ['Nada', 'Poca', 'Algo', 'Bastante', 'Mucha'])}</div>
+          <div class="rd-q-fila"><span>Humor</span>${escala5('humor', n.humor, 'Humor de 1 a 5')}</div></div>`, !Q.noche.pendiente) : ''}
+      <p class="tiny muted rd-q-nota">Lo demás sale solo: los bloques de estudio del contador y lo que marques en tus rutinas. <button type="button" class="link-btn" data-log>Registrar todo el día</button></p>
+    </section>`;
+  }
+  async function responder(form) {
+    const momento = form.dataset.momento;
+    const valores = {};
+    form.querySelectorAll('input[type=radio]:checked').forEach((i) => { valores[i.name] = Number(i.value); });
+    const hora = form.querySelector('input[name=acostarse]');
+    if (hora) {
+      const t = parseTime(hora.value);
+      if (t === null) { toast('Hora no válida (HH:MM)', { type: 'info' }); return; }
+      valores.acostarse = t || null;
+    }
+    if (momento === 'manana' && valores.calidad_sueno == null) return;  // sin la principal aún no se guarda
+    if (momento === 'noche' && valores.energia == null) return;
+    try {
+      await api('/api/rendimiento/respuesta', { method: 'POST', body: { fecha, momento, valores }, quiet: true });
+    } catch { toast('No se pudo guardar', { type: 'error' }); return; }
+    if (!form.classList.contains('is-hecha')) {
+      form.classList.add('is-hecha');
+      form.querySelector('.rd-q-head').insertAdjacentHTML('beforeend', `<span class="rd-q-ok" role="status">${icon('check', 'icon-sm')}Apuntado</span>`);
+    }
+    clearTimeout(responder.t);
+    responder.t = setTimeout(refrescarSinPreguntas, 900);
+  }
+  async function refrescarSinPreguntas() {  // repinta semáforos sin quitar las preguntas que se están contestando
+    try { P = await api(`/api/rendimiento/panel?fecha=${fecha}`, { quiet: true }); } catch { return; }
+    const tmp = document.createElement('div');
+    tmp.innerHTML = `<div class="rd-lights">${TARJETAS.map(([k, t, ic, que]) => light(k, t, ic, P.semaforos[k], que)).join('')}</div>`;
+    $('rdToday').querySelector('.rd-lights')?.replaceWith(tmp.firstElementChild);
+    $('rdToday').querySelector('.rd-yesterday')?.remove();
+    pintarSub();
+  }
+  $('rdToday').addEventListener('change', (e) => { const f = e.target.closest('.rd-q'); if (f) responder(f); });
+  $('rdToday').addEventListener('submit', (e) => { if (e.target.closest('.rd-q')) { e.preventDefault(); responder(e.target); } });
   function light(key, title, ic, s, que = '') {
     const n = NIVEL[s.nivel];
     const extra = s.motivos.slice(s.nivel === 'verde' ? 0 : 1);

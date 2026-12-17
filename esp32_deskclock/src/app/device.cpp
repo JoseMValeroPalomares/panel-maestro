@@ -21,7 +21,6 @@
 #include "../../config.h"
 #include "../gfx/scene.h"
 #include "../model/calendar.h"
-#include "../model/lists.h"
 #include "../model/media.h"
 #include "../ui/ui.h"
 #include "device_internal.h"
@@ -288,7 +287,6 @@ SPIClass& device_spi() { return tft.getSPIinstance(); }
 
 void device_onSdMounted() {
   calendar::load();
-  lists::load();
   look::load();
   ui::invalidate();
 }

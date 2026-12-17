@@ -3,10 +3,10 @@
 
 #include "../core/util.h"
 #include "../model/calendar.h"
-#include "../model/lists.h"
 #include "../model/media.h"
 #include "../model/notes.h"
 #include "../model/pomodoro.h"
+#include "../model/rutina.h"
 #include "../platform/platform.h"
 #include "ui_internal.h"
 
@@ -82,7 +82,12 @@ void goTo(Screen s) {
   if (s >= SCREEN_COUNT) return;
   if (st.modal == M_DAY || st.modal == M_CONFIRM) closeModal();
   if (s == CALENDAR && st.screen != CALENDAR) st.calCursor = todayDays();
-  if (s == LISTS && st.screen != LISTS) { st.listsOpen = false; st.listsSel = st.listsScroll = 0; }
+  if (s == RUTINA && st.screen != RUTINA) {  // al entrar, el cursor en el paso de ahora
+    struct tm t;
+    const int cur = localNow(t) ? rutina::current(t.tm_hour * 60 + t.tm_min) : -1;
+    st.rutSel = cur < 0 ? 0 : cur;
+    st.rutScroll = st.rutSel > 2 ? st.rutSel - 2 : 0;
+  }
   if (s == NOTES && st.screen != NOTES) { st.notesReading = false; notes::requestList(); }  // la lista se refresca al entrar
   st.screen = s;
   forceFrame = true;
@@ -127,32 +132,17 @@ static void notesKey(Key k, bool repeat) {
   if (st.notesSel >= st.notesScroll + NOTE_ROWS) st.notesScroll = st.notesSel - NOTE_ROWS + 1;
 }
 
-static void listsKey(Key k) {
-  const int nCats = lists::categoryCount();
-  if (!st.listsOpen) {
-    if (k == K_UP && st.listsSel > 0) st.listsSel--;
-    else if (k == K_DOWN && st.listsSel < nCats - 1) st.listsSel++;
-    else if (k == K_OK && nCats) { st.listsOpen = true; st.listsCat = st.listsSel; st.listsSel = st.listsScroll = 0; return; }
-  } else {
-    if (st.listsCat >= nCats) { st.listsOpen = false; return; }
-    int idx[lists::MAX_ITEMS];
-    const int n = lists::itemsOf(lists::category(st.listsCat).id, idx, lists::MAX_ITEMS);
-    if (k == K_UP && st.listsSel > 0) st.listsSel--;
-    else if (k == K_DOWN && st.listsSel < n - 1) st.listsSel++;
-    else if (k == K_OK && n) {
-      const lists::Item& it = lists::item(idx[st.listsSel]);
-      const bool willBeDone = !it.done;
-      lists::toggleItemById(it.id);
-      toast(willBeDone ? "Hecha" : "Pendiente otra vez");
-    } else if (k == K_BACK) {
-      st.listsOpen = false;
-      st.listsSel = st.listsCat;
-      st.listsScroll = 0;
-      return;
-    }
+static void rutinaKey(Key k) {
+  const int n = rutina::count();
+  if (k == K_UP && st.rutSel > 0) st.rutSel--;
+  else if (k == K_DOWN && st.rutSel < n - 1) st.rutSel++;
+  else if (k == K_OK && n && rutina::forToday()) {  // marcar es opcional: solo si apetece
+    rutina::toggle(st.rutSel);
+    toast(rutina::at(st.rutSel).done ? "Hecho" : "Sin marcar");
   }
-  if (st.listsSel < st.listsScroll) st.listsScroll = st.listsSel;
-  if (st.listsSel >= st.listsScroll + LIST_ROWS) st.listsScroll = st.listsSel - LIST_ROWS + 1;
+  if (st.rutSel >= n) st.rutSel = n ? n - 1 : 0;
+  if (st.rutSel < st.rutScroll) st.rutScroll = st.rutSel;
+  if (st.rutSel >= st.rutScroll + LIST_ROWS) st.rutScroll = st.rutSel - LIST_ROWS + 1;
 }
 
 static void modalKey(Key k) {
@@ -178,16 +168,17 @@ static void modalKey(Key k) {
 
 void key(Key k, bool repeat) {
   forceFrame = true;
-  // Los números cambian de pantalla siempre (como antes): 1 reloj, 2 calendario, 3 listas, 4 pomodoro, 5 ajustes, 0 notas
+  // Los números cambian de pantalla siempre (como antes): 1 reloj, 2 calendario, 3 rutina, 4 pomodoro, 5 ajustes, 0 notas
   if (!repeat && ((k >= K_1 && k <= K_5) || k == K_0)) {
     if (st.modal == M_REVIEW) { review::dismiss(); closeModal(); }
-    goTo((Screen)(k == K_0 ? NOTES : k == K_1 ? CLOCK : k == K_2 ? CALENDAR : k == K_3 ? LISTS : k == K_4 ? POMODORO : SYSTEM));
+    goTo((Screen)(k == K_0 ? NOTES : k == K_1 ? CLOCK : k == K_2 ? CALENDAR : k == K_3 ? RUTINA : k == K_4 ? POMODORO : SYSTEM));
     return;
   }
   if (!repeat && k >= K_6 && k <= K_8) {
     static const int presets[3][2] = {{25, 5}, {50, 10}, {90, 15}};
     const int* p = presets[k - K_6];
     pomodoro::setMinutes(p[0], p[1]);
+    pomodoro::broadcastAction("preset");
     char t[48];
     snprintf(t, sizeof t, "Pomodoro %d + %d min", p[0], p[1]);
     toast(t);
@@ -220,14 +211,15 @@ void key(Key k, bool repeat) {
       else if (k == K_OK && !repeat) openModal(M_DAY);
       else if (k == K_BACK && !repeat) st.calCursor = todayDays();
       break;
-    case LISTS:
-      if ((k == K_LEFT || k == K_RIGHT) && !repeat && !st.listsOpen) goTo(neighbor(k == K_LEFT ? -1 : 1));
-      else if (!repeat || k == K_UP || k == K_DOWN) listsKey(k);
+    case RUTINA:
+      if ((k == K_LEFT || k == K_RIGHT) && !repeat) goTo(neighbor(k == K_LEFT ? -1 : 1));
+      else if (!repeat || k == K_UP || k == K_DOWN) rutinaKey(k);
       break;
     case POMODORO: {
       const bool stopped = pomodoro::run() == pomodoro::STOPPED;
-      if (k == K_OK && !repeat) pomodoro::toggle();
-      else if (k == K_BACK && !repeat) { pomodoro::reset(); toast("Pomodoro reiniciado"); }
+      // Cada cosa que se hace aquí se avisa al panel (pomodoro_action), que lleva el contador de verdad
+      if (k == K_OK && !repeat) { pomodoro::toggle(); pomodoro::broadcastAction("start_pause"); }
+      else if (k == K_BACK && !repeat) { pomodoro::reset(); pomodoro::broadcastAction("reset"); toast("Pomodoro reiniciado"); }
       else if (stopped && (k == K_UP || k == K_DOWN))
         pomodoro::setMinutes(pomodoro::workMin() + (k == K_UP ? 1 : -1), pomodoro::breakMin());
       else if (stopped && (k == K_LEFT || k == K_RIGHT))
@@ -257,7 +249,7 @@ void build(Scene& s) {
     switch (st.screen) {
       case CLOCK: music::active() ? buildMusic(s, t) : buildClock(s, t); break;
       case CALENDAR: buildCalendar(s, t); break;
-      case LISTS: buildLists(s, t); break;
+      case RUTINA: buildRutina(s, t); break;
       case POMODORO: buildPomodoro(s, t); break;
       case SYSTEM: buildSystem(s, t); break;
       case NOTES: buildNotes(s, t); break;

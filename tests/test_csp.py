@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FUENTES = ["templates/*.html", "static/*.html", "static/js/*.js", "comidas/static/js/*.js", "estudio/static/*.js"]
+FUENTES = ["templates/*.html", "static/*.html", "static/js/*.js", "comidas/static/js/*.js"]
 EN_LINEA = re.compile(
     r"""\son(click|change|input|submit|keydown|keyup|load|error|focus|blur|mouse\w+|pointer\w+)\s*=\s*["']""", re.I
 )
@@ -62,7 +62,7 @@ def test_markdown_solo_por_render_markdown():
     un DOMPurify.sanitize suelto con otras opciones dejaría pasar data-call y dispararía acciones del panel."""
     ui = (ROOT / "static/js/ui.js").read_text(encoding="utf-8")
     assert "FORBID_ATTR: ['style'], ALLOW_DATA_ATTR: false" in ui
-    for pat in ("static/js/*.js", "comidas/static/js/*.js", "estudio/static/*.js"):
+    for pat in ("static/js/*.js", "comidas/static/js/*.js"):
         for f in ROOT.glob(pat):
             if f.name == "ui.js":
                 continue

@@ -9,6 +9,7 @@ con las notas movidas a data/trash/<token>/. Desde aquí se lista, se restaura y
 
 import json
 import shutil
+import sqlite3
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -47,6 +48,7 @@ ROW_KINDS = {
     "rows.categoria": ("categoría", "folder-tree"),
     "rows.proyecto": ("proyecto", "rocket"),
     "rows.version": ("versión de proyecto", "milestone"),
+    "rows.seccion": ("sección de tareas", "heading-2"),
     "rows.comentario": ("comentario de tarea", "message-square"),
     "rows.adjunto": ("adjunto de tarea", "paperclip"),
     "rows.asignatura": ("asignatura", "school"),
@@ -56,6 +58,8 @@ ROW_KINDS = {
     "rows.peso": ("registro de peso", "scale"),
     "rows.compra": ("lista de la compra", "shopping-cart"),
     "rows.factura": ("factura", "file-text"),
+    "rows.ruta": ("hoja de ruta", "route"),
+    "rows.rama-ruta": ("rama de hoja de ruta", "route"),
 }
 
 
@@ -125,9 +129,14 @@ def restore(db: str, token: str) -> dict:
     if kind is None:
         raise HTTPException(status_code=404, detail="Ya no está en la papelera")
     if kind in ROW_KINDS:
-        with _db(db) as conn:
-            found = undo.pop(conn, token, "rows.")
-            return {"restored": undo.restore_rows(conn, found[1]) if found else 0, "kind": kind}
+        try:
+            with _db(db) as conn:
+                found = undo.pop(conn, token, "rows.")
+                return {"restored": undo.restore_rows(conn, found[1]) if found else 0, "kind": kind}
+        except sqlite3.IntegrityError as e:  # su padre ya no está o hay otro en su lugar: no se pierde, sigue aquí
+            raise HTTPException(
+                409, "No se puede restaurar: ya hay otro igual o falta lo que lo contenía. Sigue en la papelera."
+            ) from e
     if db == "brain" and kind == "notes.delete":
         from app.bulk import bulk_undo
 

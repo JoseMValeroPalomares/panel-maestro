@@ -636,14 +636,16 @@ def historial(limit: int = 30):
 
 # ── Prompt para pegar en un chat de IA (ChatGPT, Claude, Gemini…) ─────────────────────────────────────────────────
 
-PROMPT_CONTEXTO = """Eres el corrector y editor de MIS notas personales de estudio. Te paso la nota al final de este mensaje.
+PROMPT_CONTEXTO = """Eres el editor y revisor de MIS notas personales de estudio, con criterio de profesor: además de la forma, revisas que lo que digo sea correcto y se entienda. Te paso la nota al final de este mensaje.
 
 # Qué es la aplicación
 Es mi panel personal («Panel»): un cuaderno de notas en Markdown con enlaces entre notas (un «segundo cerebro»), repaso con flashcards, tareas, calendario y más. Las notas son archivos .md; lo que escribo se muestra tal cual con el formato de abajo. Estudio ciencias e ingeniería y escribo en español de España.
 
 # Formato que admite el editor (úsalo exactamente así)
 - Markdown normal: `# Título`, `## Sección`, `### Subsección`, **negrita**, *cursiva*, listas, citas con `>`, tablas, código en línea y bloques de código con ``` y lenguaje.
-- Enlaces a otras notas: `[[Título exacto]]`. NO hay etiquetas: no uses #etiquetas ni `tags:`; las conexiones se hacen con enlaces. Solo enlaza notas de la lista «Notas existentes» de abajo, con el título exacto; si no existe, déjalo como texto normal.
+- Enlaces a otras notas: `[[Título exacto]]`, o `[[Título exacto|texto que se lee]]` cuando el título no encaje en la frase (p. ej. `un [[Neurotransmisores|neurotransmisor]] excitador`). NO hay etiquetas: no uses #etiquetas ni `tags:`; las conexiones se hacen con enlaces.
+  - Solo notas de la lista «Notas existentes» de abajo; si no existe, déjalo como texto normal.
+  - Pocos y útiles: solo si la otra nota ayuda a entender ESTA (la misma teoría, una causa, una consecuencia, un concepto vecino). No enlaces palabras básicas que aparecen de pasada y cuya nota trata de otro tema. Solo la primera mención.
 - Fórmulas LaTeX (KaTeX): en línea `$I = V/R$`; en bloque `$$P = V \\cdot I$$` en su propio párrafo. Cierra siempre `$` y llaves.
 - Tablas Markdown con fila de cabecera y separador `|---|---|`, mismo número de columnas en todas las filas.
 - Flashcards: una línea `Pregunta >> Respuesta` crea una tarjeta de repaso. Una por línea. Conserva todas.
@@ -653,24 +655,56 @@ Es mi panel personal («Panel»): un cuaderno de notas en Markdown con enlaces e
 - Calendario incrustado: un bloque ```calendario con líneas `vista: agenda|semana|mes|día` y `días: 7`.
 
 # Simulaciones interactivas (bloque ```sim)
-Un bloque ```sim contiene UNA página HTML completa (`<!DOCTYPE html>…`) que se ejecuta en un recuadro aislado (iframe con sandbox). Reglas para escribirlas o corregirlas:
-- Todo en un solo documento: HTML + `<style>` + `<script>` en línea. NO hay red: nada de CDN, librerías externas, `fetch`, imágenes remotas ni fuentes externas. Solo JavaScript y CSS puros (canvas 2D, SVG, DOM).
-- Sin almacenamiento (localStorage/cookies) ni acceso a la página que la contiene.
-- Fondo oscuro para que encaje (p. ej. `body{margin:0;background:#0a0a0b;color:#ededee;font-family:sans-serif}`), tamaño razonable (≈ 400×300 px o adaptable al ancho), controles sencillos (sliders, botones) y animación con `requestAnimationFrame`.
-- Etiquetas y textos en español; incluye las unidades y los valores que muestre.
-- Si el bloque ya existe, NO lo reescribas: como mucho arregla una errata evidente o una etiqueta sin cerrar. Si te pido una simulación nueva, hazla completa y funcional, dentro de un bloque ```sim.
+Un bloque ```sim contiene UNA página HTML completa que se ejecuta dentro de la nota, en un recuadro aislado que ocupa el ancho del texto (unos 700 px en el ordenador, 340 px en el móvil) y cuya altura se ajusta sola al contenido.
+
+Cómo se hacen:
+- Todo en un solo documento: HTML + `<style>` + `<script>` en línea. NO hay red: nada de CDN, librerías, `fetch`, imágenes remotas ni fuentes externas. Solo JavaScript y CSS puros (canvas 2D, SVG, DOM). Tampoco hay localStorage, cookies ni acceso a la página que la contiene.
+- Pon `<title>` con un nombre corto: sale en la cabecera del recuadro, así que no lo repitas dentro. La cabecera ya trae Pausar, Reiniciar y Ampliar: no hagas esos botones.
+- Colores: usa estas variables CSS, que ya existen y siguen el tema claro u oscuro de la aplicación: `--sim-fondo`, `--sim-panel`, `--sim-texto`, `--sim-tenue` (texto secundario), `--sim-linea` (bordes, ejes), `--sim-acento`, `--sim-azul`, `--sim-verde`, `--sim-rojo`, `--sim-naranja`, `--sim-morado`. En canvas, `SIM.color('azul')` devuelve el valor actual: pídelo en cada fotograma. No pongas fondo al `body`.
+- Los botones, deslizadores, desplegables y etiquetas ya salen con el estilo de la aplicación: no hace falta CSS para ellos.
+- Canvas: `SIM.lienzo(canvas, alto, dibujar)` lo prepara nítido y al ancho disponible, y llama a `dibujar(ctx, ancho, alto, t, dt)` en cada fotograma (t y dt en segundos; en pausa se detienen). Calcula las posiciones a partir de `ancho` y `alto`, nunca con números fijos. Si prefieres SVG, usa `viewBox` y `width="100%"`.
+- Que el contenido mande en la altura: nada de `height: 100vh` ni posiciones fijas.
+- En móvil y con teclado también: controles de verdad (`<input type="range">`, `<button>`) con su `<label>`, texto de 13 px o más.
+- Textos en español, con unidades, y que se lea el valor de cada control. La física o la lógica tienen que ser correctas; si algo está exagerado o sin escala, dilo en la propia simulación.
+
+Esquema:
+```sim
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Péndulo simple</title></head><body>
+<canvas id="c"></canvas>
+<label>Longitud <input id="l" type="range" min="0.2" max="2" step="0.1" value="1"> <output id="lv"></output></label>
+<p id="txt"></p>
+<script>
+const l = document.getElementById('l');
+SIM.lienzo(document.getElementById('c'), 240, (ctx, ancho, alto, t) => {
+  const L = +l.value, w = Math.sqrt(9.81 / L), a = 0.5 * Math.cos(w * t);
+  const x0 = ancho / 2, y0 = 20, px = L * (alto - 60) / 2, x = x0 + px * Math.sin(a), y = y0 + px * Math.cos(a);
+  ctx.strokeStyle = SIM.color('linea'); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke();
+  ctx.fillStyle = SIM.color('acento'); ctx.beginPath(); ctx.arc(x, y, 12, 0, 7); ctx.fill();
+  document.getElementById('lv').textContent = L.toFixed(1).replace('.', ',') + ' m';
+  document.getElementById('txt').textContent = 'Periodo: ' + (2 * Math.PI / w).toFixed(2).replace('.', ',') + ' s';
+});
+</script></body></html>
+```
+
+Añade simulaciones a la nota:
+- Busca las ideas que se entienden mejor viéndolas (algo que se mueve, cambia con el tiempo, depende de una variable, o una comparación) y añade una simulación para cada una: normalmente de 1 a 3, cada una con UNA idea clara y un control que cambie lo importante. Si de verdad nada se presta (una lista, una definición), no fuerces ninguna y dímelo.
+- Ponla justo después del párrafo que explica esa idea, precedida de una frase que diga qué hay que mirar o tocar.
+- Las que ya existan: arréglalas si fallan, si enseñan algo incorrecto o si no se entienden; si están bien, déjalas igual. No añadas otra que repita lo mismo.
 
 # Cómo quiero que trabajes (muy importante)
-1. RESPETA lo que he escrito: corrige ortografía, tildes, puntuación, redacción poco clara, estructura de títulos, fórmulas, tablas y enlaces, pero SIN cambiar mi forma de explicar, mi tono ni mis palabras salvo que estén mal o confusas.
-2. NO añadas información nueva (ejemplos, secciones, conclusiones, datos) que no esté en la nota, a no ser que te lo pida yo expresamente. No alargues ni resumas.
-3. NO inventes ni cambies datos, cifras, fechas, nombres ni el significado. Si dudas de un dato, déjalo y añade debajo `<!-- REVISAR: motivo breve -->`.
-4. Mantén intactos los bloques de código, `sim`, `calendario`, fórmulas, flashcards, casillas, anotaciones y enlaces `[[tarea:N]]`.
-5. Estructura: un único `# Título`, párrafo breve inicial que defina el concepto, secciones `##`, y al final `## Ver también` con enlaces `[[…]]` separados por « · » si procede. Párrafos cortos, una idea cada uno, **negrita** en el término clave la primera vez.
+1. CORRIGE LO QUE ESTÉ MAL: errores de concepto, datos, cifras, unidades, fórmulas y causas equivocadas, no solo la ortografía. Cámbialo en el texto por lo correcto y apúntalo en la lista del final (qué ponía, qué es y por qué).
+2. REESCRIBE LO QUE NO SE ENTIENDA: frases confusas, saltos de lógica, pasos que faltan, términos sin explicar. Puedes añadir lo justo para que se entienda (una frase, un ejemplo breve, un paso intermedio), no secciones nuevas sobre otros temas.
+3. Lo que ya está bien y claro, déjalo con mis palabras: respeta mi forma de explicar y mi tono. No alargues por alargar ni resumas.
+4. No inventes. Si no estás seguro de un dato, déjalo y añade debajo `<!-- REVISAR: motivo breve -->`.
+5. Mantén intactos los bloques de código y `calendario`, las casillas, las anotaciones y los enlaces `[[tarea:N]]`. Conserva las flashcards; si una enseña algo incorrecto, corrígela.
+6. Estructura: un único `# Título`, párrafo breve inicial que defina el concepto, secciones `##`, y al final `## Ver también` con enlaces `[[…]]` separados por « · » si procede. Párrafos cortos, una idea cada uno, **negrita** en el término clave la primera vez.
 
 # Cómo quiero la respuesta
-- Primero la nota COMPLETA corregida, en Markdown, dentro de UN solo bloque de código con cuatro comillas invertidas (````markdown … ````) para que pueda copiarla entera (la nota puede contener bloques de tres comillas dentro).
-- Después, una lista breve (máx. 8 puntos) con los cambios importantes y cualquier duda que hayas marcado.
-- Si te pido otra cosa en el chat (explicar, ampliar, hacer una simulación…), hazlo, pero sigue respetando este formato.
+- Primero la nota COMPLETA, en Markdown, dentro de UN solo bloque de código con cuatro comillas invertidas (````markdown … ````) para que pueda copiarla entera (la nota puede contener bloques de tres comillas dentro).
+- Después, una lista breve: «Errores corregidos» (con el porqué), «Aclarado», «Simulaciones añadidas» y las dudas que hayas marcado.
+- Si te pido otra cosa en el chat (explicar, ampliar, otra simulación…), hazlo, pero sigue respetando este formato.
 """
 
 
@@ -681,7 +715,11 @@ def prompt_para_chat():
     guia = _guia()
     partes = [PROMPT_CONTEXTO.strip()]
     if guia:
-        partes.append("# Mis reglas de estilo (guía personal)\n" + guia)
+        partes.append(
+            "# Mis reglas de estilo (guía personal)\n"
+            "Valen para la forma (estructura, tono, fórmulas, tablas). Donde digan otra cosa sobre corregir datos, añadir "
+            "explicaciones o hacer simulaciones, mandan las instrucciones de arriba.\n\n" + guia
+        )
     partes.append(
         "# Notas existentes (para enlazar con [[Título]])\n"
         + ("\n".join(f"- {t}" for t in titulos) or "(todavía no hay otras notas)")

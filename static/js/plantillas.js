@@ -24,6 +24,10 @@
       try { mine = (await api('/api/board-templates', { quiet: true })).templates; } catch {}
       const parse = (t) => { try { return JSON.parse(t.data); } catch { return { nodes: [] }; } };
       return [
+        // «Mi día» (board.js): se construye al ponerla con lo de hoy (agenda, rutinas y tareas como tarjetas vivas)
+        { clase: 'tablero', key: 'midia', mine: false, name: 'Mi día', desc: 'Lo de hoy ya puesto: agenda, rutinas y tareas (se marcan ahí mismo), y sitio para escribir y dibujar', tags: ['día', 'hoy', 'agenda'],
+          thumb: { nodes: [{ kind: 'container', x: 0, y: 0, w: 120, h: 200 }, { kind: 'inbox', x: 10, y: 30, w: 100, h: 30 }, { kind: 'inbox', x: 10, y: 70, w: 100, h: 30 }, { kind: 'inbox', x: 10, y: 110, w: 100, h: 30 },
+            { kind: 'container', x: 140, y: 0, w: 110, h: 200 }, { kind: 'inbox', x: 150, y: 30, w: 90, h: 30 }, { kind: 'container', x: 270, y: 0, w: 170, h: 200 }, { kind: 'sticky', x: 280, y: 30, w: 150, h: 60 }] } },
         ...mine.map((t) => { const p = parse(t); return { clase: 'tablero', key: 'u' + t.id, id: t.id, mine: true, name: t.name, desc: p.descripcion || `${p.nodes?.length || 0} formas`, thumb: { nodes: p.nodes || [] } }; }),
         ...(window.PlantillasCatalogo?.tablero || []).map((t) => ({ clase: 'tablero', key: 'c:' + t.key, mine: false, name: t.name, desc: t.desc, tags: t.tags, thumb: { cat: t } })),
       ];
@@ -55,6 +59,7 @@
       const c = n.stroke || '#89b4fa', fill = n.kind === 'sticky' ? c : n.kind === 'text' ? 'none' : (n.fill || c + '33');
       const a = `fill="${esc(fill)}" stroke="${n.kind === 'text' ? 'none' : esc(c)}" stroke-width="${Math.max(w, h) / 120}"`;
       if (n.kind === 'ellipse') return `<ellipse cx="${n.x + n.w / 2}" cy="${n.y + n.h / 2}" rx="${n.w / 2}" ry="${n.h / 2}" ${a}/>`;
+      if (n.kind === 'triangle') return `<polygon points="${(window.Trazos ? Trazos.puntosTriangulo(n.w, n.h, n.dir, n.apex) : [[n.w / 2, 0], [n.w, n.h], [0, n.h]]).map(([x, y]) => `${n.x + x},${n.y + y}`).join(' ')}" ${a}/>`;
       if (n.kind === 'diamond') return `<polygon points="${n.x + n.w / 2},${n.y} ${n.x + n.w},${n.y + n.h / 2} ${n.x + n.w / 2},${n.y + n.h} ${n.x},${n.y + n.h / 2}" ${a}/>`;
       if (n.kind === 'text') return `<rect x="${n.x}" y="${n.y + n.h * 0.35}" width="${Math.min(n.w, 260)}" height="${n.h * 0.3}" rx="4" fill="#cdd6f4" opacity=".45"/>`;
       return `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${n.kind === 'box' ? 2 : 10}" ${a}/>`;

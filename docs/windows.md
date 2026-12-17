@@ -319,6 +319,26 @@ de Windows**). **Nunca** toca la carpeta de datos.
 
 ## 8. Verificación
 
+### Pruebas automáticas con datos ficticios (W-4)
+
+Desde la raíz del código, con Git y el entorno de desarrollo activo, ejecuta en PowerShell
+
+```powershell
+python -m pytest --ignore=tests/e2e --strict-markers -rs
+python -m pytest --collect-only -m solo_linux
+```
+
+La primera orden ejecuta los unitarios y lista las omisiones con su motivo. La segunda solo enumera
+las integraciones de Linux. En Windows, `solo_linux` omite Waybar, rofi, el abridor, la captura del
+escritorio, Dotfiles, la publicación local simulada y los casos que ejecutan Bash, systemd o el
+cliente de escritorio con OpenSSL. Siguen activos los casos portables de HTTPS, las plantillas
+y la copia y recuperación de SQLite. En Linux con NTFS se omiten las pruebas con `permisos_unix`,
+incluso si también llevan `solo_linux`. Las pruebas de Universidad que crean enlaces simbólicos
+se omiten si Windows devuelve el error 1314 por falta de privilegios.
+
+La selección de pruebas se comprueba en `tests/test_portable.py`. Ejecutar estas pruebas no requiere
+instalar el servicio ni montar la partición de datos.
+
 ### En Linux (antes de mover nada)
 1. `scripts/probar_ntfs.sh`: imagen NTFS de 512 MB en una carpeta temporal, montada con `ntfs3` y las mismas
    opciones del `fstab`, y dentro: los tests unitarios (los de permisos Unix se saltan: §2.5), un panel real que guarda

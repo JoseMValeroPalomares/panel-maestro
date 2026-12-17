@@ -118,7 +118,9 @@ def test_lista_ordenable_cronologia_y_registro(page, server, api, proyecto):
     page.keyboard.press("v")  # lista
     page.locator(".pjt").wait_for()
     page.locator(".pjt-sort[data-sort=prioridad]").click()
-    assert page.locator(".pjt tbody tr").first.inner_text().strip().startswith("Diseñar columnas")
+    # por versión, como las demás vistas: primero la fila de título y luego sus tareas
+    assert page.locator(".pjt tbody tr.pjt-group-head").first.inner_text().strip().startswith("v0.1")
+    assert page.locator(".pjt tbody tr[data-row]").first.inner_text().strip().startswith("Diseñar columnas")
     assert page.locator(".pjt th[aria-sort=ascending]").inner_text().strip() == "Prioridad"
     page.keyboard.press("v")  # cronología: la tarea con fecha y la versión como hito
     page.locator(".pjg-bar", has_text="Diseñar columnas").wait_for()
@@ -162,7 +164,7 @@ def test_movil_ficha_como_hoja(browser, server, proyecto):
 
 
 def test_por_version_con_subtareas_a_la_vista(page, server, api, proyecto):
-    api.put("/api/prefs/proyecto.vista-tareas", json={"value": None})  # la de por defecto
+    api.put("/api/prefs/proyecto.vista-tareas", json={"value": "versiones"})  # la de por defecto es Esquema
     pid = proyecto["id"]
     v2 = api.post(f"/api/proyectos/{pid}/versiones", json={"nombre": "v0.2"}).json()["id"]
     t = api.post(
@@ -214,7 +216,7 @@ def test_historial_seleccion_y_copia_en_orden(page, server, api, proyecto):
     row.wait_for(state="detached")
     items = {i["id"]: i for i in api.get("/api/items").json()["items"]}
     assert items[t1]["archivada"]
-    page.keyboard.press("8")  # pestaña Historial
+    page.keyboard.press("6")  # pestaña Historial (Esquemas y Enlaces, en «Más», van detrás)
     hist = page.locator(f"#pjHist [data-row][data-id='{t1}']")
     hist.wait_for()
     hist.locator("[data-unarchive]").click()

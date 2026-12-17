@@ -94,13 +94,13 @@ Formato: ruta · plantilla · JS/CSS · funciones · estados (carga / vacío / e
 - **Cabecera**: Repasar (nota al azar, `/api/notes/recall`), Flashcards (con insignia de pendientes), Salud del cerebro,
   Gestor de notas (tabla rápida + «Copiar para IA»), racha de días.
 - **Lista**: búsqueda (`/` enfoca), chips de estado (Todas, Por escribir, En desarrollo, Consolidado, Índices), chips de
-  etiquetas, **árbol de categorías** plegable (recordado en `notes-fold`), orden manual por arrastre
+  **árbol de categorías** plegable (recordado en `notes-fold`), orden manual por arrastre
   (`/api/notes/{id}/move`), contadores; pie con Anotaciones y Nueva nota.
 - **Portada** (sin nota abierta): `GET /api/notes-home` (recientes, por categoría…); `/` es siempre la portada y no se
   reabre la última nota. Atrás/«Notas» vuelve a ella (`setNoteUrl`, `closeNote`).
 - **Nota**: migas de categoría, indicador de guardado, modo Lectura/Edición (E), menú (Guardar ahora, Mover selección a
   nota nueva, Copiar enlace, Enlazar tarea o idea, Historial de versiones, Eliminar). Título, categoría con
-  autocompletado (combobox), etiquetas, estado (menú), **cifrado en el navegador** (AES-GCM 256, PBKDF2 150 000), enlaces
+  autocompletado (combobox), estado (menú), **cifrado en el navegador** (AES-GCM 256, PBKDF2 150 000), enlaces
   a tareas/ideas (`[[tarea:N]]`).
 - **Editor Markdown**: barra de formato (negrita, cursiva, subrayado, tachado, código, H1–H3, wikilink `[[…]]` con
   Ctrl+K, enlazar tarea, calendario incrustado, enlace externo, listas, tarea `- [ ]`, cita, separador, tabla, fórmula
@@ -109,7 +109,8 @@ Formato: ruta · plantilla · JS/CSS · funciones · estados (carga / vacío / e
   previsualización a pantalla completa en móvil. Listas que continúan con Intro; sangría.
 - **Lectura**: marked + DOMPurify, KaTeX, highlight.js (claro/oscuro), wikilinks navegables, casillas que se marcan
   (sincronizan con `inbox`), calendarios incrustados (`Calendar.mountEmbeds`), simulaciones en `iframe sandbox`,
-  notas relacionadas, backlinks, sugerencias de wikilinks.
+  notas relacionadas, backlinks, enlaces sugeridos (`/api/enlaces/sugeridos`),
+  «Dar formato» (botón de la varita, ⋯ y Ctrl+Mayús+F: revisar cambio a cambio, ver el resultado, deshacer; sin IA).
 - **Guardado**: autoguardado con retardo, `savePending` antes de cerrar; si falla queda pendiente y reintenta a los 5 s.
 - **Modales**: Nueva nota (título + categoría «A - B», error en línea), Contraseña de nota privada, Flashcards (SM-2:
   Otra vez / Difícil / Bien / Fácil; Espacio revela), Salud del cerebro, Anotaciones, Gestor, Historial de versiones.
@@ -122,7 +123,7 @@ Formato: ruta · plantilla · JS/CSS · funciones · estados (carga / vacío / e
   plantillas del tablero; rutinas («Poner una»).
 - **Tablero SVG propio** (formato 2): varios tableros (crear, renombrar, eliminar, vaciar); tablero de una tarea
   (`boards.item_id`, plantillas Proyecto / Plan de ejecución / Estudio de un tema); herramientas seleccionar, mano,
-  caja, óvalo, nota adhesiva, texto, conector, lápiz, goma; propiedades (relleno, borde, color, tamaño, trazo, guiones),
+  caja, óvalo, nota adhesiva, triángulo, texto, conector, lápiz (Libre o Perfecto: figuras, flechas y escritura, `docs/lapiz-perfecto.md`), goma; propiedades (relleno, borde, color, tamaño, trazo, guiones),
   rejilla, capas (traer al frente / enviar al fondo), copiar, borrar, agrupar/desagrupar (Ctrl+G), alinear y
   distribuir, deshacer/rehacer (historial sin límite práctico), zoom −/100 %/+, ajustar, pantalla completa, minimapa.
   Tarjetas enlazadas a ítems del Inbox con sus pasos vivos (`cardSteps`; quitar un paso solo lo oculta). Exportar
@@ -155,7 +156,11 @@ Usado en Inbox, Tareas y (parcialmente) Hoy.
   día, aviso, lugar, notas; Ctrl+Intro guarda).
 - Tareas con fecha (hora = bloque de tiempo) y rutinas expandidas por bloque; mover/redimensionar un bloque = `PATCH`
   del ítem o «place» de la rutina. Interruptor «Mostrar rutinas». Horario visible configurable (8–22 por defecto).
-- Menú: Ir a un día, Rutinas de hoy, Sin fecha, Colores, Horario visible, plantillas de día (guardar/aplicar),
+- **Ventana del día** (`calendario-dia.js`, `/api/calendar/dia/crear`): pulsar un día (cabecera, número o hueco del mes,
+  «+N más», fecha de la agenda) abre su línea en orden de reloj con filtros y contador (Eventos, Tareas, Universidad,
+  Proyectos, Rutinas; `calendario.dia-filtros`), marcar hechas, ←/→ de día, «En la rejilla», crear en un campo
+  (Evento/Examen/Entrega/Tarea; tipo, hora y asignatura leídos del texto) y «Traer una tarea sin fecha».
+- Lateral: Ir a un día y Colores. Menú: Horario visible, plantillas de día (guardar/aplicar),
   Sincronizar ahora (iCloud y ESP32), Exportar `.ics`. `?dia=AAAA-MM-DD`.
 - Incrustable en notas (bloque ```calendario).
 
@@ -173,7 +178,7 @@ Usado en Inbox, Tareas y (parcialmente) Hoy.
   (`/api/review/log`, «Ver más»).
 
 ### P-09 Grafo — `/graph` (`graph.html`, `graph.js`, vis-network)
-- Mapa de notas; filtro por estado; colorear por Estado / Repaso / Notas (categoría); chips de etiquetas (atenuar);
+- Mapa de notas; filtro por estado; colorear por Estado / Repaso / Notas (categoría);
   huérfanas resaltables; plegar categorías; panel lateral de la nota; tooltip.
 - Modo edición: conectar notas (aristas manuales `/api/graph/edges`), borrar arista, Auto (disposición), Guardar
   disposición (`/api/graph/layout`). Leyenda y estadísticas. Colores del lienzo según tema.
@@ -183,6 +188,8 @@ Usado en Inbox, Tareas y (parcialmente) Hoy.
   búsqueda; agrupado por categoría con orden manual (`/api/resources/{id}/move`).
 - Añadir recurso por URL (scraper con miniatura cacheada en local, YouTube con canal), editar, eliminar, marcar para
   más tarde / visto. Pendientes de extraer se reintentan (`checkPendingResources`).
+- Hoja de ruta en cada canal (`rutas.js`, `rutas-lienzo.js`, `rutas.css`; `/api/resources/{id}/ruta`, `/api/rutas…`): importa
+  sus vídeos en segundo plano, los ordena en ramas, se revisan en una ventana y se dibujan en un tablero con su progreso.
 
 ### P-11 Repaso — `/repaso` (`repaso.html`, `repaso.js`)
 - Próximas 4 semanas de flashcards (`/api/review/calendar`), días de estudio (mapa), notas que llevan tiempo sin repasar.
@@ -261,7 +268,7 @@ Usado en Inbox, Tareas y (parcialmente) Hoy.
 | K-09 | Tareas | `R` | Lista ↔ cuadrícula; `Mayús+flechas` tamaño de tarjeta |
 | K-10 | Notas | `E` editar · `Esc` salir · `Ctrl+S` guardar · en el editor `Ctrl+B` / `Ctrl+I` / `Ctrl+K` (negrita, cursiva, wikilink) · `Intro` continúa la lista · `Intro` en el título pasa al cuerpo · `Espacio` revela la flashcard | |
 | K-11 | Calendario | `←/→`, `T`, `D 3 S M A`, `N`, `Ctrl+Intro`, `Espacio` sobre un bloque | Navegar, hoy, vistas, nuevo, guardar, marcar |
-| K-12 | Tablero | Herramientas `V H R O S T A P E` · `Espacio` mano temporal · `Supr` borrar · `Esc` soltar · `Intro` editar texto/etiqueta · flechas mover (con `Mayús` a la cuadrícula) · `L` bloquear · `G` ajuste a cuadrícula · `M` minimapa · `F` ajustar · `0` 100 % · `+`/`-` zoom · `Ctrl+Z`/`Ctrl+Mayús+Z`/`Ctrl+Y` · `Ctrl+C/X/V/D/A` · `Ctrl+Alt+C/V` copiar/pegar estilo · `Ctrl+G`/`Ctrl+Mayús+G` agrupar | |
+| K-12 | Tablero | Herramientas `V H R O S T A P E` · `Espacio` mano temporal · `Supr` borrar · `Esc` soltar · `Intro` editar texto/etiqueta · flechas mover (con `Mayús` a la cuadrícula) · `L` bloquear · `G` cuadrícula (puntos, ajuste y guías) · `M` minimapa · `F` pantalla completa (o `Esc` para salir) · `Mayús+1` ajustar · `0` 100 % · `+`/`-` zoom · `Ctrl+Z`/`Ctrl+Mayús+Z`/`Ctrl+Y` · `Ctrl+C/X/V/D/A` · `Ctrl+Alt+C/V` copiar/pegar estilo · `Ctrl+G`/`Ctrl+Mayús+G` agrupar | |
 | K-13 | Rutinas | `Ctrl+Intro`, `Alt+↑/↓`; paso a paso `Intro`, `S`, `Espacio` | Guardar, mover, siguiente, saltar, pausa |
 | K-14 | Grafo | `Ctrl` (conectar), `Esc` | |
 | K-15 | Gestión, Inbox, Rendimiento | flechas en pestañas, `Inicio/Fin`, `Esc` | |
@@ -272,7 +279,7 @@ Usado en Inbox, Tareas y (parcialmente) Hoy.
 ## 5. Modelos de datos
 
 ### D-01 Notas (`data/notes/**/*.md`, fuente de verdad)
-Frontmatter YAML (título, categoría, etiquetas, estado `por-escribir|en-desarrollo|consolidado|indice`, cifrado…) +
+Frontmatter YAML (título, categoría, estado `por-escribir|en-desarrollo|consolidado|indice`, cifrado…) +
 cuerpo Markdown. Escritura siempre con `atomic_write`. Historial de versiones (`app/versions.py`).
 
 ### D-02 `brain.db` (18 migraciones registradas en `schema_migrations`)
@@ -310,7 +317,7 @@ cuerpo Markdown. Escritura siempre con `atomic_write`. Historial de versiones (`
 | Área | Rutas |
 |---|---|
 | Páginas | `/`, `/hoy`, `/calendario`, `/rutinas`, `/tareas`, `/inbox`, `/revision`, `/graph`, `/vault`, `/repaso`, `/buscar`, `/economia`, `/rendimiento`, `/gestion`, `/backups`, `/papelera`, `/comidas/`, `/estudio/`, `/login` |
-| Notas | `GET/POST/DELETE /api/notes/{id}`, `GET /api/notes`, `/recall`, `/rename-category`, `/{id}/status`, `/reviewed`, `/meta`, `/related`, `/wikilink-suggestions`, `/backlinks`, `/links`, `/move`, `/versions[/{vid}[/restore]]`; `/api/categories[/tree|/{id}/notes]`; `/api/annotations`; `/api/notes-home`; `/api/upload-image` |
+| Notas | `GET/POST/DELETE /api/notes/{id}`, `GET /api/notes`, `/recall`, `/rename-category`, `/{id}/status`, `/reviewed`, `/meta`, `/related`, `/enlaces-sugeridos`, `/backlinks`, `/links`, `/move`, `/versions[/{vid}[/restore]]`; `/api/categories[/tree|/{id}/notes]`; `/api/annotations`; `/api/notes-home`; `/api/upload-image` |
 | Estudio de notas | `/api/flashcards/due|stats|{id}/review`, `/api/streak`, `/api/brain-health`, `/api/review/calendar|week|log` |
 | Ítems | `/api/items` (GET/POST), `/counts`, `/bulk`, `/undo`, `/{id}` (PATCH/DELETE), `/{id}/move`, `/{id}/to-note`, `/{id}/links[/{note_id}]`; alias `POST /api/inbox`; `POST /api/capture` |
 | Rutinas | `/api/routines/{id}/check|skip|place|stats`, `/api/routines/day`, `/api/routine-templates[/apply|/{tid}]`, `/api/day-templates[/{tid}[/apply]]` |

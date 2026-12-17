@@ -393,7 +393,7 @@ function ytCard(r) {
         <a class="yt-title" href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer" tabindex="-1">${pending ? '<span class="skeleton skeleton-line"></span>' : escapeHtml(r.title)}</a>
         <p class="yt-channel">${escapeHtml(isChannel(r.url) && (!r.channel || r.channel === r.title) ? 'Canal de YouTube' : (r.channel || r.description || ''))}</p>
       </div>
-      <div class="yt-actions">${mainTab === 'watchlater' ? `<button type="button" class="btn btn-tinted btn-sm" data-act="watched">${icon('check', 'icon-sm')}Visto</button>` : ''}${window.Ctx ? Ctx.chip(r) : ''}<span class="grow"></span>${actionsHtml(r)}</div>
+      <div class="yt-actions">${mainTab === 'watchlater' ? `<button type="button" class="btn btn-tinted btn-sm" data-act="watched">${icon('check', 'icon-sm')}Visto</button>` : ''}${window.Ctx ? Ctx.chip(r) : ''}${isChannel(r.url) ? Rutas.boton(r.id) : ''}<span class="grow"></span>${actionsHtml(r)}</div>
     </article>`;
 }
 
@@ -419,6 +419,7 @@ document.getElementById('vaultContent').addEventListener('click', (e) => {
     const r = allResources.find(x => x.id === id);
     if (btn.dataset.act === 'later') toggleWatchLater(id);
     if (btn.dataset.act === 'watched') markWatched(id);
+    if (btn.dataset.act === 'ruta') Rutas.abrirCanal(id, r.title);
     if (btn.dataset.act === 'menu') openMenu(btn, [
         { label: 'Abrir', icon: 'external-link', onClick: () => window.open(r.url, '_blank', 'noopener') },
         { label: 'Editar', icon: 'pencil', onClick: () => openEditModal(id) },
@@ -483,7 +484,8 @@ function openEditModal(id) {
     document.getElementById('editCat').value = r.category || '';
     document.getElementById('editWatchLater').checked = !!r.watch_later;
     const where = document.getElementById('editWhere');  // contexto, asignatura o proyecto (static/js/contexto.js)
-    Ctx.load().then(() => { where.innerHTML = Ctx.whereOptions(r.contexto ? r : { contexto: 'puntual' }); where.dataset.was = Ctx.whereOf(r); }).catch(() => {});
+    Ctx.fillWhere(where, r.contexto ? r : { contexto: 'puntual' });
+    where.dataset.was = Ctx.whereOf(r);
     openModal('editModal', { focus: '#editTitle' });
 }
 document.getElementById('editForm').addEventListener('submit', async (e) => {
@@ -526,3 +528,4 @@ Prefs.ready?.then(() => {
     const b = document.querySelector(`.main-tab[data-maintab="${t}"]`);
     if (b && t !== mainTab) switchMainTab(b, t);
 }).catch(() => {});
+Rutas.cargarLista();

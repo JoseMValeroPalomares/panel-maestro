@@ -143,6 +143,7 @@ def panel_https(app, client, tmp_path):
     srv.shutdown()
 
 
+@pytest.mark.solo_linux
 def test_cliente_del_escritorio_por_https_con_la_ca(panel_https, tmp_path, monkeypatch):
     url, ca = panel_https
     token = tmp_path / "token"

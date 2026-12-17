@@ -125,8 +125,14 @@ def _item(api, text):
 
 
 def test_tarea_en_una_linea_con_vista_previa(page, server, api):
+    # En Tareas, «C» escribe en la captura de la propia página (tanda 6)…
     page.goto(f"{server}/tareas")
     page.wait_for_selector(".il .il-group")
+    page.locator("h1").click()
+    page.keyboard.press("c")
+    expect(page.locator("#tareasCapture-text")).to_be_focused()
+    # …y en una página sin captura propia abre la rápida de siempre
+    page.goto(f"{server}/papelera")
     page.locator("h1").click()
     page.keyboard.press("c")  # la captura rápida
     expect(page.locator("#captureForm-text")).to_be_focused()
@@ -142,8 +148,7 @@ def test_tarea_en_una_linea_con_vista_previa(page, server, api):
 
 
 def test_ctrl_intro_deja_la_captura_abierta_y_no_es_una_fecha(page, server, api):
-    page.goto(f"{server}/tareas")
-    page.wait_for_selector(".il .il-group")
+    page.goto(f"{server}/papelera")
     page.locator("h1").click()
     page.keyboard.press("c")
     expect(page.locator("#captureForm-text")).to_be_focused()

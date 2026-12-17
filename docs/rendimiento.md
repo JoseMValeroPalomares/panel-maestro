@@ -4,6 +4,11 @@ Página **Rendimiento** (menú «Vida») y tarjeta en **Hoy**. Funciona entera s
 
 ## Qué hace
 
+- **Dos preguntas de 30 s** (tanda 6), arriba en «Hoy»: por la mañana **¿Qué tal has dormido?** (1–5 y la hora de
+  acostarte, ya puesta) y desde las 18:00 **¿Cómo ha ido el día?** (energía, niebla y humor). Un toque guarda; lo demás
+  sale solo: los bloques de estudio del **contador** (Universidad) y lo que marques en tus **rutinas**. Avisos a las 09:30
+  y 22:30 (Panel → Avisos) solo si falta responder; en el portátil se responde la principal desde los botones de la
+  notificación (1 Fatal … 5 Genial). El registro completo sigue en «Registrar todo el día».
 - **Registro del día** (botón «Registrar»): la noche anterior, la mañana, los bloques de estudio, la tarde y cómo estás.
   Viene relleno con los hábitos de tu último registro y con las rutinas que marcaste («Tomar el sol» → luz solar,
   «Gimnasio» → entreno). Al guardar se marcan esas rutinas como hechas ese día.

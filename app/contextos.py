@@ -215,6 +215,38 @@ def alias_index(conn) -> dict:
     return out
 
 
+_ROMANO = re.compile(r"\s+(?:i{1,3}|iv|v|vi{0,3}|\d+)$")
+
+
+def detectar_asignatura(conn, text: str) -> dict | None:
+    """La asignatura que nombra un texto sin «@» («examen de física», «entrega GABD»): por su nombre entero o sin el
+    número final («Física II» → «física»), por un alias o por su código (de 4 letras o más, o escrito en mayúsculas).
+    Solo si hay una: entre dos posibles, ninguna (mejor sin asignatura que en la equivocada)."""
+    plano = " " + re.sub(r"[^\w]+", " ", fold(text)) + " "
+    crudo = " " + re.sub(r"[^\w]+", " ", text) + " "
+    dentro = lambda n: len(n) >= 3 and f" {re.sub(r'[^\w]+', ' ', n).strip()} " in plano  # noqa: E731
+    hits: dict[int, tuple[int, dict]] = {}  # id → (2 = nombre entero, alias o código; 1 = sin el número final)
+    for r in conn.execute("SELECT id, codigo, nombre, alias FROM asignaturas WHERE archivada=0"):
+        try:
+            alias = json.loads(r["alias"] or "[]")
+        except ValueError:
+            alias = []
+        nombres = {fold(n) for n in [r["nombre"], *alias] if n}
+        cod = (r["codigo"] or "").strip()
+        entero = any(dentro(n) for n in nombres) or (
+            bool(cod)
+            and ((len(cod) >= 4 and f" {fold(cod)} " in plano) or (len(cod) >= 2 and f" {cod.upper()} " in crudo))
+        )
+        corto = any(dentro(_ROMANO.sub("", n)) for n in nombres)
+        if entero or corto:
+            hits[r["id"]] = (2 if entero else 1, {"id": r["id"], "codigo": r["codigo"], "nombre": r["nombre"]})
+    if not hits:
+        return None
+    mejor = max(p for p, _ in hits.values())
+    top = [a for p, a in hits.values() if p == mejor]
+    return top[0] if len(top) == 1 else None
+
+
 def parse_mentions(text: str) -> dict:
     """Quita del texto «@gabd», «#panel-maestro» y, con proyecto, «v0.3». Devuelve lo encontrado y
     los errores (mención que no existe): no se crea nada en silencio."""

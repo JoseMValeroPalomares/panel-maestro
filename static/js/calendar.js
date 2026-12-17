@@ -1,7 +1,11 @@
 /* ==========================================================================
    calendar.js — el calendario del Panel (window.Calendar)
-     Calendar.mount(el, { view: 'week' | '3d' | 'day' | 'month' | 'agenda', date, compact, days, hide: ['routine'] })
-     (hide: tipos de entrada que no se pintan: 'event', 'task' o 'routine')
+     Calendar.mount(el, { view: 'week' | '3d' | 'day' | 'month' | 'agenda', date, compact, days, hide: ['routine'],
+                          noCreate, hours: { start, end }, routinesBg, checks, onGoto(dia) })
+     (hide: tipos de entrada que no se pintan: 'event', 'task' o 'routine'; noCreate: arrastrar en vacío no crea nada;
+      hours: horario fijo en vez del de la preferencia; routinesBg: false = las rutinas como un bloque más; checks: false = bloques sin casilla)
+   Las rutinas son la guía del día (Uso real): en Día, 3 días y Semana van de fondo tenue, a lo ancho de la columna y
+   por debajo de eventos y tareas, que dejan a la vista una franja a la izquierda con el color de la rutina.
 
    Datos: GET /api/calendar/entries (app/calendar.py): eventos, tareas con fecha (bloques
    de tiempo si tienen hora) y rutinas de cada día, con el mismo formato. Escrituras:
@@ -51,9 +55,11 @@
     if (e.all_day && e.end && e.end.length === 10 && +end <= +s) end = addDays(s, 1);
     return [s, end];
   }
-  // Días (AAAA-MM-DD) que ocupa una entrada
+  // Días (AAAA-MM-DD) que ocupa una entrada. Con hora y menos de 24 h, solo el que empieza: una tarea a las 23:59 (o una
+  // noche de 22:00 a 2:00) es de su día, no una barra que se mete en el siguiente
   function daysOf(e) {
     const [s, end] = entryRange(e);
+    if (!e.all_day && end - s < 86400000) return [iso(s)];
     const out = [];
     let d = new Date(s.getFullYear(), s.getMonth(), s.getDate());
     const last = e.all_day ? addDays(end, -1) : new Date(+end - 1);
@@ -110,6 +116,11 @@
       this.entries = [];
       this.onChange = opts.onChange;
       this.hide = new Set(opts.hide || []);
+      this.noCreate = !!opts.noCreate;
+      this.hoursOpt = opts.hours || null;
+      this.routinesBg = opts.routinesBg !== false;
+      this.checks = opts.checks !== false;  // false: sin casilla en los bloques (la semana tipo de Rutinas es una guía)
+      this.onGoto = opts.onGoto || null;  // pulsar la cabecera de un día: por defecto, la vista de ese día
       // Contexto: la página del calendario sigue al activo (Ctx); los bloques de las notas lo ven todo
       this.followCtx = opts.contexto === undefined && !this.compact && !!window.Ctx;
       this.ctx = opts.contexto || 'todo';
@@ -203,7 +214,7 @@
       const [a, b] = this.range();
       try {
         const data = await fetchEntries(a, b, this.ctx);
-        const noRoutines = !this.compact && window.Prefs?.get(ROUTINES_KEY, true) === false;
+        const noRoutines = this.followCtx && window.Prefs?.get(ROUTINES_KEY, true) === false;  // el botón «Rutinas» es del calendario
         this.entries = data.entries.filter((e) => !this.hide.has(e.kind) && !(noRoutines && e.kind === 'routine'));
         // un pintado anterior (al llegar las preferencias) no sabía aún qué hay: la primera vez se coloca con los datos
         if (!this.placed) { this.placed = true; this.keepScroll = null; }
@@ -371,7 +382,7 @@
     }
 
     gridHTML() {
-      const { start: h0, end: h1 } = hoursPref();
+      const { start: h0, end: h1 } = this.hoursOpt || hoursPref();
       this.h0 = h0; this.h1 = h1;
       this.hour = this.hour || HOUR;
       const lo = h0 * 60, hi = h1 * 60;
@@ -390,19 +401,33 @@
         // lo que cae fuera del horario visible no se pinta: se avisa arriba o abajo de la columna
         const before = timed[d].filter((e) => (e.end && e.end.slice(0, 10) === d ? minutes(e.end) : 1440) <= lo);
         const after = timed[d].filter((e) => minutes(e.start) >= hi);
-        const laid = layout(timed[d].filter((e) => !before.includes(e) && !after.includes(e)));
+        const visible = timed[d].filter((e) => !before.includes(e) && !after.includes(e));
+        // Rutinas de fondo: fuera del reparto en columnas (no quitan ancho a los eventos)
+        const fondo = this.routinesBg ? visible.filter((e) => e.kind === 'routine') : [];
+        const laid = layout(visible.filter((e) => !fondo.includes(e)));
+        const inset = fondo.length ? 10 : 0;  // franja de la rutina que queda a la vista junto a un evento
         const out = (list, where) => list.length ? `<button type="button" class="cal-out cal-out-${where}" data-key="${esc(list[0].key)}" title="${esc(list.map((e) => `${e.start.slice(11, 16)} ${e.title}`).join('\n'))}"
           aria-label="${list.length} fuera del horario visible (${where === 'top' ? 'antes' : 'después'}): ${esc(list.map((e) => e.title).join(', '))}">${icon(where === 'top' ? 'chevron-up' : 'chevron-down', 'icon-sm')}${list.length}</button>` : '';
         return `<div class="cal-col${d === today ? ' is-today' : ''}${isWeekend(d) ? ' is-weekend' : ''}" data-day="${d}" role="group" aria-label="${esc(fmtDay(parse(d), { weekday: 'long', day: 'numeric', month: 'long' }))}">
+          ${fondo.map((e) => {
+            const s0 = Math.max(lo, minutes(e.start));
+            const endM = Math.min(hi, e.end && e.end.slice(0, 10) === d ? minutes(e.end) : 1440);
+            const h = Math.max(10, (endM - s0) / 60 * this.hour - 1);
+            return `<div class="cal-ev is-step is-bg${e.done ? ' is-done' : ''}${h < 30 ? ' is-short' : ''}${h < 20 ? ' is-tiny' : ''}" data-key="${esc(e.key)}" data-kind="${e.kind}" data-type="${esc(e.type)}"
+              style="top:${this.y(s0)}px;height:${h}px;left:0;width:100%">
+              <button type="button" class="cal-ev-main" data-key="${esc(e.key)}" aria-label="${esc(this.describe(e))}">
+                <span class="cal-title">${esc(e.title)}</span>${h >= 30 ? `<span class="cal-time tabular">${e.start.slice(11, 16)}</span>` : ''}</button>
+              <span class="cal-resize" data-resize="${esc(e.key)}" aria-hidden="true"></span></div>`;
+          }).join('')}
           ${laid.map(({ e, col, cols: n }) => {
             const s0 = Math.max(lo, minutes(e.start));
             const endM = Math.min(hi, e.end && e.end.slice(0, 10) === d ? minutes(e.end) : 1440);
             const top = this.y(s0);
             const h = Math.max(18, (endM - s0) / 60 * this.hour - 2);
             return `<div class="cal-ev${e.done ? ' is-done' : ''}${h < 40 ? ' is-short' : ''}${h < 26 ? ' is-tiny' : ''}${e.step ? ' is-step' : ''}" data-key="${esc(e.key)}" data-kind="${e.kind}" data-type="${esc(e.type)}"
-              style="${tint(e)}top:${top}px;height:${h}px;left:calc(${col / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
+              style="${tint(e)}top:${top}px;height:${h}px;left:calc(${col / n} * (100% - ${inset}px) + ${inset + 2}px);width:calc((100% - ${inset}px) / ${n} - 4px)">
               <button type="button" class="cal-ev-main" data-key="${esc(e.key)}" aria-label="${esc(this.describe(e))}">
-                ${e.kind !== 'event' ? `<span class="cal-check" data-cal-check="${esc(e.key)}" role="checkbox" aria-checked="${e.done}" aria-label="${e.done ? 'Desmarcar' : 'Marcar'}" tabindex="-1">${icon(e.done ? 'circle-check' : 'circle', 'icon-sm')}</span>` : ''}
+                ${e.kind !== 'event' && this.checks ? `<span class="cal-check" data-cal-check="${esc(e.key)}" role="checkbox" aria-checked="${e.done}" aria-label="${e.done ? 'Desmarcar' : 'Marcar'}" tabindex="-1">${icon(e.done ? 'circle-check' : 'circle', 'icon-sm')}</span>` : ''}
                 <span class="cal-title">${esc(e.title)}</span>
                 <span class="cal-time tabular">${e.start.slice(11, 16)}–${(e.end || '').slice(11, 16)}</span>
                 ${e.location ? `<span class="cal-loc">${esc(e.location)}</span>` : ''}</button>
@@ -541,15 +566,16 @@
     }
 
     onPointerDown(ev) {
-      if (ev.button !== 0 || ev.target.closest('[data-cal-check], [data-goto], .cal-out')) return;
+      if (ev.button !== 0 || ev.target.closest('[data-cal-check], [data-goto], .cal-out, .cal-inline')) return;  // .cal-inline: «Más…» lo volvía a crear
       const resize = ev.target.closest('[data-resize]');
       const evEl = ev.target.closest('.cal-ev, .cal-chip');
       const colEl = ev.target.closest('.cal-col');
       const alldayEl = ev.target.closest('[data-allday]');
       if (!resize && !evEl && !colEl && !alldayEl) return;
+      if (this.noCreate && !resize && !evEl) return;
       const touch = ev.pointerType === 'touch';
       const start = { x: ev.clientX, y: ev.clientY, t: Date.now() };
-      let mode = null, timer = null, moved = false, ghost = null;
+      let mode = null, timer = null, moved = false, ghost = null, lift = null;
       const e = evEl || resize ? this.entry((resize || evEl).dataset.key || resize.dataset.resize) : null;
       if (e?.recurring) return;  // una clase que se repite: se cambia en su editor (toda la serie), no arrastrando un día
       const begin = () => {
@@ -569,17 +595,24 @@
         moved = true;
         m.preventDefault();
         const slot = this.pointToSlot(m.clientX, m.clientY);
+        if (mode === 'move' && e) {
+          lift ||= liftGhost(evEl, start.x, start.y);
+          lift.follow(m.clientX, m.clientY);
+        }
         if (mode === 'move' && e && !e.all_day && slot) {
           const dur = (parse(e.end || e.start) - parse(e.start)) / 60000 || 60;
           const grab = minutes(e.start) + 0;
           const off = slot0 ? slot0.min - grab : 0;
           const s = snap(slot.min - off);
           ghost = { start: at(slot.day, s), end: at(slot.day, s + dur), all_day: false };
-          this.preview(e, ghost);
+          lift.time(this.dropMark(ghost));
         } else if (mode === 'move' && e) {  // chip de todo el día (o de mes): a otro día
           const day = this.pointToDay(m.clientX, m.clientY);
-          if (slot && !day) ghost = { start: at(slot.day, slot.min), end: at(slot.day, slot.min + 60), all_day: false };
-          else if (day) {
+          if (slot && !day) {
+            ghost = { start: at(slot.day, slot.min), end: at(slot.day, slot.min + 60), all_day: false };
+            lift.time(this.dropMark(ghost));
+          } else if (day) {
+            this.dropMark(null);
             const shift = (parse(day) - parse(e.start.slice(0, 10))) / DAY_MS;
             ghost = e.all_day ? { start: day, end: e.end ? iso(addDays(parse(e.end), shift)) : null, all_day: true }
               : { start: day + e.start.slice(10), end: e.end ? iso(addDays(parse(e.end), shift)) + e.end.slice(10) : null, all_day: false };
@@ -596,22 +629,56 @@
           this.selection(slot0.day, a, b);
         }
       };
-      const onUp = (u) => {
+      const onUp = async (u) => {
         clearTimeout(timer);
         cleanup();
         this.el.classList.remove('is-dragging');
+        const dropCell = this.el.querySelector('.is-drop');
         this.el.querySelectorAll('.is-drop').forEach((n) => n.classList.remove('is-drop'));
         if (!mode) return;
+        if (u.type === 'pointercancel') ghost = null;  // Esc o gesto interrumpido: no se guarda nada
+        if (lift) {  // aterriza en la marca (o en el día), y el evento ya está allí cuando el fantasma se va
+          const mark = ghost && this.el.querySelector('.cal-drop');
+          let to, placed = false;
+          if (mark && !e.all_day && evEl.classList.contains('cal-ev')) {  // el bloque ya en su franja nueva
+            this.preview(e, ghost);
+            to = evEl.getBoundingClientRect();
+            placed = true;
+          } else if (mark) to = mark.getBoundingClientRect();
+          else if (ghost && dropCell && evEl.classList.contains('cal-chip')) {  // ficha a otro día: se coloca ya allí
+            dropCell.insertBefore(evEl, dropCell.querySelector(':scope > .cal-more'));
+            to = evEl.getBoundingClientRect();
+            placed = true;
+          } else if (ghost && dropCell) {
+            const c = dropCell.getBoundingClientRect();
+            to = { left: c.left + 3, top: c.top + 3, width: c.width - 6, height: 22 };
+          }
+          if (placed) evEl.classList.remove('is-origin');  // ya está en su sitio nuevo: asoma bajo el fantasma que se funde
+          this.dropMark(null);
+          await lift.land(to);
+        }
         if (moved && ghost && e && (mode === 'move' || mode === 'resize')) { this.save(e, ghost.start, ghost.end, ghost.all_day); return; }
         if (moved && mode === 'create' && ghost) { this.createAt(ghost.start, ghost.end, false); return; }
         if (!moved && e) { u.preventDefault(); openEditor(e, this); return; }
         if (!moved && mode === 'create' && slot0) { this.createAt(at(slot0.day, slot0.min), at(slot0.day, slot0.min + 60), false); return; }
+        if (!moved && mode === 'create-day' && alldayEl && this.onGoto && this.view === 'month') { this.onGoto(alldayEl.dataset.day); return; }  // /calendario: el hueco de un día abre su ventana
         if (!moved && mode === 'create-day' && alldayEl) this.createAt(alldayEl.dataset.day, null, true);
       };
+      // Esc durante el arrastre: vuelve a su sitio sin cambiar nada
+      const onKey = (k) => {
+        if (k.key !== 'Escape' || !moved) return;
+        k.preventDefault(); k.stopPropagation();
+        const resizing = mode === 'resize' && ghost;
+        onUp({ type: 'pointercancel', preventDefault() {} });
+        this.el.querySelector('.cal-sel')?.remove();
+        if (resizing) refreshAll();  // un cambio de tamaño a medias se deshace repintando
+      };
+      window.addEventListener('keydown', onKey, true);
       // Con el dedo, tras la pulsación larga el gesto es un arrastre: no se desplaza la página
       const noScroll = (t) => { if (mode) t.preventDefault(); };
       if (touch) window.addEventListener('touchmove', noScroll, { passive: false });
       const cleanup = () => {
+        window.removeEventListener('keydown', onKey, true);
         window.removeEventListener('touchmove', noScroll);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
@@ -634,6 +701,27 @@
       node.style.width = 'calc(100% - 4px)';
       node.querySelector('.cal-time').textContent = `${g.start.slice(11, 16)}–${g.end.slice(11, 16)}`;
       node.classList.add('is-moving');
+    }
+
+    // Marca de destino de un arrastre: el hueco donde caerá, con su hora; se desliza de una franja a otra
+    dropMark(g) {
+      let mark = this.el.querySelector('.cal-drop');
+      const col = g && this.el.querySelector(`.cal-col[data-day="${g.start.slice(0, 10)}"]`);
+      if (!col) { mark?.remove(); return; }
+      const top = this.y(minutes(g.start));
+      const height = Math.max(18, (minutes(g.end) - minutes(g.start)) / 60 * this.hour - 2);
+      if (!mark || mark.parentElement !== col) {
+        mark?.remove();
+        col.insertAdjacentHTML('beforeend', '<div class="cal-drop" aria-hidden="true"></div>');
+        mark = col.querySelector('.cal-drop');
+        mark.style.transition = 'none';  // al cambiar de día aparece ya en su hora, sin venir desde arriba
+        mark.style.translate = `0 ${top}px`;
+        void mark.offsetHeight;
+        mark.style.transition = '';
+      }
+      mark.style.height = `${height}px`;
+      mark.style.translate = `0 ${top}px`;
+      return `${g.start.slice(11, 16)}–${g.end.slice(11, 16)}`;
     }
 
     selection(day, a, b) {
@@ -698,6 +786,7 @@
       const check = ev.target.closest('[data-cal-check]');
       if (check) { ev.preventDefault(); ev.stopPropagation(); const e = this.entry(check.dataset.calCheck); if (e) this.toggle(e); return; }
       const go = ev.target.closest('[data-goto]');
+      if (go && this.onGoto) { this.onGoto(go.dataset.goto); return; }
       if (go && !this.compact) { this.date = parse(go.dataset.goto); this.view = 'day'; this.load(); return; }
       if (go && this.compact) { location.href = `/calendario?dia=${go.dataset.goto}`; return; }
       const outside = ev.target.closest('.cal-out');  // aviso «fuera del horario»: abre lo que tapa
@@ -714,6 +803,61 @@
         if (e && e.kind !== 'event') { ev.preventDefault(); this.toggle(e); }
       }
     }
+  }
+
+  /* Arrastrar con peso, como sortable.js: el evento se levanta en un fantasma que sigue al puntero (con muelle y ladeo
+     según la velocidad), su sitio queda marcado y, al soltar, aterriza en la marca de destino. */
+  function liftGhost(src, x0, y0) {
+    const r = src.getBoundingClientRect();
+    const g = src.cloneNode(true);
+    g.removeAttribute('id');
+    g.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    g.classList.remove('is-moving', 'is-now', 'is-drop');
+    g.classList.add('cal-ghost');
+    g.setAttribute('aria-hidden', 'true');
+    Object.assign(g.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    document.body.appendChild(g);
+    src.classList.add('is-origin');
+    const dx = x0 - r.left, dy = y0 - r.top;
+    const calm = !window.Mov || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const easing = getComputedStyle(document.documentElement).getPropertyValue('--spring').trim() || 'ease-out';
+    let lean = null, vx = 0, lastX = x0, lastT = performance.now(), leanT = 0;
+    if (!calm) {
+      lean = Mov.spring({ k: 180, c: 16, eps: 0.05, onUpdate: (v) => g.style.setProperty('--lean', `${v.toFixed(2)}deg`) });
+      g.animate([{ scale: '1', boxShadow: 'var(--shadow-1)' }, { scale: '1.04' }], { duration: 320, easing });
+    }
+    const done = () => { lean?.stop(); clearTimeout(leanT); g.remove(); src.classList.remove('is-origin'); };
+    return {
+      follow(x, y) {
+        g.style.translate = `${x - dx - r.left}px ${y - dy - r.top}px`;
+        if (!lean) return;
+        const now = performance.now(), dt = Math.max(8, now - lastT);
+        vx = 0.7 * vx + 0.3 * ((x - lastX) / dt * 1000);
+        lastX = x; lastT = now;
+        lean.to(Math.max(-7, Math.min(7, vx * 0.008)));
+        clearTimeout(leanT);
+        leanT = setTimeout(() => { vx = 0; lean?.to(0); }, 90);
+      },
+      // Vuela a `to` (el rectángulo de pantalla donde ya está el evento) o, sin él, de vuelta a su sitio, y se funde
+      // con él al llegar. Solo translate, scale y opacidad (regla de movimiento de DESIGN.md).
+      async land(to = r) {
+        lean?.stop();
+        clearTimeout(leanT);
+        if (!calm) {
+          const sx = to.width / r.width, sy = to.height / r.height;
+          g.style.transformOrigin = '0 0';
+          await g.animate([
+            { translate: g.style.translate || '0 0', scale: '1.04', opacity: 0.97 },
+            { opacity: 0.97, offset: 0.7 },
+            { translate: `${to.left - r.left}px ${to.top - r.top}px`, scale: `${sx} ${sy}`, rotate: '0deg', opacity: 0 },
+          ], { duration: 280, easing, fill: 'forwards' }).finished.catch(() => {});
+        }
+        done();
+      },
+      drop: done,
+      // La hora a la que caerá, escrita en el propio fantasma (la marca de debajo solo enseña el hueco)
+      time(text) { const t = g.querySelector('.cal-time'); if (t && text) t.textContent = text; },
+    };
   }
 
   function isWeekend(day) { const g = parse(day).getDay(); return g === 0 || g === 6; }
@@ -746,6 +890,7 @@
   function refreshAll() {
     instances.forEach((c) => { if (c.el.isConnected) c.load(); else instances.delete(c); });
     if (window.Items?.state?.loaded) Items.load();
+    document.dispatchEvent(new CustomEvent('calendar:refresh'));  // lo que pinta el calendario fuera de una rejilla (calendario-dia.js)
   }
   // Cambios hechos en otra pestaña (o en la lista de tareas de esta página)
   onDataChange(/^\/api\/(calendar|items|routines|inbox|capture)/, refreshAll);
@@ -805,7 +950,7 @@
             ${isEvent ? `<div class="form-line" data-allday-only><label class="tiny muted" for="calEdDayEnd">Hasta el</label><input id="calEdDayEnd" name="day_end" type="date" class="input input-sm" value="${lastDay}"></div>` : ''}
           </div></div>
         ${isEvent && window.Ctx ? `<div class="form-row"><span class="form-row-ico" aria-hidden="true">${icon('layers', 'icon-sm')}</span>
-          <div class="form-row-body"><label class="sr-only" for="calEdWhere">Dónde va</label><select id="calEdWhere" name="where" class="select input-sm">${Ctx.whereOptions(e.isNew && !e.contexto ? { contexto: Ctx.forNew() } : e)}</select></div></div>` : ''}
+          <div class="form-row-body"><label class="sr-only" for="calEdWhere">Dónde va</label><select id="calEdWhere" name="where" class="select input-sm"></select></div></div>` : ''}
         ${e.recurring ? `<p class="tiny muted">${icon('repeat', 'icon-sm')} ${esc(e.repeat_text || 'Se repite')}${e.repeat_until ? ` hasta el ${esc(e.repeat_until.split('-').reverse().join('/'))}` : ''}. Los cambios valen para todos los días.</p>` : ''}
         ${isEvent ? `<div class="form-row"><span class="form-row-ico" aria-hidden="true">${icon('map-pin', 'icon-sm')}</span>
           <div class="form-row-body"><label class="sr-only" for="calEdLoc">Lugar</label><input id="calEdLoc" name="location" class="input input-sm" maxlength="300" value="${esc(e.location || '')}" placeholder="Lugar (opcional)" autocomplete="off"></div></div>` : ''}
@@ -830,6 +975,7 @@
     document.body.appendChild(dlg);
     wireAllDialogs?.();
     const f = dlg.querySelector('form');
+    if (f.where) Ctx.fillWhere(f.where, e.isNew && !e.contexto ? { contexto: Ctx.forNew() } : e);
     const syncTimed = () => {
       dlg.querySelectorAll('[data-timed]').forEach((n) => { n.hidden = f.all_day.checked; });
       dlg.querySelectorAll('[data-allday-only]').forEach((n) => { n.hidden = !f.all_day.checked; });

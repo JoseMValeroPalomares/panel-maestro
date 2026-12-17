@@ -74,9 +74,10 @@
   }
   // Markdown → texto corto y legible (sin frontmatter, marcas, fórmulas ni bloques de código)
   function plain(md) {
-    return md.replace(/^---[\s\S]*?\n---\n?/, '').replace(/^\s*#\s+[^\n]*\n/, '')  // sin frontmatter ni el «# Título».replace(/```[\s\S]*?```/g, ' ').replace(/\$\$[\s\S]*?\$\$/g, ' ')
+    return md.replace(/^---[\s\S]*?\n---\n?/, '').replace(/^\s*#\s+[^\n]*\n/, '')  // sin frontmatter ni el «# Título»
+      .replace(/```[\s\S]*?(?:```|$)/g, ' ').replace(/\$\$[\s\S]*?\$\$/g, ' ')
       .replace(/\{\{[a-z]+:([\s\S]*?)\}\}/g, '$1').replace(/\[\[(?:tarea|idea|rutina|item):\d+\]\]/g, '')
-      .replace(/\[\[(.+?)\]\]/g, '$1').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\[\[(?:[^[\]|]*\|)?([^[\]]+?)\]\]/g, '$1').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/^\s*#{1,6}\s+/gm, '').replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, '· ').replace(/^\s*[-*+>]\s+/gm, '')
       .replace(/[*_`~]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 320);
   }

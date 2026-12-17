@@ -7,6 +7,10 @@
      Timer.pause() · Timer.resume() · Timer.complete({ marcar }) · Timer.stop()
      Timer.pick()            elegir qué empezar (tareas pendientes, rutinas y pasos, o una actividad libre)
      Timer.isRunning(id) · Timer.chip(item)   para las tarjetas de item-list.js
+     Timer.pomodoro({ trabajo, descanso } | { apagar: true })   modo pomodoro de lo que está en marcha
+     Timer.fase(s)           fase del pomodoro de la sesión s: { fase, queda, vuelta } (la misma cuenta que el servidor)
+   Modo pomodoro (app/contador.py): la fase sale del tiempo de la propia sesión; aquí el reloj grande cuenta lo que
+   queda de la fase y, al cambiar, avisa una vez (con la pestaña a la vista; el escritorio avisa por Waybar).
    No pregunta cada segundo: el tiempo se calcula aquí con la hora de inicio del tramo y el desfase con el reloj del
    servidor. Se recarga al cambiar algo en otra pestaña (BroadcastChannel de ui.js), al volver el foco y con el
    latido (cada minuto, solo con la pestaña visible y el contador en marcha), que además le dice al servidor que
@@ -19,10 +23,21 @@
   const now = () => Date.now() / 1000 + offset;
   const KIND = { tarea: 'Tarea', idea: 'Idea', rutina: 'Rutina', paso: 'Paso', libre: 'Actividad libre' };
 
-  function elapsed(s = cur) {
+  function elapsed(s = cur, exact = false) {
     if (!s) return 0;
-    return Math.max(0, Math.floor(s.segundos + (s.tramo_inicio ? now() - s.tramo_inicio : 0)));
+    const t = Math.max(0, s.segundos + (s.tramo_inicio ? now() - s.tramo_inicio : 0));
+    return exact ? t : Math.floor(t);
   }
+  // La misma cuenta que contador.fase_pomodoro
+  // `queda` con decimales (la esfera de Hoy dibuja sin saltos); `total` = lo que dura la fase
+  function fase(s = cur, sec = elapsed(s, true)) {
+    const p = s?.pomodoro;
+    if (!p) return null;
+    const w = p.trabajo * 60, b = p.descanso * 60, t = Math.max(0, sec - (p.desde || 0));
+    const vuelta = Math.floor(t / (w + b)), pos = t % (w + b);
+    return pos < w ? { fase: 'trabajo', queda: w - pos, total: w, vuelta: vuelta + 1 } : { fase: 'descanso', queda: w + b - pos, total: b, vuelta: vuelta + 1 };
+  }
+  let lastFase = '';
   function clock(sec) {
     const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
     return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
@@ -61,7 +76,7 @@
     clearInterval(tickTimer);
     tickTimer = null;
     // Las tarjetas (item-list.js) solo se repintan cuando cambia qué está en marcha o su estado
-    const key = cur ? `${cur.id}|${cur.estado}` : '';
+    const key = cur ? `${cur.id}|${cur.estado}|${cur.pomodoro ? `${cur.pomodoro.trabajo}+${cur.pomodoro.descanso}` : ''}` : '';
     if (key !== lastKey) {
       const closed = lastKey && !cur;
       lastKey = key;
@@ -76,23 +91,27 @@
     box.hidden = false;
     const running = cur.estado === 'marcha';
     const sec = elapsed();
-    const over = cur.prevista_min && sec > cur.prevista_min * 60;
+    const f = fase(cur, sec);
+    lastFase = f ? `${cur.id}|${f.fase}|${f.vuelta}` : '';
+    const over = !f && cur.prevista_min && sec > cur.prevista_min * 60;
     const sub = [
       cur.padre ? `${KIND.paso} de «${cur.padre}»` : KIND[cur.tipo],
-      cur.prevista_min ? `${cur.prevista_min} min previstos` : '',
+      f ? `${f.fase === 'trabajo' ? 'Trabajo' : 'Descanso'} · vuelta ${f.vuelta} · <span data-run-total>${human(sec)}</span> en total` : '',
+      !f && cur.prevista_min ? `${cur.prevista_min} min previstos` : '',
       cur.auto_pausa ? `sin señal desde las ${hora(cur.auto_pausa)}` : (!running ? 'en pausa' : ''),
-    ].filter(Boolean).join(' · ');
-    box.innerHTML = `<section class="run-bar${running ? ' is-running' : ' is-paused'}${over ? ' is-over' : ''}" aria-label="Contador en marcha">
+    ].filter(Boolean).map((x) => (x.includes('<span') ? x : esc(x))).join(' · ');
+    box.innerHTML = `<section class="run-bar${running ? ' is-running' : ' is-paused'}${over ? ' is-over' : ''}${f ? ` is-pomo is-${f.fase}` : ''}" aria-label="Contador en marcha">
       <span class="run-dot" aria-hidden="true"></span>
       <div class="run-what">
         ${cur.href ? `<a class="run-title" href="${esc(cur.href)}">${esc(cur.titulo)}</a>` : `<span class="run-title">${esc(cur.titulo)}</span>`}
-        <span class="run-sub tiny">${esc(sub)}</span>
+        <span class="run-sub tiny">${sub}</span>
       </div>
-      <span class="run-time tabular" data-run-time aria-hidden="true">${clock(sec)}</span>
+      <span class="run-time tabular" data-run-time aria-hidden="true"${f ? ` title="Queda de ${f.fase === 'trabajo' ? 'trabajo' : 'descanso'}"` : ''}>${clock(f ? Math.ceil(f.queda) : sec)}</span>
       <div class="run-actions">
         ${cur.auto_pausa ? `<button type="button" class="btn btn-sm btn-tinted" data-run="recuperar" aria-label="Contar ese tiempo" data-tip="No hubo señales desde las ${hora(cur.auto_pausa)}: cuenta también ese hueco">${icon('history', 'icon-sm')}<span class="hide-mobile" aria-hidden="true">Contar ese tiempo</span></button>` : ''}
         <button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="${running ? 'pausar' : 'seguir'}" aria-label="${running ? 'Pausar' : 'Seguir'}" data-tip="${running ? 'Pausar' : 'Seguir'}">${icon(running ? 'pause' : 'play', 'icon-sm')}</button>
         ${cur.tipo !== 'libre' ? `<button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="completar" aria-label="Completar «${esc(cur.titulo)}»" data-tip="Completar">${icon('check', 'icon-sm')}</button>` : ''}
+        <button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="pomodoro" aria-pressed="${!!f}" aria-label="${f ? 'Quitar el modo pomodoro' : 'Modo pomodoro (25 + 5)'}" data-tip="${f ? 'Quitar el pomodoro' : 'Pomodoro 25 + 5'}">${icon(f ? 'timer-off' : 'hourglass', 'icon-sm')}</button>
         <button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="cambiar" aria-haspopup="dialog" aria-label="Cambiar a otra" data-tip="Cambiar a otra">${icon('arrow-left-right', 'icon-sm')}</button>
         <button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="quitar" aria-label="Quitar el contador (el tiempo se guarda)" data-tip="Quitar (el tiempo se guarda)">${icon('x', 'icon-sm')}</button>
       </div></section>`;
@@ -103,6 +122,15 @@
     if (!cur || document.hidden) return;
     const el = document.querySelector('[data-run-time]');
     const sec = elapsed();
+    const f = fase(cur, sec);
+    if (f) {
+      const k = `${cur.id}|${f.fase}|${f.vuelta}`;
+      if (k !== lastFase) { lastFase = k; avisarFase(f); paint(); return; }
+      if (el) el.textContent = clock(Math.ceil(f.queda));
+      const tot = document.querySelector('[data-run-total]');
+      if (tot) tot.textContent = human(sec);
+      return;
+    }
     if (el) el.textContent = clock(sec);
     const over = cur.prevista_min && sec > cur.prevista_min * 60;
     const bar = document.querySelector('.run-bar');
@@ -110,6 +138,15 @@
       bar.classList.add('is-over');
       warnOver();
     }
+  }
+
+  // Cambio de fase del pomodoro: un aviso (también lo dice el lector de pantalla)
+  function avisarFase(f) {
+    const p = cur.pomodoro;
+    const text = f.fase === 'descanso' ? `Descanso: ${p.descanso} min` : `A trabajar: vuelta ${f.vuelta}, ${p.trabajo} min`;
+    toast(text, { type: 'info', duration: 5000 });
+    say(text);
+    document.dispatchEvent(new CustomEvent('timer:fase', { detail: { ...f, sesion: cur } }));
   }
 
   // Pasarse de lo previsto: un aviso por sesión (también si se recarga la página)
@@ -146,12 +183,17 @@
     return res;
   }
 
-  async function start({ item_id = null, titulo = null, prevista_min = null } = {}) {
-    const res = await call('empezar', { item_id, titulo, prevista_min });
+  async function start({ item_id = null, titulo = null, prevista_min = null, pomodoro = null } = {}) {
+    const res = await call('empezar', { item_id, titulo, prevista_min, pomodoro });
     if (res?.activa) {
       toast(`En marcha: ${res.activa.titulo}`, { type: 'info', duration: 1800 });
       document.querySelector('[data-run="pausar"]')?.focus({ preventScroll: true });
     }
+    return res?.activa || null;
+  }
+  async function pomodoro(body = { trabajo: 25, descanso: 5 }) {
+    const res = await call('pomodoro', body);
+    if (res?.activa) toast(res.activa.pomodoro ? `Pomodoro ${res.activa.pomodoro.trabajo} + ${res.activa.pomodoro.descanso}: a trabajar` : 'Pomodoro quitado; el contador sigue', { type: 'info', duration: 2000 });
     return res?.activa || null;
   }
   const pause = () => call('pausar');
@@ -170,13 +212,13 @@
   }
 
   // Qué empezar: lo pendiente (tareas, ideas, rutinas y sus pasos de hoy) o una actividad libre con lo escrito
-  async function pick() {
+  async function pick({ pomodoro = null } = {}) {
     await window.Items?.ready?.().catch(() => {});
     const all = window.Items?.state?.items || [];
     const today = new Date().toISOString().slice(0, 10);
     let typed = '';
     const choice = await uiPick({
-      title: cur ? 'Cambiar a otra' : 'Empezar contador',
+      title: cur ? 'Cambiar a otra' : pomodoro ? `Pomodoro ${pomodoro.trabajo} + ${pomodoro.descanso}: ¿con qué?` : 'Empezar contador',
       placeholder: 'Busca una tarea o escribe una actividad libre',
       confirmLabel: 'Empezar',
       load: () => {
@@ -195,9 +237,9 @@
     if (choice.id === 'libre') {
       typed = await uiPrompt('Actividad libre', { label: '¿Qué vas a hacer?', placeholder: 'Ordenar el escritorio', confirmLabel: 'Empezar' });
       if (!typed?.trim()) return null;
-      return start({ titulo: typed.trim().slice(0, 200) });
+      return start({ titulo: typed.trim().slice(0, 200), pomodoro });
     }
-    return start({ item_id: choice.id });
+    return start({ item_id: choice.id, pomodoro });
   }
 
   /* ---------- Carga, latido y sincronía ---------- */
@@ -228,6 +270,7 @@
     else if (act === 'completar') complete();
     else if (act === 'quitar') stop();
     else if (act === 'cambiar') pick();
+    else if (act === 'pomodoro') pomodoro(cur?.pomodoro ? { apagar: true } : undefined);
     else if (act === 'seguir-hoy') { try { localStorage.setItem('contador-visto', String(reciente.id)); } catch {} start({ item_id: reciente.item_id }); }
     else if (act === 'visto') { try { localStorage.setItem('contador-visto', String(reciente?.id)); } catch {} paint(); }
   });
@@ -241,6 +284,6 @@
     return `<span class="il-chip tabular${live ? ' il-timer-live' : ''}" title="${live ? 'En marcha ahora' : 'Tiempo registrado con el contador'}">${icon('timer', 'icon-sm')}${live ? (cur.estado === 'marcha' ? 'En marcha' : 'En pausa') : human(sec)}</span>`;
   }
 
-  window.Timer = { start, pause, resume, complete, stop, pick, load, isRunning, chip, elapsed, get current() { return cur; } };
+  window.Timer = { start, pause, resume, complete, stop, pick, load, isRunning, chip, elapsed, fase, pomodoro, human, clock, get current() { return cur; } };
   load();
 })();

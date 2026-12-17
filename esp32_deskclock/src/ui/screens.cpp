@@ -5,10 +5,10 @@
 
 #include "../core/util.h"
 #include "../model/calendar.h"
-#include "../model/lists.h"
 #include "../model/media.h"
 #include "../model/notes.h"
 #include "../model/pomodoro.h"
+#include "../model/rutina.h"
 #include "../platform/platform.h"
 #include "ui_internal.h"
 
@@ -166,6 +166,29 @@ static void pomodoroChip(Scene& s, int cy) {
   s.text(SCREEN_WIDTH / 2 - w / 2 + 24, capY(FONT_SMALL, cy - 4), FONT_SMALL, pal::text, line);
 }
 
+static void fmtMin(char* out, uint16_t m) { snprintf(out, 6, "%02d:%02d", (m / 60) % 24, m % 60); }
+
+// Sin pomodoro en marcha, el reloj dice qué toca de la rutina (ahora o lo siguiente): una guía, sin pendientes
+static void rutinaChip(Scene& s, int cy, const struct tm* t) {
+  if (pomodoro::run() != pomodoro::STOPPED || !t || !rutina::forToday()) return;
+  const int now = t->tm_hour * 60 + t->tm_min;
+  int i = rutina::current(now);
+  char line[72];
+  if (i >= 0) snprintf(line, sizeof line, "Ahora · %s", rutina::at(i).title);
+  else if ((i = rutina::next(now)) >= 0) {
+    char h[8];
+    fmtMin(h, rutina::at(i).start);
+    snprintf(line, sizeof line, "%s · %s", h, rutina::at(i).title);
+  } else return;
+  char shown[72];
+  ellipsize(FONT_SMALL, line, SCREEN_WIDTH - 2 * MARGIN - 40, shown, sizeof shown);
+  const int w = textWidth(FONT_SMALL, shown) + 34;
+  const uint16_t c = look::accent();
+  s.rect(SCREEN_WIDTH / 2 - w / 2, cy - 11, w, 22, 11, blend565(pal::base, c, 40));
+  s.circle(SCREEN_WIDTH / 2 - w / 2 + 13, cy, 4, c);
+  s.text(SCREEN_WIDTH / 2 - w / 2 + 24, capY(FONT_SMALL, cy - 4), FONT_SMALL, pal::text, shown);
+}
+
 void buildClock(Scene& s, const struct tm* t) {
   background(s);
   char buf[64];
@@ -178,6 +201,7 @@ void buildClock(Scene& s, const struct tm* t) {
   const int clockTop = 46;
   s.text(SCREEN_WIDTH / 2, digitsY(FONT_CLOCK, clockTop), FONT_CLOCK, t ? pal::text : pal::overlay0, clock, ALIGN_CENTER);
   pomodoroChip(s, clockTop + digitsH(FONT_CLOCK) + 20);
+  rutinaChip(s, clockTop + digitsH(FONT_CLOCK) + 20, t);
   nextEventCard(s, 160, 64);
 }
 
@@ -341,96 +365,51 @@ void buildDayModal(Scene& s) {
 }
 
 // ─────────────────────────────────────────────
-// Listas
+// Rutina de hoy (la manda el panel; marcar es opcional)
 // ─────────────────────────────────────────────
 static constexpr int ROW_H = 34, LIST_Y = 40, LIST_ROWS = 5;
 
-static void progressBar(Scene& s, int x, int y, int w, int done, int total, uint16_t c) {
-  s.rect(x, y, w, 4, 2, pal::surface2);
-  if (total) s.rect(x, y, w * done / total, 4, 2, c);
-}
-
-void buildLists(Scene& s, const struct tm* t) {
+void buildRutina(Scene& s, const struct tm* t) {
   s.reset(pal::base);
   const uint16_t acc = look::accent();
-  const int nCats = lists::categoryCount();
   const int lx = MARGIN, lw = SCREEN_WIDTH - 2 * MARGIN;
-  if (!fsReady() && !nCats) {
-    topBar(s, "Listas", t);
-    s.paragraph(lx, 90, lw, FONT_BODY, pal::subtext0, "No hay tarjeta SD: inserta una para guardar las listas.", 2, 2, ALIGN_CENTER);
+  const int n = rutina::count();
+  topBar(s, *rutina::title() && rutina::forToday() ? rutina::title() : "Rutina", t);
+  if (!rutina::forToday()) {
+    s.paragraph(lx, 90, lw, FONT_BODY, pal::subtext0,
+                n ? "Esperando la rutina de hoy del panel…" : "Sin rutina para hoy. Se crea en el panel, en Rutinas.", 3, 2,
+                ALIGN_CENTER);
     return;
   }
-  if (!st.listsOpen) {
-    topBar(s, "Listas", t);
-    if (!nCats) {
-      s.paragraph(lx, 90, lw, FONT_BODY, pal::subtext0, "Aún no hay listas. Créalas desde la web de Estudio del panel.", 3, 2, ALIGN_CENTER);
-      return;
-    }
-    const int shown = nCats - st.listsScroll < LIST_ROWS ? nCats - st.listsScroll : LIST_ROWS;
-    card(s, lx, LIST_Y, lw, shown * ROW_H);
-    for (int r = 0; r < shown; r++) {
-      const int i = st.listsScroll + r, ry = LIST_Y + r * ROW_H;
-      const lists::Category& c = lists::category(i);
-      int done, total;
-      lists::progress(c.id, done, total);
-      if (i == st.listsSel) s.rect(lx, ry, lw, ROW_H, 14, pal::surface1);
-      else if (r) s.rect(lx + 14, ry, lw - 14, 1, 0, pal::surface1);
-      s.textFit(lx + 14, capY(FONT_BODY, ry + 12), lw - 130, FONT_BODY, pal::text, c.name);
-      char cnt[16];
-      snprintf(cnt, sizeof cnt, "%d/%d", done, total);
-      s.text(lx + lw - 70, capY(FONT_SMALL, ry + 13), FONT_SMALL, done == total && total ? pal::green : pal::subtext0, cnt, ALIGN_RIGHT);
-      progressBar(s, lx + lw - 60, ry + 15, 32, done, total, done == total && total ? pal::green : acc);
-      s.text(lx + lw - 12, capY(FONT_BODY, ry + 12), FONT_BODY, pal::overlay1, "›", ALIGN_RIGHT);
-    }
-    static const char* const H[] = {KEY_UD, "Elegir", "OK", "Abrir", nullptr};
-    hints(s, HINT_Y, H);
-    return;
-  }
-  if (st.listsCat >= nCats) { st.listsOpen = false; return buildLists(s, t); }
-  const lists::Category& c = lists::category(st.listsCat);
-  int done, total;
-  lists::progress(c.id, done, total);
-  topBar(s, c.name, t);
-  int idx[lists::MAX_ITEMS];
-  const int n = lists::itemsOf(c.id, idx, lists::MAX_ITEMS);
-  if (st.listsSel >= n) st.listsSel = n ? n - 1 : 0;
-  if (!n) {
-    s.paragraph(lx, 90, lw, FONT_BODY, pal::subtext0, "Lista vacía. Añade tareas desde la web de Estudio.", 2, 2, ALIGN_CENTER);
-  } else {
-    const int shown = n - st.listsScroll < LIST_ROWS ? n - st.listsScroll : LIST_ROWS;
-    card(s, lx, LIST_Y, lw, shown * ROW_H);
-    for (int r = 0; r < shown; r++) {
-      const int i = st.listsScroll + r, ry = LIST_Y + r * ROW_H;
-      const lists::Item& it = lists::item(idx[i]);
-      if (i == st.listsSel) s.rect(lx, ry, lw, ROW_H, 14, pal::surface1);
-      else if (r) s.rect(lx + 42, ry, lw - 42, 1, 0, pal::surface1);
-      const int bx = lx + 22, by = ry + ROW_H / 2;
-      if (it.done) {
-        s.circle(bx, by, 9, pal::green);
-        checkMark(s, bx, by, 10, pal::crust);
-      } else {
-        s.arc(bx, by, 9, 2, 0, 360, pal::overlay0);
-      }
-      const int badgeW = it.daily ? textWidth(FONT_SMALL, "Diaria") + 14 : 0;
-      const int tw = lw - 42 - 12 - (badgeW ? badgeW + 8 : 0);
-      s.textFit(lx + 42, capY(FONT_BODY, ry + 12), tw, FONT_BODY, it.done ? pal::overlay1 : pal::text, it.text);
-      if (it.done) {
-        char shown[80];
-        ellipsize(FONT_BODY, it.text, tw, shown, sizeof shown);
-        s.rect(lx + 42, ry + ROW_H / 2, textWidth(FONT_BODY, shown), 1, 0, pal::overlay1);
-      }
-      if (badgeW) {
-        s.rect(lx + lw - 12 - badgeW, ry + 8, badgeW, 18, 9, blend565(pal::surface0, pal::teal, 50));
-        s.text(lx + lw - 12 - badgeW / 2, capY(FONT_SMALL, ry + 13), FONT_SMALL, pal::teal, "Diaria", ALIGN_CENTER);
-      }
-    }
-    if (n > LIST_ROWS) {  // barra de desplazamiento
-      const int trackH = LIST_ROWS * ROW_H - 16, thumb = trackH * LIST_ROWS / n;
-      const int ty = LIST_Y + 8 + (trackH - thumb) * st.listsScroll / (n - LIST_ROWS);
-      s.rect(SCREEN_WIDTH - 9, ty, 3, thumb, 1, pal::overlay0);
+  const int now = t ? t->tm_hour * 60 + t->tm_min : -1;
+  const int cur = now >= 0 ? rutina::current(now) : -1;
+  const int shown = n - st.rutScroll < LIST_ROWS ? n - st.rutScroll : LIST_ROWS;
+  card(s, lx, LIST_Y, lw, shown * ROW_H);
+  for (int r = 0; r < shown; r++) {
+    const int i = st.rutScroll + r, ry = LIST_Y + r * ROW_H;
+    const rutina::Step& p = rutina::at(i);
+    const bool past = now >= 0 && i != cur && p.start != rutina::NO_TIME &&
+                      (p.end != rutina::NO_TIME ? p.end <= now : p.start < now);
+    if (i == st.rutSel) s.rect(lx, ry, lw, ROW_H, 14, pal::surface1);
+    else if (r) s.rect(lx + 12, ry, lw - 24, 1, 0, pal::surface1);
+    if (i == cur) s.rect(lx + 4, ry + 8, 3, ROW_H - 16, 1, acc);  // lo de ahora
+    char h[8] = "";
+    if (p.start != rutina::NO_TIME) fmtMin(h, p.start);
+    s.text(lx + 14, capY(FONT_SMALL, ry + 13), FONT_SMALL, i == cur ? acc : pal::overlay1, h);
+    const int tx = lx + 62, tw = lw - 62 - (p.done ? 34 : 12);
+    s.textFit(tx, capY(FONT_BODY, ry + 12), tw, FONT_BODY, p.done || past ? pal::overlay1 : pal::text, p.title);
+    if (p.done) {  // solo se ve lo marcado: lo demás no «queda pendiente»
+      const int bx = lx + lw - 20, by = ry + ROW_H / 2;
+      s.circle(bx, by, 8, blend565(pal::surface0, pal::green, 140));
+      checkMark(s, bx, by, 9, pal::crust);
     }
   }
-  static const char* const H[] = {"OK", "Marcar", "*", "Volver", nullptr};
+  if (n > LIST_ROWS) {  // barra de desplazamiento
+    const int trackH = LIST_ROWS * ROW_H - 16, thumb = trackH * LIST_ROWS / n;
+    const int ty = LIST_Y + 8 + (trackH - thumb) * st.rutScroll / (n - LIST_ROWS);
+    s.rect(SCREEN_WIDTH - 9, ty, 3, thumb, 1, pal::overlay0);
+  }
+  static const char* const H[] = {KEY_UD, "Elegir", "OK", "Marcar si quieres", nullptr};
   hints(s, HINT_Y, H);
 }
 
@@ -439,7 +418,7 @@ void buildLists(Scene& s, const struct tm* t) {
 // ─────────────────────────────────────────────
 void buildPomodoro(Scene& s, const struct tm* t) {
   s.reset(pal::base);
-  topBar(s, "Pomodoro", t);
+  topBar(s, *pomodoro::title() ? pomodoro::title() : "Pomodoro", t);  // de qué es, si lo lleva el panel
   const bool work = pomodoro::phase() == pomodoro::WORK;
   const uint16_t c = work ? pal::peach : pal::teal;
   const int cx = 104, cy = 122, r = 80;

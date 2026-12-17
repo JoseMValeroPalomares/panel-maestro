@@ -9,8 +9,9 @@
 namespace ui {
 
 // El orden del enum es el número que usa la web (set_screen / screen_changed): NOTES va al final
-// para no cambiar los de antes. El orden en que se recorren con las flechas está en SCREEN_ORDER.
-enum Screen : uint8_t { CLOCK, CALENDAR, LISTS, POMODORO, SYSTEM, NOTES, SCREEN_COUNT };
+// para no cambiar los de antes (RUTINA ocupa el hueco de las antiguas listas, tecla 3). El orden en que se
+// recorren con las flechas está en SCREEN_ORDER.
+enum Screen : uint8_t { CLOCK, CALENDAR, RUTINA, POMODORO, SYSTEM, NOTES, SCREEN_COUNT };
 enum Key : uint8_t { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_HOME, K_0, K_1, K_2, K_3, K_4, K_5, K_6, K_7, K_8, K_9 };
 
 void begin(Canvas* canvas);

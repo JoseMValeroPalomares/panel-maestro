@@ -15,9 +15,8 @@ struct State {
   uint32_t modalSince = 0;
   // Calendario
   int32_t calCursor = 0;         // día seleccionado (días desde 1970)
-  // Listas
-  bool listsOpen = false;        // dentro de una categoría
-  int listsCat = 0, listsSel = 0, listsScroll = 0;
+  // Rutina de hoy
+  int rutSel = 0, rutScroll = 0;
   // Notas
   bool notesReading = false;     // leyendo una (si no, en la lista)
   int notesSel = 0, notesScroll = 0;
@@ -38,7 +37,7 @@ extern State st;
 void buildClock(Scene& s, const struct tm* now);
 void buildMusic(Scene& s, const struct tm* now);
 void buildCalendar(Scene& s, const struct tm* now);
-void buildLists(Scene& s, const struct tm* now);
+void buildRutina(Scene& s, const struct tm* now);
 void buildPomodoro(Scene& s, const struct tm* now);
 void buildSystem(Scene& s, const struct tm* now);
 void buildNotes(Scene& s, const struct tm* now);
@@ -52,7 +51,7 @@ void buildToast(Scene& s);
 constexpr int MARGIN = 16;
 constexpr int TOPBAR_H = 32;
 constexpr int HINT_Y = 216;
-constexpr Screen SCREEN_ORDER[SCREEN_COUNT] = {CLOCK, CALENDAR, LISTS, NOTES, POMODORO, SYSTEM};
+constexpr Screen SCREEN_ORDER[SCREEN_COUNT] = {CLOCK, CALENDAR, RUTINA, NOTES, POMODORO, SYSTEM};
 constexpr int NOTE_ROWS = 4;
 
 }  // namespace ui

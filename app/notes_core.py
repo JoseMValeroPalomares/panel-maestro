@@ -25,12 +25,6 @@ MAX_TITLE = 300
 MAX_TAGS = 50
 
 
-def extract_wiki_links(content: str) -> list[str]:
-    # [[tarea:N]] / [[idea:N]] enlazan elementos de la lista, no notas (app/links.py)
-    raw = [r for r in re.findall(r"\[\[(.+?)\]\]", content) if not re.fullmatch(r"(?:tarea|idea|rutina|item):\d+", r)]
-    return [r.lower().replace(" ", "-").replace("/", "-") for r in raw]
-
-
 def split_category_path(cat_raw: str) -> list[str]:
     """
     Divide una categoría en partes jerárquicas, soportando tanto el
@@ -241,3 +235,18 @@ def update_index_for_area(area: str):
                 "last_modified": os.path.getmtime(filepath),
             },
         )
+
+
+# ─────────────────────────────────────────────
+# ¿Tiene algo escrito?
+# ─────────────────────────────────────────────
+
+_SIN_TEXTO_RE = re.compile(
+    r"<!--[\s\S]*?-->|^[ \t]*#{1,6}(?:[ \t][^\n]*)?$|^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$|^[ \t]*(?:[-*+]|\d+[.)]|>)(?:[ \t]+\[[ xX]?\])?[ \t]*$",
+    re.M,
+)
+
+
+def cuerpo_vacio(content: str | None) -> bool:
+    """Sin nada que leer: vacía, solo con títulos o con la plantilla a medias (listas, citas y casillas sin texto)."""
+    return not _SIN_TEXTO_RE.sub("", content or "").strip()

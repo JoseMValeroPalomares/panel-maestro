@@ -1,0 +1,132 @@
+/* Hojas de ruta de los canales: botón del Baúl, ventana de revisión y nodos del tablero (static/js/rutas*.js) */
+
+/* ---------- Botón de cada canal ---------- */
+.ruta-btn { min-width: 0; padding-inline: 8px; }
+.yt-actions .ruta-btn.btn-ghost { color: var(--text-2); }
+.ruta-btn-n { white-space: nowrap; }
+.yt-actions .ruta-btn.is-busy { color: var(--accent); }
+
+/* ---------- Ventana ---------- */
+/* Con la hoja delante, alto fijo: buscar o plegar una rama no mueve los botones de debajo */
+dialog.modal.ruta-modal.is-hoja { height: 86vh; }
+.ruta-body { display: flex; flex-direction: column; gap: var(--sp-3); min-height: min(52vh, 420px); outline: none; }
+.ruta-aviso { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-13); color: var(--text-2); }
+.ruta-aviso .field-hint { flex-basis: 100%; margin: 0; }
+.ruta-aviso-t { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+.ruta-aviso-t .icon { color: var(--success); }
+.ruta-aviso-t.is-error, .ruta-aviso-t.is-error .icon { color: var(--danger); }
+.ruta-modal .spinner { flex-shrink: 0; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--separator-strong); border-top-color: var(--accent); animation: ruta-gira 0.9s linear infinite; }
+@keyframes ruta-gira { to { rotate: 360deg; } }
+.ruta-top .search { width: 100%; }
+.ruta-ramas { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ruta-rama { border-radius: var(--r-md); background: var(--bg-elev); box-shadow: 0 0 0 0.5px var(--separator-strong); }
+.ruta-rama-h { display: flex; align-items: center; gap: var(--sp-2); padding: 2px var(--sp-2) 2px 0; }
+.ruta-rama-b { flex: 1; min-width: 0; min-height: var(--touch); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-3); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-md); }
+.ruta-rama-b > .icon { color: var(--text-3); transition: rotate var(--dur) var(--ease-out); }
+.ruta-rama-b[aria-expanded="true"] > .icon { rotate: 90deg; }
+.ruta-rama-b .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rama); flex-shrink: 0; }
+.ruta-rama-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ruta-rama-c { margin-left: auto; flex-shrink: 0; font-size: var(--fs-13); color: var(--text-2); }
+.ruta-rama-m { width: 72px; height: 6px; flex-shrink: 0; }
+.ruta-rama-m > span { background: var(--rama); }
+.ruta-lista { list-style: none; margin: 0; padding: 0 var(--sp-2) var(--sp-2); min-height: 20px; }
+.ruta-lista[hidden] { display: none; }
+.ruta-vacia { padding: var(--sp-2) var(--sp-3); }
+.ruta-fila { display: flex; align-items: center; gap: var(--sp-2); min-height: 52px; padding: 5px var(--sp-1) 5px var(--sp-2); border-radius: var(--r-sm); background: var(--bg-elev); }
+@media (hover: hover) { .ruta-fila:hover { background: var(--bg-elev-2); } }
+.ruta-num { width: 22px; flex-shrink: 0; text-align: right; font-size: var(--fs-12); color: var(--text-3); }
+.ruta-min { width: 71px; height: 40px; flex-shrink: 0; object-fit: cover; border-radius: var(--r-xs); background: var(--fill); transition: filter var(--dur) var(--ease-out); }
+.ruta-min-x { display: grid; place-items: center; color: var(--text-3); }
+.ruta-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ruta-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-13); font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
+.ruta-sub { font-size: var(--fs-12); color: var(--text-2); }
+.ruta-sig { color: var(--accent); font-weight: 600; }
+.ruta-dep { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--fs-12); color: var(--text-2); }
+.ruta-dep > .icon { flex-shrink: 0; width: 13px; height: 13px; color: var(--st-index); }
+.ruta-dep > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ruta-dep button { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border: 0; border-radius: var(--r-xs); background: none; color: var(--text-3); cursor: pointer; }
+.ruta-dep button:hover { background: var(--fill); color: var(--text); }
+.ruta-dep button .icon { width: 13px; height: 13px; }
+.ruta-fila.is-visto .ruta-t { color: var(--text-2); }
+.ruta-fila.is-visto .ruta-min { filter: saturate(0.35) brightness(0.75); }
+.ruta-fila > .btn { flex-shrink: 0; color: var(--text-3); }
+.ruta-check[aria-pressed="true"] { color: var(--success); }
+.ruta-nada { text-align: center; padding: var(--sp-5) 0; }
+
+.ruta-espera { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 420px; width: 100%; margin: auto; }
+.ruta-espera p { margin: 0; }
+.ruta-pasos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.ruta-pasos li { display: flex; align-items: center; gap: var(--sp-3); color: var(--text-3); transition: color var(--dur) var(--ease-out); }
+.ruta-pasos .is-now { color: var(--text); font-weight: 600; }
+.ruta-pasos .is-done { color: var(--text-2); }
+.ruta-paso-m { display: grid; place-items: center; width: 20px; height: 20px; flex-shrink: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--separator-strong); transition: box-shadow var(--dur) var(--ease-out); }
+.is-now > .ruta-paso-m { box-shadow: inset 0 0 0 2px var(--accent); }
+.is-done > .ruta-paso-m { box-shadow: none; color: var(--success); }
+.ruta-paso-m svg { width: 18px; height: 18px; }
+
+@media (pointer: coarse) { .ruta-dep button::after { content: ""; position: absolute; inset: -10px; } }
+@media (max-width: 560px) {
+  .ruta-rama-m, .ruta-num { display: none; }
+  .ruta-fila { padding-inline: var(--sp-1) 0; }
+  .ruta-lista { padding-inline: var(--sp-1); }
+  .ruta-min { width: 57px; height: 32px; }
+}
+
+/* ---------- Tablero: los colores son los del lienzo oscuro; el claro los invierte (board.css) ---------- */
+.board-ruta { flex-shrink: 0; }
+@media (max-width: 767px) { .board-bar:has(.board-ruta:not([hidden])) .board-select { max-width: 132px; } }
+.rl { width: 100%; height: 100%; box-sizing: border-box; font-family: var(--font-sans); line-height: 1.3; user-select: none; -webkit-user-select: none; }
+.rl strong { font-weight: 650; }
+.rl-bar { display: block; height: 6px; border-radius: 3px; background: rgb(147 153 178 / 0.28); overflow: hidden; }
+.rl-bar > span { display: block; height: 100%; border-radius: inherit; background: #a6e3a1; }
+.rl-pie { font-size: 13px; color: #a6adc8; }
+.rl-n { flex-shrink: 0; font-size: 14px; color: #bac2de; }
+
+.rl-ruta { display: flex; align-items: center; gap: 24px; padding: 0 28px 0 24px; }
+.rl-avatar { flex-shrink: 0; width: 92px; height: 92px; border-radius: 50%; object-fit: cover; }
+.rl-avatar-x { display: grid; place-items: center; background: rgb(147 153 178 / 0.2); }
+.rl-avatar-x .icon { width: 40px; height: 40px; }
+.rl-canal { flex: 1; min-width: 0; max-width: 620px; display: flex; flex-direction: column; gap: 8px; }
+.rl-canal strong { font-size: 30px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-canal .rl-bar { height: 8px; border-radius: 4px; }
+.rl-sub { font-size: 15px; color: #bac2de; }
+
+.rl-rama { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 20px; }
+.rl-rama-t { display: flex; align-items: baseline; gap: 12px; }
+.rl-rama-t strong { flex: 1; min-width: 0; font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-rama > .rl-pie { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-rama.is-completa > .rl-pie { color: #a6e3a1; }
+
+.rl-video { display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; }
+/* Número y duración sobre la miniatura, con rejilla y no con position (foreignObject no la lleva bien en todos) */
+.rl-min { display: grid; flex-shrink: 0; width: 100%; aspect-ratio: 200 / 112; background: #181825; overflow: hidden; }
+.rl-min > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+.rl-min img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rl-min-x { display: grid; place-items: center; color: #7f849c; }
+.rl-num, .rl-dur { padding: 1px 7px; margin: 7px; border-radius: 6px; background: rgb(17 17 27 / 0.86); color: #cdd6f4; font-size: 12px; font-weight: 650; }
+.rl-num { place-self: start; }
+.rl-dur { place-self: end; font-weight: 500; font-size: 12px; }
+.rl-video .rl-t { max-height: 3.84em; flex-shrink: 0; margin: 7px 10px 0; font-size: 12.5px; font-weight: 550; line-height: 1.28; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.rl-estado { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-top: auto; height: 28px; padding: 0 4px 2px 10px; font-size: 11.5px; }
+.rl-estado-t { flex: 1; }
+.rl-dot { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #9399b2; }
+.is-quiero .rl-dot { background: #f9e2af; box-shadow: none; }
+.is-siguiente:not(.is-quiero) .rl-dot { background: #89b4fa; box-shadow: none; }
+.is-siguiente .rl-estado-t { color: #89b4fa; font-weight: 650; }
+.is-visto .rl-dot { background: #a6e3a1; box-shadow: none; }
+.is-visto .rl-t { color: #a6adc8; }
+.is-visto .rl-min img { filter: saturate(0.35) brightness(0.6); }
+.rl-b { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: none; color: #a6adc8; cursor: pointer; pointer-events: auto; }
+.rl-b:hover { background: rgb(147 153 178 / 0.24); color: #cdd6f4; }
+.rl-b .icon { width: 16px; height: 16px; }
+.is-visto .rl-b[data-ruta-act="visto"] { color: #a6e3a1; }
+.rl-b[data-ruta-act="quiero"][aria-pressed="true"] { color: #f9e2af; }
+@media (pointer: coarse) { .rl-b { width: 36px; height: 32px; } .rl-b .icon { width: 19px; height: 19px; } }
+/* El lienzo claro invierte todo: las imágenes se invierten antes para quedarse como son */
+.board-wrap.is-light .rl img { filter: invert(1) hue-rotate(180deg) contrast(1.16); }
+.board-wrap.is-light .is-visto .rl-min img { filter: saturate(0.35) brightness(0.75) invert(1) hue-rotate(180deg) contrast(1.16); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ruta-modal .spinner { animation-duration: 3s; }
+  .ruta-rama-b > .icon, .ruta-min, .ruta-pasos li { transition: none; }
+}

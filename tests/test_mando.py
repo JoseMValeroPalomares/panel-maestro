@@ -13,6 +13,8 @@ import pytest
 from tests.conftest import TEST_API_TOKEN
 from tests.test_desktop_capture import panel  # noqa: F401 — fixture
 
+pytestmark = pytest.mark.solo_linux
+
 ROOT = Path(__file__).resolve().parents[1]
 DESK = ROOT / "scripts/desktop"
 H = {"Authorization": f"Bearer {TEST_API_TOKEN}"}

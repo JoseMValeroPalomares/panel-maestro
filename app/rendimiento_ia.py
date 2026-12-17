@@ -372,7 +372,6 @@ def _nota_semanal(fecha: str, periodo: str, res: llm_router.Resultado) -> str:
     post["title"] = f"Auditoría de rendimiento {periodo}"
     post["category"] = "Rendimiento - Auditorías"
     post["status"] = "consolidado"
-    post["tags"] = ["rendimiento", "auditoria"]
     try:
         snapshot_version(note_id)
     except Exception:  # sin versión anterior no hay nada que guardar

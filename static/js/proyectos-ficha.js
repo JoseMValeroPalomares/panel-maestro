@@ -93,6 +93,7 @@
             <div class="segmented" role="group" aria-label="Estado">${ESTADOS.map(([k, l, ic]) => `<button type="button" data-estado="${k}" aria-pressed="${est === k}">${icon(ic, 'icon-sm')}${l}</button>`).join('')}</div></div>
           <label class="pf-field"><span class="pf-label">Prioridad</span><select class="select input-sm" data-f="priority">${PRIOS.map(([v, l]) => `<option value="${v}" ${String(it.priority || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label class="pf-field"><span class="pf-label">Fecha</span><input type="date" class="input input-sm" data-f="due_date" value="${esc(it.due_date || '')}"></label>
+          ${P?.secciones?.length && !it.parent_id ? `<label class="pf-field"><span class="pf-label">Sección</span><select class="select input-sm" data-f="seccion_id"><option value="0">Sin sección</option>${P.secciones.map((s) => `<option value="${s.id}" ${it.seccion_id === s.id ? 'selected' : ''}>${esc(s.nombre)}</option>`).join('')}</select></label>` : ''}
           ${P ? `<label class="pf-field"><span class="pf-label">Versión</span><select class="select input-sm" data-f="version_id"><option value="0">Sin versión</option>${vers.map((v) => `<option value="${v.id}" ${it.version_id === v.id ? 'selected' : ''}>${esc(v.nombre)}${v.titulo ? ` · ${esc(v.titulo)}` : ''}</option>`).join('')}</select></label>` : ''}
         </div>
 
@@ -166,7 +167,7 @@
     }));
     dlg.querySelectorAll('[data-f]').forEach((f) => f.addEventListener('change', () => {
       const v = f.value;
-      upd({ [f.dataset.f]: f.dataset.f === 'version_id' ? Number(v) || 0 : v });
+      upd({ [f.dataset.f]: ['version_id', 'seccion_id'].includes(f.dataset.f) ? Number(v) || 0 : v });
     }));
     // Casillas de la descripción: marcar sin abrir el editor
     dlg.querySelectorAll('#pfDesc input[type=checkbox]').forEach((cb, i) => {

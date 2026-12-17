@@ -2,6 +2,10 @@
 
 import subprocess
 
+import pytest
+
+pytestmark = pytest.mark.solo_linux
+
 
 def _remote_file(env):
     return subprocess.run(

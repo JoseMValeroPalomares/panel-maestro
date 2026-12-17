@@ -4,6 +4,7 @@ Captura rápida con prefijos (escritorio con rofi, la app y la extensión usan l
     algo           → Inbox, tarea sin clasificar
     t: algo        → tarea          i: algo → idea
                      con fecha si la lleva clara («t: llamar a Juan el viernes», «t: pagar la luz mañana a las 10»);
+                     «antes del viernes» / «hasta el 20» = fecha límite (`limite`), no el día de hacerla;
                      si no hay fecha o no está clara, se guarda el texto tal cual (nunca se inventa)
     r: algo        → rutina («r: gimnasio lunes y jueves a las 19», «r: leer cada día»)
     e: algo        → evento en lenguaje natural («e: dentista mañana 17:00», «e: examen 3 nov 9:00 2h»)
@@ -49,6 +50,7 @@ class OpcionesIn(BaseModel):
     priority: str | None = Field(default=None, max_length=10)
     category: str | None = Field(default=None, max_length=60)
     literal: bool = False  # «Sin fecha»: el texto tal cual, sin leer fecha ni hora
+    limite: bool | None = None  # la fecha es un límite (None = lo que diga el texto)
     location: str | None = Field(default=None, max_length=300)  # eventos
     reminder_min: int | None = Field(default=None, ge=-1, le=10080)  # eventos; -1 = según su tipo
 
@@ -403,6 +405,19 @@ def _marcas(line: str) -> tuple[str, dict]:
     return re.sub(r"\s{2,}", " ", line).strip(), extra
 
 
+# «antes del viernes», «antes de mañana», «hasta el 20», «como muy tarde el lunes» → la fecha es un límite
+LIMITE_RE = re.compile(r"\b(?:antes\s+de(l)?|hasta(\s+el)?|como\s+(?:muy\s+)?tarde(\s+el)?)\s+(?=\S)", re.I)
+
+
+def _sin_limite(line: str) -> str | None:
+    """La línea sin la marca de límite (lo que queda lo lee parse_event); None si no la lleva."""
+    m = LIMITE_RE.search(line)
+    if not m:
+        return None
+    el = "el " if any(m.groups()) else ""
+    return line[: m.start()] + el + line[m.end() :]
+
+
 def _con_opciones(extra: dict, op: "OpcionesIn | None") -> dict:
     """Lo elegido en «Más opciones» manda; una hora sin día es para hoy."""
     if op is None:
@@ -418,6 +433,10 @@ def _con_opciones(extra: dict, op: "OpcionesIn | None") -> dict:
         extra["due_date"] = date.today().isoformat()
     if not extra.get("due_time"):
         extra.pop("duration_min", None)
+    if op.limite is not None:
+        extra["limite"] = op.limite
+    if not extra.get("due_date") or not extra.get("limite"):
+        extra.pop("limite", None)
     return extra
 
 
@@ -450,6 +469,12 @@ def _capturar_tarea(kind: str, body: str, ctx: dict, donde: str, dry_run: bool, 
     title, when, leido = first, None, None
     if kind in ("tarea", "idea") and not (op and op.literal):
         p = parse_event(first)
+        sin_marca = _sin_limite(first)
+        if sin_marca:  # «antes del viernes», «hasta el 20»: la fecha es un límite, no el día de hacerla
+            pl = parse_event(sin_marca)
+            if pl["ok"]:
+                p = pl
+                extra["limite"] = True
         if p["ok"]:
             title, leido = p["title"], p
             extra["due_date"] = p["start"].date().isoformat()
@@ -460,6 +485,8 @@ def _capturar_tarea(kind: str, body: str, ctx: dict, donde: str, dry_run: bool, 
         when = describe(leido).replace(" · todo el día", "")
     else:
         when = _when(extra)
+    if when and extra.get("limite"):
+        when = ("antes de " if when.startswith(("hoy", "mañana")) else "antes del ") + when
     title = (title or first or body).strip() + (sep + rest if rest else "")
     if ctx.get("asignatura_id") and type_ == "tarea" and re.search(r"pr[aá]ctica|entrega|trabajo", title, re.I):
         extra["uni_tipo"] = "entrega"  # «t: práctica 4 @gabd viernes» es una entrega de GABD

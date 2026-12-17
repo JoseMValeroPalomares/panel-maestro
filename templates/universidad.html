@@ -1,6 +1,6 @@
 {% extends "_layout.html" %}
 {% from "_items.html" import note_dialog %}
-{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/universidad.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/pdf-visor.css') }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/editor-md.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/universidad.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/pdf-visor.css') }}">{% endblock %}
 {% block body_class %}page-universidad{% endblock %}
 {% block title_icon %}{{ icon('school') }}{% endblock %}
 {% block heading %}<span id="uniHeading">Universidad</span>{% endblock %}
@@ -51,11 +51,19 @@
       <select id="uniCaptureWhere" class="select input-sm"></select>
       <button type="submit" class="btn btn-primary">Guardar</button>
     </form>
+    <div class="segmented uni-tvista" id="uniTVista" role="group" aria-label="Cómo ver las tareas">
+      <button type="button" data-uni-tvista="lista" aria-pressed="true">{{ icon('list', 'icon-sm') }}Lista</button>
+      <button type="button" class="hide-mobile" data-uni-tvista="cuadricula" aria-pressed="false" title="Cuadrícula: cada tarjeta del tamaño que quieras (R)">{{ icon('layout-grid', 'icon-sm') }}Cuadrícula</button>
+      <button type="button" data-uni-tvista="esquema" aria-pressed="false">{{ icon('list-tree', 'icon-sm') }}Esquema</button>
+    </div>
     <div id="uniItemList"></div>
+    <div id="uniEsquema" hidden></div>
   </section>
 </div>
 {{ note_dialog() }}
 {% endblock %}
 {% block scripts %}<script src="{{ asset('/static/vendor/marked/marked.min.js') }}"></script><script src="{{ asset('/static/vendor/dompurify/purify.min.js') }}"></script>
-<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/universidad.js') }}"></script>
-<script src="{{ asset('/static/js/pdf-visor.js') }}"></script><script src="{{ asset('/static/js/uni-temas.js') }}"></script><script src="{{ asset('/static/js/uni-ejercicios.js') }}"></script>{% endblock %}
+<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/esquema.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script>
+{% include '_cuaderno.html' %}
+<script src="{{ asset('/static/js/universidad.js') }}"></script>
+<script src="{{ asset('/static/js/pdf-notas.js') }}"></script><script src="{{ asset('/static/js/pdf-visor.js') }}"></script><script src="{{ asset('/static/js/uni-temas.js') }}"></script><script src="{{ asset('/static/js/uni-ejercicios.js') }}"></script>{% endblock %}

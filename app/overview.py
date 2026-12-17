@@ -1,7 +1,8 @@
 """
 Vistas de conjunto del Panel:
-  - GET /api/today          pantalla «Hoy»: eventos, rutinas pendientes, tareas de hoy (y atrasadas),
-                             comida del día con sus macros y flashcards por repasar.
+  - GET /api/today          pantalla «Hoy» (resumen de todo): eventos, rutina del día como guía, tareas de hoy (y
+                             atrasadas), lo que vence en 7 días, proyectos en curso, tu semana (lo que era la
+                             Revisión), comida del día con sus macros y flashcards por repasar.
   - GET /api/status         estado de las conexiones (ESP32, calendario: iCloud y ESP32, copias) con la
                              hora del último contacto y la acción para reintentar.
   - GET /api/notes-home     portada de Notas sin nota abierta: recientes, por escribir, olvidadas, recuento
@@ -21,6 +22,8 @@ from app.calendar import TZ, entries, event_entries
 from app.database import get_db
 from app.indexer import notes_guard_status
 from app.items import clean_text, item_type, origin
+from app.notes_core import cuerpo_vacio
+from app.search import notas_con_casillas_visibles
 
 router = APIRouter(prefix="/api")
 DIAS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
@@ -84,7 +87,13 @@ def _routines_of(todo: list[dict]) -> list[dict]:
             }
             out.append(g)
         g["steps"].append(
-            {"id": e["id"], "title": e["title"], "done": e["done"], "at": None if e["all_day"] else e["start"][11:16]}
+            {
+                "id": e["id"],
+                "title": e["title"],
+                "done": e["done"],
+                "at": None if e["all_day"] else e["start"][11:16],
+                "end": None if e["all_day"] or not e["end"] else e["end"][11:16],
+            }
         )
         g["steps"].sort(key=lambda x: x["at"] or "99:99")
         g["done"] = all(x["done"] for x in g["steps"])
@@ -115,6 +124,9 @@ def api_today(contexto: str | None = None):
             "SELECT COUNT(*) FROM item_log WHERE day=? AND action IN ('done', 'check')", (d.isoformat(),)
         ).fetchone()[0]
         dinero = _money_today(conn, d)
+        proyectos = _projects_in_progress(conn)
+    vence = _due_soon(d, ctx)
+    semana = _week(d)
     return {
         "date": d.isoformat(),
         "now": now.strftime("%Y-%m-%dT%H:%M"),
@@ -123,11 +135,152 @@ def api_today(contexto: str | None = None):
         "rutinas": _routines_of(todo),
         "tareas": [e for e in todo if e["kind"] == "task"],
         "atrasadas": atrasadas,
+        "vence": vence,
+        "proyectos": proyectos,
+        "semana": semana,
         "comida": _meals_today(d),
         "flashcards": {"pendientes": flash, "notas": flash_notas},
         "hechas_hoy": hechas_hoy,
         "dinero": dinero,
         "copias": backups_notice(),
+    }
+
+
+VENCE_DIAS = 7
+
+
+def _due_soon(d: date, ctx: str) -> list[dict]:
+    """Lo que vence de mañana a 7 días: tareas e ideas con fecha (sin hacer), exámenes y entregas, y las fechas
+    objetivo de las versiones abiertas y de fin de los proyectos en curso. Ordenado por fecha."""
+    d0, d1 = d + timedelta(days=1), d + timedelta(days=VENCE_DIAS)
+    out = []
+    for e in entries(d0, d1, ctx):
+        if e["kind"] == "task" and not e["done"]:
+            out.append({**_soon(e, "task"), "item_id": e["item_id"], "type": e["type"], "uni_tipo": e.get("uni_tipo")})
+        elif e["kind"] == "event" and e["type"] in ("examen", "entrega"):
+            out.append({**_soon(e, "event"), "type": e["type"], "event_id": e["id"]})
+    if ctx in ("todo", "proyectos"):
+        lo, hi = d0.isoformat(), d1.isoformat()
+        with get_db() as conn:
+            for r in conn.execute(
+                """SELECT v.id, v.nombre, v.titulo, v.fecha_objetivo, p.nombre AS proyecto, p.slug FROM versiones v
+                   JOIN proyectos p ON p.id = v.proyecto_id
+                   WHERE v.estado='abierta' AND v.fecha_objetivo >= ? AND v.fecha_objetivo <= ?""",
+                (lo, hi),
+            ):
+                out.append(
+                    {
+                        "kind": "version",
+                        "title": f"{r['proyecto']} · {r['nombre']}" + (f" «{r['titulo']}»" if r["titulo"] else ""),
+                        "date": r["fecha_objetivo"],
+                        "time": None,
+                        "href": f"/proyectos/{r['slug']}",
+                        "contexto": "proyectos",
+                    }
+                )
+            for r in conn.execute(
+                "SELECT nombre, slug, fecha_fin FROM proyectos WHERE estado='en-curso' AND fecha_fin >= ? AND fecha_fin <= ?",
+                (lo, hi),
+            ):
+                out.append(
+                    {
+                        "kind": "proyecto",
+                        "title": f"Fin de {r['nombre']}",
+                        "date": r["fecha_fin"],
+                        "time": None,
+                        "href": f"/proyectos/{r['slug']}",
+                        "contexto": "proyectos",
+                    }
+                )
+    return sorted(out, key=lambda x: (x["date"], x["time"] or "99:99", x["title"].lower()))
+
+
+def _soon(e: dict, kind: str) -> dict:
+    return {
+        "kind": kind,
+        "title": e["title"],
+        "date": e["start"][:10],
+        "time": None if e["all_day"] else e["start"][11:16],
+        "href": f"/calendario?dia={e['start'][:10]}" if kind == "event" else f"/tareas?item={e['item_id']}",
+        "contexto": e.get("contexto"),
+        **{k: e.get(k) for k in ("asignatura", "asignatura_id", "proyecto", "proyecto_id", "color")},
+    }
+
+
+def _projects_in_progress(conn) -> list[dict]:
+    """Proyectos en curso: avance, versión abierta y lo siguiente (lo marcado «en curso» primero; si no, lo primero
+    de la lista del proyecto)."""
+    out = []
+    for p in conn.execute(
+        "SELECT id, nombre, slug, color, prioridad, fecha_fin FROM proyectos WHERE estado='en-curso' ORDER BY orden, nombre"
+    ).fetchall():
+        filas = conn.execute(
+            """SELECT id, content, status, en_curso, version_id FROM inbox
+               WHERE proyecto_id=? AND parent_id IS NULL AND item_type='tarea' AND archivada IS NULL
+               ORDER BY en_curso DESC, sort_order DESC, id""",
+            (p["id"],),
+        ).fetchall()
+        hechas = sum(1 for f in filas if f["status"] == "processed")
+        abiertas = [f for f in filas if f["status"] != "processed"]
+        archivadas = conn.execute(
+            "SELECT COUNT(*) FROM inbox WHERE proyecto_id=? AND parent_id IS NULL AND item_type='tarea' AND archivada IS NOT NULL",
+            (p["id"],),
+        ).fetchone()[0]
+        v = conn.execute(
+            "SELECT id, nombre, titulo, fecha_objetivo FROM versiones WHERE proyecto_id=? AND estado='abierta' ORDER BY id LIMIT 1",
+            (p["id"],),
+        ).fetchone()
+        version = None
+        if v:
+            mias = [f for f in filas if f["version_id"] == v["id"]]
+            hv = sum(1 for f in mias if f["status"] == "processed")
+            version = {
+                "nombre": v["nombre"],
+                "titulo": v["titulo"],
+                "fecha_objetivo": v["fecha_objetivo"],
+                "hechas": hv,
+                "total": len(mias),
+            }
+        total = len(filas) + archivadas
+        out.append(
+            {
+                "id": p["id"],
+                "nombre": p["nombre"],
+                "slug": p["slug"],
+                "color": p["color"] or "cat-1",
+                "abiertas": len(abiertas),
+                "hechas": hechas + archivadas,
+                "progreso": round(100 * (hechas + archivadas) / total) if total else 0,
+                "version": version,
+                "siguiente": [
+                    {"id": f["id"], "title": clean_text(f["content"]).split("\n")[0], "en_curso": bool(f["en_curso"])}
+                    for f in abiertas[:2]
+                ],
+            }
+        )
+    # los que tienen algo entre manos, antes; luego los parados (sin tareas abiertas) al final
+    return sorted(out, key=lambda x: (not x["abiertas"], not any(t["en_curso"] for t in x["siguiente"])))
+
+
+def _week(d: date) -> dict:
+    """Tu semana (lo que era la página Revisión, resumido): lo hecho por día, rutinas cumplidas y tiempo medido."""
+    from app import contador
+    from app.review import review_week
+
+    w = review_week(d.isoformat())
+    try:
+        t = contador.tiempos(w["from"], w["to"])
+    except Exception:  # noqa: BLE001 — sin el contador la tarjeta sigue
+        t = {"por_dia": {}, "total": 0, "elementos": []}
+    return {
+        "from": w["from"],
+        "to": w["to"],
+        "hechas": len(w["hechas"]),
+        "rutinas": len(w["rutinas"]),
+        "creadas": w["creadas"],
+        "por_dia": {k: {**v, "segundos": t["por_dia"].get(k, 0)} for k, v in w["por_dia"].items()},
+        "segundos": t["total"],
+        "top": [{"titulo": e["titulo"], "segundos": e["segundos"]} for e in t["elementos"][:3]],
     }
 
 
@@ -299,19 +452,26 @@ def api_palette_index():
                 "SELECT id, title, category FROM notes WHERE status != 'indice' ORDER BY last_modified DESC"
             )
         ]
-        items = [
-            {
-                "id": r["id"],
-                "text": clean_text(r["content"]).split("\n")[0][:200],
-                "type": item_type(r),
-                "done": r["status"] == "processed",
-                "origin": origin(r),
-                "contexto": r["contexto"],
-            }
-            for r in conn.execute(
-                "SELECT * FROM inbox WHERE parent_id IS NULL ORDER BY status, created_at DESC LIMIT 2000"
+        visibles = notas_con_casillas_visibles(conn)
+        items = []
+        for r in conn.execute(
+            """SELECT id, content, status, note_id, note_task, item_type, contexto
+               FROM inbox WHERE parent_id IS NULL ORDER BY status, created_at DESC"""
+        ):
+            if r["note_task"] is not None and r["note_id"] not in visibles:
+                continue
+            items.append(
+                {
+                    "id": r["id"],
+                    "text": clean_text(r["content"]).split("\n", 1)[0][:200],
+                    "type": item_type(r),
+                    "done": r["status"] == "processed",
+                    "origin": origin(r),
+                    "contexto": r["contexto"],
+                }
             )
-        ]
+            if len(items) == 2000:
+                break
         # Universidad y Proyectos: ir a cada uno y abrir su carpeta (panelmaestro://, ver scripts/desktop/abrir)
         asignaturas = [
             {"id": r["id"], "codigo": r["codigo"], "nombre": r["nombre"], "carpeta": bool(r["carpeta"])}
@@ -391,13 +551,14 @@ def api_notes_home():
                 "SELECT * FROM notes WHERE status = 'por-escribir' ORDER BY last_modified DESC LIMIT 5"
             )
         ]
-        # consolidadas que más tiempo llevan sin repasar: lo que antes se olvida
+        # consolidadas que más tiempo llevan sin repasar: lo que antes se olvida (sin las vacías: no hay qué repasar)
         olvidadas = [
             pick(r)
             for r in conn.execute(
-                "SELECT * FROM notes WHERE status = 'consolidado' AND encrypted = 0 ORDER BY COALESCE(last_reviewed, 0) ASC, last_modified ASC LIMIT 5"
+                "SELECT * FROM notes WHERE status = 'consolidado' AND encrypted = 0 ORDER BY COALESCE(last_reviewed, 0) ASC, last_modified ASC"
             )
-        ]
+            if not cuerpo_vacio(r["content"])
+        ][:5]
         flash = conn.execute("SELECT COUNT(*) FROM flashcards WHERE next_review <= ?", (tomorrow,)).fetchone()[0]
     return {
         "estados": estados,

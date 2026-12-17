@@ -67,6 +67,11 @@ NAV_GROUPS = [
 # Destinos por defecto de la barra inferior en móvil, en su orden (el quinto es siempre "Más"). Se pueden elegir
 # otros, hasta 4, en Ajustes (Prefs «tabbar», static/js/tabbar-init.js).
 TABBAR = ["hoy", "calendario", "tareas", "notas"]  # en el orden del menú, como los que se eligen
+# Secciones que no ocupan hueco en la barra lateral: a Hoy se entra por el logo y a Buscar con Ctrl+K o «/».
+# Siguen en «Más» y en la barra del móvil (Buscar no: «Más» ya tiene su botón). Revisión es la tarjeta «Tu semana» de
+# Hoy (su enlace lleva a la página entera) y Estudio ya no es una página (/estudio/ lleva a Hoy): fuera de los menús.
+SIDEBAR_HIDDEN = {"hoy", "buscar", "revision", "estudio"}
+MENU_HIDDEN = {"buscar", "revision", "estudio"}
 
 templates = Jinja2Templates(directory=str(config.PROJECT_ROOT / "templates"))
 
@@ -79,7 +84,6 @@ def _all_nav():
 _ASSET_DIRS = {
     "/static/": config.PROJECT_ROOT / "static",
     "/comidas/": config.PROJECT_ROOT / "comidas" / "static",
-    "/estudio/": config.PROJECT_ROOT / "estudio" / "static",
 }
 _asset_cache: dict[str, tuple[float, str]] = {}
 
@@ -134,6 +138,8 @@ templates.env.globals.update(
     nav_groups=NAV_GROUPS,
     tabbar_default=TABBAR,
     nav_all=_all_nav,
+    sidebar_hidden=SIDEBAR_HIDDEN,
+    menu_hidden=MENU_HIDDEN,
 )
 
 

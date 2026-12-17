@@ -76,3 +76,6 @@ flask-conical folder-input corner-left-up file-symlink
 network laptop cpu puzzle radar
 compass
 flag-off calendar-x
+# Hojas de ruta de los canales (Baúl → tablero)
+route
+git-branch-plus paintbrush

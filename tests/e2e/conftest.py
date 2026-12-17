@@ -163,8 +163,16 @@ def _proveedor_ia_falso(tmp: Path) -> dict:
 
 
 @pytest.fixture(scope="session")
-def server(dotfiles_env, proyecto_env):
+def server_dir():
+    """Carpeta de datos del servidor de pruebas (para sembrar lo que en la app sale de la red)."""
     tmp = Path(tempfile.mkdtemp(prefix="panel-e2e-"))
+    yield tmp
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+@pytest.fixture(scope="session")
+def server(dotfiles_env, proyecto_env, server_dir):
+    tmp = server_dir
     ia = _proveedor_ia_falso(tmp)
     srv_ia = ia.pop("_srv")
     (tmp / "data" / "notes").mkdir(parents=True)
@@ -218,7 +226,6 @@ def server(dotfiles_env, proyecto_env):
     proc.terminate()
     proc.wait(timeout=10)
     srv_ia.shutdown()
-    shutil.rmtree(tmp, ignore_errors=True)
 
 
 # De paquete, no de sesión: sync_playwright deja su bucle de asyncio en marcha mientras está abierto, y los tests

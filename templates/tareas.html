@@ -11,7 +11,8 @@
 {% endblock %}
 {% block content %}
 <div class="tareas stack">
-  <div class="ctx-bar" data-ctx-switch aria-label="Contexto"></div>
+  {# Contexto propio de Tareas (Prefs `tareas.contexto`, «Puntual» por defecto): no cambia el del resto del panel #}
+  <div class="ctx-bar" id="tareasCtx"></div>
   {# En el móvil, con tareas en la lista, la captura se queda en un botón que la abre (el FAB también captura) #}
   <section class="capture-panel" aria-label="Nueva tarea o idea">
     <button type="button" class="capture-open" id="captureOpen" aria-expanded="false" aria-controls="tareasCapture">{{ icon('plus', 'icon-sm') }}Nueva tarea o idea</button>
@@ -51,4 +52,4 @@
 {{ note_dialog() }}
 {% endblock %}
 {% block scripts %}<script src="{{ asset('/static/vendor/marked/marked.min.js') }}"></script><script src="{{ asset('/static/vendor/dompurify/purify.min.js') }}"></script>
-<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/tareas-grid.js') }}"></script><script src="{{ asset('/static/js/tareas.js') }}"></script>{% endblock %}
+<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script><script src="{{ asset('/static/js/tareas.js') }}"></script>{% endblock %}

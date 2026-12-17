@@ -381,12 +381,14 @@ def _score_candidate(meal, target, week_state, franja, dia, main_slots_remaining
 
 def _candidatos(catalogo, franja, week_state, excluir=None) -> list:
     """Platos del catálogo de esa franja; si hay alguno sin usar esta semana, solo esos. Los marcados «fuera del
-    generador» nunca (a mano sí se pueden poner)."""
+    generador» nunca (a mano sí se pueden poner) y los que no tienen kcal, solo si no queda otro."""
     candidates = [
         m
         for m in catalogo.values()
         if m["franja"] == _catalogo_de(franja) and m["id"] != excluir and not m.get("fuera_generador")
     ]
+    # Un plato solo con el nombre (sin ingredientes: «Escribir la semana», alta rápida) no cuadra nada: solo si no hay otro
+    candidates = [m for m in candidates if m.get("kcal_100g", 0) > 0] or candidates
     usados = week_state["used_main"] if franja in PRINCIPALES else week_state["used_side"]
     filtered = [m for m in candidates if m["id"] not in usados]
     return filtered or candidates

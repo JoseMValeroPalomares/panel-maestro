@@ -1,7 +1,7 @@
 /* ==========================================================================
    inbox-layout.js — panel lateral del Inbox (plegable) y hoja inferior en móvil
    En escritorio el estado se recuerda; en móvil la hoja empieza abierta (revisar y marcar es lo habitual en el
-   móvil) salvo si se llega a un tablero concreto (?tablero=), se cierra con «Lista», tocando fuera o arrastrando
+   móvil) salvo si se llega a un tablero concreto (?tablero=, ?esquema=), se cierra con «Lista», tocando fuera o arrastrando
    la agarradera, y se aparta sola mientras se arrastra.
    ========================================================================== */
 (function () {
@@ -11,6 +11,11 @@
   const sidebar = document.getElementById('inboxSidebar');
   const mobile = window.matchMedia('(max-width: 767px)');
   const KEY = 'inbox-sidebar';
+  if (layout.dataset.ruta) {  // /ruta/<id>: solo el lienzo de la hoja de ruta, sin la lista
+    layout.classList.add('sidebar-collapsed');
+    sidebar.inert = true;
+    return;
+  }
 
   function set(open, remember = true) {
     layout.classList.toggle('sidebar-collapsed', !open);
@@ -19,7 +24,7 @@
     if (remember && !mobile.matches) { try { localStorage.setItem(KEY, open ? 'open' : 'closed'); } catch {} }
   }
   function initial() {
-    if (mobile.matches) return set(!new URLSearchParams(location.search).has('tablero'), false);
+    if (mobile.matches) return set(!/[?&](tablero|esquema)=/.test(location.search), false);
     let saved = null;
     try { saved = localStorage.getItem(KEY); } catch {}
     set(saved !== 'closed', false);

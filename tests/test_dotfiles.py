@@ -12,6 +12,8 @@ import pytest
 from app import dotfiles
 from core import config
 
+pytestmark = pytest.mark.solo_linux
+
 ORIGINAL = "# cabecera del autor\nuno\ndos\ntres\ncuatro\ncinco\n"
 LIMPIO = "uno\ndos\ntres\ncuatro\ncinco\n"
 B = "b1\nb2\nb3\nlínea cuatro de b\nlínea cinco de b\nlínea seis de b\nlínea siete de b\n"

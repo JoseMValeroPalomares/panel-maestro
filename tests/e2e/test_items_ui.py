@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 import pytest
+from playwright.sync_api import expect
 
 from tests.e2e.helpers import touch_drag, wait_still
 
@@ -111,20 +112,12 @@ def test_1_crear_desde_cada_punto_de_entrada(context, server, api, nota_intacta)
     inbox.press("#inboxCapture-text", "Control+Enter")
     assert visto_en_los_dos("Idea desde el Inbox")["origin"] == "ideas"
 
-    # Captura rápida en Tareas (en escritorio no hay FAB: el botón «Capturar» del pie de la barra lateral)
-    tareas.click(".sidebar-footer [data-open-capture]")
-    tareas.click("#captureForm [data-capture-type=tarea]")
-    tareas.fill("#captureForm-text", "Desde el FAB")
-    tareas.click("#captureForm [type=submit]")
-    assert visto_en_los_dos("Desde el FAB")["origin"] == "inbox"
-    assert not tareas.locator("#captureModal").evaluate("d => d.open")
-
-    # Tecla C → la misma captura
-    tareas.locator("body").press("Escape")
+    # Tecla C en Tareas: escribe en la captura de la propia página (tanda 6)
     tareas.locator("h1").click()
     tareas.keyboard.press("c")
-    tareas.fill("#captureForm-text", "Con la tecla C")
-    tareas.press("#captureForm-text", "Enter")  # Intro guarda (Ctrl+Intro guarda y deja la captura abierta)
+    expect(tareas.locator("#tareasCapture-text")).to_be_focused()
+    tareas.keyboard.type("Con la tecla C")
+    tareas.keyboard.press("Enter")
     visto_en_los_dos("Con la tecla C")
     assert not tareas.locator("#captureModal").evaluate("d => d.open")
 

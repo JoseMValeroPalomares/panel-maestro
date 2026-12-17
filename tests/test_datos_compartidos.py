@@ -303,7 +303,7 @@ def test_cierre_sucio_con_la_bd_danada_se_niega_y_seguir_tambien(datos):
     assert not r["ok"] and not dc.leer_cerrojo()["cerrado"]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="notify-send y script /bin/sh (solo Linux)")
+@pytest.mark.solo_linux
 def test_el_aviso_del_escritorio_solo_como_servicio_y_por_panel_notify(datos, monkeypatch, tmp_path):
     """Como servicio (INVOCATION_ID) avisa con el programa de PANEL_NOTIFY; fuera de systemd, no. En los tests
     PANEL_NOTIFY es `true` (conftest): sus cierres sucios simulados no deben salir en el escritorio de verdad."""
@@ -353,7 +353,7 @@ def test_datos_locales_sin_incidencias_no_dicen_nada(datos, monkeypatch):
     assert dc.status_item() is None
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="lee /proc/self/mounts (solo Linux)")
+@pytest.mark.solo_linux
 def test_tipo_de_sistema_de_archivos():
     assert dc.sistema_de_archivos(Path("/")) not in (None, "")
 

@@ -393,7 +393,7 @@
       }
       const p = res.preview;
       const chips = Rapido.chips([
-        p.when && { icon: p.due_time ? 'calendar-clock' : 'calendar', text: p.when },
+        p.when && { icon: p.limite ? 'hourglass' : p.due_time ? 'calendar-clock' : 'calendar', text: p.when },
         p.priority && { icon: 'flag', text: PRIO[p.priority] || p.priority },
         p.category && { icon: 'tag', text: p.category, kind: 'plain' },
         p.donde && { icon: 'map-pin', text: p.donde, kind: 'plain' },

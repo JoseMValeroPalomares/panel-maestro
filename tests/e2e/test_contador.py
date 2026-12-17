@@ -53,10 +53,10 @@ def test_empezar_en_una_pestana_y_verlo_en_otra(context, api, server, ancho):
     assert dos.locator("[data-run-time]").inner_text() != t0
 
     # Pausar en la 2 → la 1 lo ve en pausa; seguir con el mismo botón
-    dos.get_by_role("button", name="Pausar").click()
+    dos.locator("[data-run=pausar]").click()  # el de la barra (en Hoy también hay otro)
     uno.locator(".run-bar.is-paused").wait_for()
     assert api.get("/api/contador").json()["activa"]["estado"] == "pausa"
-    uno.get_by_role("button", name="Seguir").click()
+    uno.locator("[data-run=seguir]").click()
     dos.locator(".run-bar.is-running").wait_for()
 
     # Cambiar a otra (la B) con el selector

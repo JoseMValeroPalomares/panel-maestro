@@ -60,8 +60,8 @@
   }
 
   /* ---------- Ajustes ---------- */
-  const TYPES = [['evento', 'Eventos', 'calendar'], ['tarea', 'Tareas con hora', 'square-check'], ['rutina', 'Rutinas con hora', 'repeat'], ['flashcards', 'Repaso de flashcards', 'book-open'], ['resumen', 'Resumen de la mañana', 'sun']];
-  const AT_HOUR = { flashcards: '20:00', resumen: '08:30' };  // los que avisan a una hora fija
+  const TYPES = [['evento', 'Eventos', 'calendar'], ['tarea', 'Tareas con hora', 'square-check'], ['rutina', 'Rutinas con hora', 'repeat'], ['flashcards', 'Repaso de flashcards', 'book-open'], ['resumen', 'Resumen de la mañana', 'sun'], ['rend_manana', 'Rendimiento: ¿qué tal has dormido?', 'sunrise'], ['rend_noche', 'Rendimiento: ¿cómo ha ido el día?', 'moon-star']];
+  const AT_HOUR = { flashcards: '20:00', resumen: '08:30', rend_manana: '09:30', rend_noche: '22:30' };  // los que avisan a una hora fija
   async function openSettings() {
     let conf;
     try { conf = (await api('/api/reminders/settings', { quiet: true })).settings; } catch { return; }
@@ -102,6 +102,8 @@
         navegador: { on: f.navegador.checked }, escritorio: { on: f.escritorio.checked },
         flashcards: { on: f.flashcards.checked, hora: f.flashcards_hora.value || '20:00' },
         resumen: { on: f.resumen.checked, hora: f.resumen_hora.value || '08:30' },
+        rend_manana: { on: f.rend_manana.checked, hora: f.rend_manana_hora.value || '09:30' },
+        rend_noche: { on: f.rend_noche.checked, hora: f.rend_noche_hora.value || '22:30' },
         atrasadas: { on: f.atrasadas.checked, hora: f.atrasadas_hora.value || '09:00', dias: readDays(f.querySelector('.rem-late')) },
         ...Object.fromEntries(['evento', 'tarea', 'rutina'].map((k) => [k, { on: f[k].checked, min: Number(f[`${k}_min`].value) }])),
       };

@@ -39,6 +39,17 @@ for _var in (
 os.environ.pop("INVOCATION_ID", None)
 os.environ["PANEL_NOTIFY"] = "true"
 
+# Una terminal puede heredar rutas del servicio. Deja que cada proceso (también el servidor e2e)
+# resuelva el calendario y los modelos en sus propios datos temporales, sin espejo externo.
+for _var in (
+    "PANEL_CALENDAR_STATE",
+    "PANEL_LLM_MODELS",
+    "PANEL_BACKUP_MIRROR",
+    "PANEL_UNI_ROOT",
+    "PANEL_PROYECTOS_ROOT",
+):
+    os.environ.pop(_var, None)
+
 os.environ.update(
     {
         # .env propio y vacío: el panel escribe en él («cerrar todas las sesiones») y nunca debe tocar el real
@@ -101,7 +112,23 @@ def tmp_root():
     return TMP
 
 
+@pytest.fixture
+def crear_enlace():
+    """Windows sin modo de desarrollador puede denegar solo la creación de enlaces simbólicos."""
+
+    def crear(enlace: Path, destino: Path):
+        try:
+            enlace.symlink_to(destino, target_is_directory=destino.is_dir())
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Windows no concede permiso para crear enlaces simbólicos")
+            raise
+
+    return crear
+
+
 def pytest_configure(config):
+    config.addinivalue_line("markers", "solo_linux: integración de Linux que se omite en Windows (W-4)")
     config.addinivalue_line("markers", "permisos_unix: usa permisos Unix (600, ejecutable); se salta en NTFS (P-12)")
 
 
@@ -111,13 +138,13 @@ def pytest_collection_modifyitems(config, items):
     from app.datos_compartidos import NTFS, sistema_de_archivos
 
     base = config.option.basetemp or TMP
-    en_ntfs = sys.platform == "win32" or sistema_de_archivos(TMP) in NTFS or sistema_de_archivos(Path(base)) in NTFS
-    if not en_ntfs:
-        return
-    salta = pytest.mark.skip(reason="NTFS no tiene permisos Unix (docs/windows.md §2.5)")
+    windows = sys.platform == "win32"
+    en_ntfs = windows or sistema_de_archivos(TMP) in NTFS or sistema_de_archivos(Path(base)) in NTFS
     for item in items:
-        if "permisos_unix" in item.keywords:
-            item.add_marker(salta)
+        if windows and item.get_closest_marker("solo_linux"):
+            item.add_marker(pytest.mark.skip(reason="Integración de Linux no disponible en Windows (W-4)"))
+        elif en_ntfs and item.get_closest_marker("permisos_unix"):
+            item.add_marker(pytest.mark.skip(reason="NTFS no tiene permisos Unix (docs/windows.md §2.5)"))
 
 
 def pytest_sessionfinish(session, exitstatus):

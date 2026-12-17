@@ -6,7 +6,7 @@ from pathlib import Path
 from core.templating import NAV_GROUPS
 
 ROOT = Path(__file__).resolve().parent.parent
-FUENTES = ["templates/*.html", "static/js/*.js", "comidas/static/js/*.js", "estudio/static/*.js"]
+FUENTES = ["templates/*.html", "static/js/*.js", "comidas/static/js/*.js"]
 # icon('x'…), icon("x"…), icon: 'x', iconName: 'x'
 USO = re.compile(r"""\bicon\(\s*['"]([a-z0-9-]+)['"]|\bicon(?:Name)?:\s*['"]([a-z0-9-]+)['"]""")
 

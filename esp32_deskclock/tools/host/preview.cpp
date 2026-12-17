@@ -10,7 +10,7 @@
 
 #include "../../src/app/protocol.h"
 #include "../../src/model/calendar.h"
-#include "../../src/model/lists.h"
+#include "../../src/model/rutina.h"
 #include "../../src/model/media.h"
 #include "../../src/model/pomodoro.h"
 #include "../../src/ui/ui.h"
@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
   host::sys = SysInfo{true, -58, "192.168.1.73", "panel-estudio", 3, true, true, 15193, 212, true, true, true, 178, 142,
                       3 * 3600 + 25 * 60, 22.4f, 48.0f, 47.0f};
 
-  calendar::load(); lists::load(); pomodoro::load(); look::load();
+  calendar::load(); pomodoro::load(); look::load();
   ui::begin(&canvas);
 
   send(R"J({"type":"calendar_sync_full","events":[
@@ -65,18 +65,14 @@ int main(int argc, char** argv) {
     {"uid":"c","date":"2026-10-24","title":"Cumpleaños de Lucía","type":"evento"},
     {"uid":"d","date":"2026-10-30","title":"Memoria del TFG","type":"entrega"},
     {"uid":"e","date":"2026-10-12","title":"Revisión del examen","type":"evento"}]})J");
-  send(R"J({"type":"checklist_add_category","name":"Casa"})J");
-  send(R"J({"type":"checklist_add_category","name":"Física II"})J");
-  send(R"J({"type":"checklist_add_category","name":"Compra semanal"})J");
-  for (const char* t : {"Fregar los platos", "Regar las plantas", "Sacar la basura", "Poner una lavadora", "Ordenar el escritorio", "Cambiar las sábanas"}) {
-    const bool daily = strstr(t, "Regar") || strstr(t, "platos");
-    char json[200];
-    snprintf(json, sizeof json, "{\"type\":\"checklist_add_item\",\"category\":\"Casa\",\"text\":\"%s\",\"daily\":%s}", t, daily ? "true" : "false");
-    send(json);
-  }
-  send(R"J({"type":"checklist_toggle_item","category":"Casa","index":0})J");
-  send(R"J({"type":"checklist_toggle_item","category":"Casa","index":2})J");
-  send(R"J({"type":"checklist_add_item","category":"Física II","text":"Problemas del tema 4: electromagnetismo","daily":false})J");
+  send(R"J({"type":"rutina_dia","fecha":"2026-10-19","titulo":"Lunes","pasos":[
+    {"id":1,"t":"Levantarme","h":"07:30","f":"07:45","ok":true},
+    {"id":2,"t":"Desayunar","h":"07:45","f":"08:15","ok":true},
+    {"id":3,"t":"Universidad","h":"08:35","f":"14:30","ok":false},
+    {"id":4,"t":"Comer","h":"14:30","f":"15:30","ok":false},
+    {"id":5,"t":"Estudiar Electrónica Analógica","h":"17:00","f":"19:00","ok":false},
+    {"id":6,"t":"Cenar","h":"21:00","f":"21:45","ok":false},
+    {"id":7,"t":"Leer un rato antes de dormir","h":"23:00","f":"23:30","ok":false}]})J");
 
   shot("01-reloj");
   host::sys.tempC = NAN;
@@ -104,11 +100,8 @@ int main(int argc, char** argv) {
   shot("04b-calendario-dia");
   ui::key(ui::K_BACK);
 
-  ui::goTo(ui::LISTS);
-  shot("05-listas");
-  ui::key(ui::K_OK);
-  ui::key(ui::K_DOWN);
-  shot("05b-lista-casa");
+  ui::goTo(ui::RUTINA);
+  shot("05-rutina");
 
   ui::goTo(ui::POMODORO);
   pomodoro::toggle();

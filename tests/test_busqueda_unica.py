@@ -154,3 +154,43 @@ def test_refresco_solo_toca_lo_cambiado(client):
 def test_consultas_raras(client):
     for q in ['"', "AND OR NOT", "*", "a:b", "(", "NEAR(x", "kind:nota", "ref:1"]:
         assert client.get("/api/search", params={"q": q}).status_code == 200
+
+
+def test_contexto_antes_del_limite_y_recuento_completo(client):
+    for i in range(10):
+        _recurso(f"Ornitoptero {i}", contexto="puntual")
+    buscado = _recurso("Apuntes de vuelo", description="Ornitoptero", contexto="universidad")
+    r = _buscar(client, "ornitoptero", contexto="universidad", limit=1, tipo="recurso")
+    assert [x["id"] for x in r["resources"]] == [buscado]
+    assert r["fuera"] == 10 and r["total"] == 1
+    assert _buscar(client, "ornitoptero", contexto="proyectos", limit=1)["fuera"] == 11
+
+
+def test_area_sin_tildes_y_caracteres_literales(client):
+    _nota(client, "bu-fis", "Electrodinámica", "Galvanómetro", category="Física - Prácticas")
+    _nota(client, "bu-otra", "Medidas", "Galvanómetro", category="Otros")
+    assert [x["id"] for x in _buscar(client, "galvanometro", category="fisica")["notes"]] == ["bu-fis"]
+    assert _buscar(client, "galvanometro", category="%")["notes"] == []
+
+
+def test_paleta_respeta_las_casillas_privadas_sin_busqueda_previa(client):
+    _nota(client, "bu-paleta", "Apuntes reservados", "- [ ] Revisar amiloplastos", category="Botánica - Diario")
+
+    def aparece():
+        idx = client.get("/api/palette/index").json()
+        assert any(n["id"] == "bu-paleta" for n in idx["notes"])
+        return any("amiloplastos" in i["text"] for i in idx["items"])
+
+    assert aparece()
+    assert client.put("/api/notes/bu-paleta/sensible", json={"sensible": True}).is_success
+    assert not aparece()
+    search.refresh_index()
+    assert not aparece()
+    assert client.put("/api/notes/bu-paleta/sensible", json={"sensible": False}).is_success
+    assert aparece()
+    search.refresh_index()
+    assert client.post("/api/ia/politica", json={"categorias_sensibles": ["Botánica"]}).is_success
+    try:
+        assert not aparece()
+    finally:
+        client.post("/api/ia/politica", json={"categorias_sensibles": []})

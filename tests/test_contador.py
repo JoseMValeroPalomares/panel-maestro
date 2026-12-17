@@ -1,16 +1,16 @@
 """P-2: contador en marcha. Máquina de estados (empezar, pausar, cambiar, completar, medianoche, sin señal), tiempos
-por día y por elemento, la API y la migración 25 arriba y abajo sobre una copia de la BD real."""
+por día y por elemento, la API y la migración 25 arriba y abajo sobre una BD temporal."""
 
-import shutil
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
-from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 
 from app import contador as C
+from app import database, migrations
 from app.calendar import TZ
 from app.database import get_db
 from app.migrations import MIGRATIONS
@@ -29,6 +29,9 @@ def limpio(client):
         conn.execute("DELETE FROM sesion_tramos")
         conn.execute("DELETE FROM sesiones")
     yield
+    with get_db() as conn:  # que no quede nada en marcha para los tests que vienen detrás (test_mando)
+        conn.execute("DELETE FROM sesion_tramos")
+        conn.execute("DELETE FROM sesiones")
 
 
 def _nuevo(client, text, type="tarea", **extra):
@@ -173,19 +176,25 @@ def test_api(client):
 
 
 # ─────────────────────────────────────────────
-# Migración 25 sobre una copia de la BD real
+# La migración 25 debe poder probarse también en una instalación nueva, sin copias personales.
 # ─────────────────────────────────────────────
 
-REAL = Path(__file__).resolve().parents[1] / "backups" / "pre-8" / "brain.db"
+
+def test_migracion_25_arriba_y_abajo(tmp_path, monkeypatch):
+    db = tmp_path / "brain.db"
+    with monkeypatch.context() as parche:
+        parche.setattr(database, "DB_PATH", str(db))
+        parche.setattr(migrations, "MIGRATIONS", [m for m in MIGRATIONS if m.version <= 24])
+        database.init_db()
+    with closing(sqlite3.connect(db, isolation_level=None)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("INSERT INTO inbox (content, item_type) VALUES ('Repaso', 'tarea'), ('Proyecto', 'nota')")
+        _comprobar_migracion_25(conn)
 
 
-@pytest.mark.skipif(not REAL.exists(), reason="sin copia de la BD real (backups/pre-8/brain.db)")
-def test_migracion_25_arriba_y_abajo_sobre_copia_real(tmp_path):
-    db = tmp_path / "real.db"
-    shutil.copy(REAL, db)
-    conn = sqlite3.connect(db, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
+def _comprobar_migracion_25(conn):
+    tareas = conn.execute("SELECT id, content, item_type FROM inbox ORDER BY id").fetchall()
     antes = {
         r[0]: conn.execute(f'SELECT COUNT(*) FROM "{r[0]}"').fetchone()[0]
         for r in conn.execute(
@@ -208,6 +217,59 @@ def test_migracion_25_arriba_y_abajo_sobre_copia_real(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM sesion_tramos").fetchone()[0] == 0
     despues = {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in antes if t != "schema_migrations"}
     antes.pop("schema_migrations")
-    assert despues == antes  # nada más cambió
+    assert despues == antes
+    assert conn.execute("SELECT id, content, item_type FROM inbox ORDER BY id").fetchall() == tareas
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+# ─────────────────────────────────────────────
+# Modo pomodoro (Uso real, tanda 2)
+# ─────────────────────────────────────────────
+
+
+def test_fase_pomodoro_sale_del_tiempo_de_la_sesion():
+    p = {"trabajo": 25, "descanso": 5, "desde": 0}
+    assert C.fase_pomodoro(p, 0) == {"fase": "trabajo", "queda": 25 * 60, "vuelta": 1}
+    assert C.fase_pomodoro(p, 24 * 60) == {"fase": "trabajo", "queda": 60, "vuelta": 1}
+    assert C.fase_pomodoro(p, 25 * 60) == {"fase": "descanso", "queda": 5 * 60, "vuelta": 1}
+    assert C.fase_pomodoro(p, 30 * 60) == {"fase": "trabajo", "queda": 25 * 60, "vuelta": 2}
+    # activado a mitad de sesión: cuenta desde ese momento
+    assert C.fase_pomodoro({**p, "desde": 600}, 600 + 60) == {"fase": "trabajo", "queda": 24 * 60, "vuelta": 1}
+
+
+def test_empezar_en_modo_pomodoro_y_pausar_lo_para(client):
+    a = C.empezar(C.EmpezarIn(titulo="Estudiar", pomodoro=C.PomodoroIn(trabajo=50, descanso=10)), now=ts(HOY, 10))
+    assert a["pomodoro"]["fase"] == "trabajo" and a["pomodoro"]["queda"] == 50 * 60
+    C.pausar(now=ts(HOY, 10, 20))
+    e = C.estado(now=ts(HOY, 12))["activa"]  # en pausa el pomodoro no avanza
+    assert e["pomodoro"]["queda"] == 30 * 60
+    C.seguir(now=ts(HOY, 12))
+    e = C.estado(now=ts(HOY, 12, 35))["activa"]  # 20 + 35 = 55 min: 5 de descanso
+    assert e["pomodoro"]["fase"] == "descanso" and e["pomodoro"]["queda"] == 5 * 60
+
+
+def test_poner_cambiar_y_quitar_el_pomodoro_de_la_activa(client):
+    t = _nuevo(client, "CT pomodoro sobre la marcha")
+    v0 = C.version()
+    C.empezar(C.EmpezarIn(item_id=t), now=ts(HOY, 9))
+    assert C.version() > v0
+    p = C.pomodoro(C.PomodoroCambio(trabajo=25, descanso=5), now=ts(HOY, 9, 40))
+    assert p["pomodoro"]["desde"] == 40 * 60 and p["pomodoro"]["queda"] == 25 * 60
+    # cambiar los minutos no reinicia la vuelta
+    p = C.pomodoro(C.PomodoroCambio(trabajo=30), now=ts(HOY, 9, 50))
+    assert p["pomodoro"]["trabajo"] == 30 and p["pomodoro"]["descanso"] == 5 and p["pomodoro"]["queda"] == 20 * 60
+    # volver a empezar la misma tarea en modo pomodoro no lo reinicia
+    again = C.empezar(C.EmpezarIn(item_id=t, pomodoro=C.PomodoroIn()), now=ts(HOY, 9, 55))
+    assert again["pomodoro"]["desde"] == 40 * 60
+    off = C.pomodoro(C.PomodoroCambio(apagar=True), now=ts(HOY, 10))
+    assert off["pomodoro"] is None and off["estado"] == "marcha"
+
+
+def test_api_pomodoro(client):
+    assert client.post("/api/contador/pomodoro", json={}).status_code == 409  # nada en marcha
+    r = client.post("/api/contador/empezar", json={"titulo": "Repasar", "pomodoro": {"trabajo": 25, "descanso": 5}})
+    assert r.status_code == 200 and r.json()["activa"]["pomodoro"]["fase"] == "trabajo"
+    r = client.post("/api/contador/pomodoro", json={"apagar": True})
+    assert r.status_code == 200 and r.json()["activa"]["pomodoro"] is None
+    assert client.post("/api/contador/pomodoro", json={"trabajo": 0}).status_code == 422

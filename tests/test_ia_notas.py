@@ -295,13 +295,16 @@ def test_prompt_para_chat_incluye_contexto_formato_simulaciones_y_titulos(client
         "Pregunta >> Respuesta",
         "```sim",
         "NO hay red",
-        "SIN cambiar mi forma de explicar",
-        "NO añadas información nueva",
+        "[[Título exacto|texto que se lee]]",
+        "SIM.lienzo(",
+        "Añade simulaciones a la nota",
+        "CORRIGE LO QUE ESTÉ MAL",
+        "REESCRIBE LO QUE NO SE ENTIENDA",
         "cuatro comillas invertidas",
         "Mis reglas de estilo",
         "ia-prompt-a",
     ):
-        assert frag.replace("NO hay red", "NO hay red") in p, frag
+        assert frag in p, frag
     assert "<!--" not in p.split("# Mis reglas de estilo")[1].split("# Notas existentes")[0].replace(
         "<!-- REVISAR", ""
     )  # los comentarios de la guía no se envían

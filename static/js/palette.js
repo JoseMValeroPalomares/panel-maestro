@@ -14,7 +14,7 @@
   const newCapture = (type, prefix = '') => () => {
     const form = document.getElementById('captureForm');
     form?.setType?.(type);
-    openCapture();
+    openCapture('', { modal: true });
     const ta = form?.querySelector('[data-capture-text]');
     if (ta && prefix) { ta.value = prefix; ta.setSelectionRange(prefix.length, prefix.length); }
   };
@@ -36,7 +36,8 @@
     ...['puntual', 'universidad', 'proyectos', 'todo'].map((c) => ({ label: `Contexto: ${{ puntual: 'Puntual', universidad: 'Universidad', proyectos: 'Proyectos', todo: 'Todo' }[c]}`,
       icon: { puntual: 'zap', universidad: 'school', proyectos: 'rocket', todo: 'layers' }[c], run: () => window.Ctx?.set(c), words: 'cambiar filtro ver' })),
     { label: 'Ir a Comidas', icon: 'utensils-crossed', keys: 'G M', run: go('/comidas/'), words: 'menú plan compra' },
-    { label: 'Ir a Estudio', icon: 'graduation-cap', keys: 'G E', run: go('/estudio/'), words: 'esp32 pomodoro' },
+    { label: 'Pomodoro 25 + 5', icon: 'hourglass', run: () => (window.Timer?.current ? Timer.pomodoro({ trabajo: 25, descanso: 5 }) : Timer.pick({ pomodoro: { trabajo: 25, descanso: 5 } })), words: 'concentrarme estudiar contador esp32 estudio' },
+    { label: 'Pantalla del ESP32 (repaso de notas y fondo)', icon: 'cpu', run: () => window.Red?.open(), words: 'estudio reloj placa red dispositivos' },
     { label: 'Revisión semanal', icon: 'clipboard-check', keys: 'G R', run: go('/revision'), words: 'registro cambios completadas' },
     { label: 'Repasar flashcards', icon: 'layers', run: go('/repaso'), words: 'repaso' },
     { label: 'Buscar en todo', icon: 'search', keys: '/', run: go('/buscar'), words: 'texto completo notas tareas baúl eventos' },
@@ -48,12 +49,19 @@
   ];
   const ITEM_ICON = { tarea: 'square-check', idea: 'lightbulb', rutina: 'repeat' };
 
-  let index = null, indexAt = 0;
+  let index = null, indexAt = 0, indexWrites = 0, changes = 0;
+  document.addEventListener('panel:changed', () => { changes++; });
+  const generation = () => api.writes + changes;
   async function loadIndex() {
-    if (index && Date.now() - indexAt < 120000) return index;
-    index = await api('/api/palette/index', { quiet: true });
-    indexAt = Date.now();
-    return index;
+    const current = generation();
+    if (index && indexWrites === current && Date.now() - indexAt < 120000) return index;
+    const data = await api('/api/palette/index', { quiet: true });
+    if (current === generation()) {
+      index = data;
+      indexAt = Date.now();
+      indexWrites = current;
+    }
+    return data;
   }
 
   function candidates(idx) {
@@ -68,6 +76,7 @@
       icon: 'calendar', href: `/calendario?dia=${e.start.slice(0, 10)}`, run: go(`/calendario?dia=${e.start.slice(0, 10)}`) }));
     (idx.asignaturas || []).forEach((a) => {
       out.push({ group: 'Universidad', label: `${a.codigo} · ${a.nombre}`, sub: 'asignatura', icon: 'school', run: go(`/universidad?asignatura=${a.id}`) });
+      out.push({ group: 'Cuadernos', label: `Cuaderno de ${a.nombre}`, sub: a.codigo, icon: 'notebook-text', run: go(`/universidad?asignatura=${a.id}&pestana=cuaderno`), penalty: 1 });
       if (a.carpeta) out.push({ group: 'Abrir carpeta', label: `Abrir la carpeta de ${a.codigo}`, sub: a.nombre, icon: 'folder-open', run: () => Ctx.openFolder('asignatura', a.id) });
     });
     (idx.temas || []).forEach((t) => {
@@ -76,6 +85,7 @@
     });
     (idx.proyectos || []).forEach((p) => {
       out.push({ group: 'Proyectos', label: p.nombre, sub: `#${p.slug}`, icon: 'rocket', run: go(`/proyectos/${encodeURIComponent(p.slug)}`) });
+      out.push({ group: 'Cuadernos', label: `Cuaderno de ${p.nombre}`, sub: `#${p.slug}`, icon: 'notebook-text', run: go(`/proyectos/${encodeURIComponent(p.slug)}?pestana=cuaderno`), penalty: 1 });
       if (p.carpeta) out.push({ group: 'Abrir carpeta', label: `Abrir la carpeta de ${p.nombre}`, sub: `#${p.slug}`, icon: 'folder-open', run: () => Ctx.openFolder('proyecto', p.id) });
     });
     idx.meals.forEach((m) => out.push({ group: 'Platos', label: m.nombre, sub: m.franja, icon: 'utensils-crossed', run: go('/comidas/') }));
@@ -83,38 +93,22 @@
   }
 
   /* Texto completo (F-3): lo que no sale por el título, sacado del índice único (/api/search) */
-  const FTS_GROUPS = [['notes', 'notebook-pen'], ['items', null], ['resources', null], ['events', 'calendar']];
+  const FTS_GROUPS = [['notes', 'notebook-pen'], ['items', null], ['resources', null], ['events', 'calendar'], ['cuadernos', 'notebook-text']];
   const FTS_MAX = 6;
-  let fts = { q: '', rows: [] }, ftsTimer = null, ftsSeq = 0;
   const marked = (t, [o, c]) => escapeHtml(String(t || '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a).replace(/[#*_`>|~]+/g, ' ').replace(/\s+/g, ' ').trim()).split(o).join('<mark>').split(c).join('</mark>');
   function ftsRows(data) {
     const m = data.marks || ['\u0002', '\u0003'];
     const rows = [];
-    FTS_GROUPS.map(([k]) => k).forEach((k) => (data[k] || []).forEach((x) => {
-      const ic = FTS_GROUPS.find(([g]) => g === k)[1] || (k === 'items' ? ITEM_ICON[x.type] || 'square-check' : x.resource_type === 'youtube' ? 'youtube' : 'globe');
+    FTS_GROUPS.forEach(([k, groupIcon]) => (data[k] || []).forEach((x) => {
+      const ic = groupIcon || (k === 'items' ? ITEM_ICON[x.type] || 'square-check' : x.resource_type === 'youtube' ? 'youtube' : 'globe');
       const label = k === 'items' ? x.text : x.title || x.url || '';
       const snip = x.snippet && x.snippet.includes(m[0]) ? x.snippet : '';
       rows.push({ group: 'Dentro del texto', label, icon: ic, href: x.href, run: go(x.href),
-        subHtml: snip ? marked(snip, m) : escapeHtml({ notes: x.category, items: x.done ? 'hecha' : '', resources: x.channel || x.category, events: (x.start || '').slice(0, 10) }[k] || '') });
+        subHtml: snip ? marked(snip, m) : escapeHtml({ notes: x.category, items: x.done ? 'hecha' : '', resources: x.channel || x.category, events: (x.start || '').slice(0, 10), cuadernos: 'cuaderno' }[k] || '') });
     }));
     return rows;
   }
-  function fetchFts(q, repaint) {
-    clearTimeout(ftsTimer);
-    const t = q.trim();
-    if (t.length < 2) { fts = { q: t, rows: [] }; return; }
-    if (fts.q === t) return;
-    const my = ++ftsSeq;
-    ftsTimer = setTimeout(async () => {
-      const ctx = window.Ctx?.active() || 'todo';
-      const data = await api(`/api/search?${new URLSearchParams({ q: t, limit: 4, contexto: ctx })}`, { quiet: true }).catch(() => null);
-      if (my !== ftsSeq || !data) return;
-      fts = { q: t, rows: ftsRows(data) };
-      repaint();
-    }, 180);
-  }
-
-  function search(all, q) {
+  function search(all, q, fts) {
     if (!q.trim()) return all.filter((c) => c.group === 'Acciones');
     const found = all.map((c) => ({ c, s: Math.max(fuzzyScore(q, c.label) * 1.2, fuzzyScore(q, c.sub || '') * 0.5) + (c.boost || 0) - (c.penalty || 0) }))
       .filter((r) => r.s > (r.c.boost || 0) - (r.c.penalty || 0)).sort((a, b) => b.s - a.s).slice(0, 60).map((r) => r.c);
@@ -126,11 +120,9 @@
     let cut = Math.min(12, grouped.length);
     while (cut < grouped.length && cut < 20 && grouped[cut].group === grouped[cut - 1].group) cut++;
     if (cut < grouped.length && grouped[cut].group === grouped[cut - 1].group) cut = 12;  // grupo largo: se parte a los 12
-    const seen = new Set(grouped.slice(0, cut).map((c) => c.href).filter(Boolean));
+    const seen = new Set(grouped.map((c) => c.href).filter(Boolean));
     const inText = fts.q === q.trim() ? fts.rows.filter((r) => !seen.has(r.href)).slice(0, FTS_MAX) : [];
-    // Siempre, al final: la búsqueda completa en /buscar (agrupada por tipo, con filtros)
-    return [...grouped.slice(0, cut), ...inText, ...grouped.slice(cut), { group: 'Texto completo', label: `Ver todos los resultados de «${q.trim()}»`, icon: 'file-search',
-      run: go(`/buscar?q=${encodeURIComponent(q.trim())}`) }];
+    return [...grouped.slice(0, cut), ...inText, ...grouped.slice(cut)];
   }
 
   let dlg = null;
@@ -141,54 +133,108 @@
     dlg.setAttribute('aria-label', 'Paleta de comandos');
     dlg.innerHTML = `<div class="palette-search">${icon('search')}
         <label class="sr-only" for="paletteInput">Buscar notas, tareas, eventos, platos o acciones</label>
-        <input id="paletteInput" class="palette-input" type="search" autocomplete="off" spellcheck="false" placeholder="Busca una nota, tarea, evento, plato o acción…"
+        <input id="paletteInput" class="palette-input" type="search" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Buscar o ejecutar una acción…"
           role="combobox" aria-expanded="true" aria-controls="paletteList" aria-autocomplete="list">
+        <button type="button" class="btn btn-ghost btn-sm palette-dismiss" aria-label="Cerrar la paleta" data-close>Cerrar</button>
         <kbd class="hide-mobile">Esc</kbd></div>
       <ul class="palette-list" id="paletteList" role="listbox" aria-label="Resultados"></ul>
-      <div class="palette-foot tiny subtle hide-mobile">${kbd('↑ ↓')} moverse · ${kbd('Intro')} abrir · ${kbd('Esc')} cerrar · ${kbd('G')} + letra para ir a una sección</div>`;
+      <div class="palette-foot tiny muted">
+        <span class="hide-mobile">${kbd('↑ ↓')} Moverse &nbsp; ${kbd('Intro')} Abrir</span>
+        <a class="palette-all" href="/buscar">${icon('file-search', 'icon-sm')}<span>Buscar con filtros</span><span class="hide-mobile">${kbd('Ctrl Intro')}</span></a>
+      </div>`;
     document.body.appendChild(dlg);
     wireAllDialogs();
-    const input = dlg.querySelector('input'), list = dlg.querySelector('ul');
+    const dialog = dlg;
+    const more = dialog.querySelector('.palette-all');
+    const input = dialog.querySelector('input'), list = dialog.querySelector('ul');
+    // La consulta y sus fragmentos solo viven mientras esté abierta esta paleta.
+    let fts = { q: '', rows: [] }, ftsTimer, seq = 0, pending = false, failed = false;
     let all = candidates(null), shown = [], active = 0;
     // La selección viaja entre filas (Mov.glide) en vez de saltar
     const pill = window.Mov ? Mov.glide(list, { className: 'glide-pill pick-pill' }) : null;
     if (pill) list.classList.add('has-glide');
-    const paint = () => {
-      shown = search(all, input.value);
+    function select(i, scroll = true) {
+      list.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
+      active = i;
+      const row = list.querySelector(`#pal-${i}`);
+      row?.setAttribute('aria-selected', 'true');
+      if (row) input.setAttribute('aria-activedescendant', row.id);
+      else input.removeAttribute('aria-activedescendant');
+      if (scroll) row?.scrollIntoView({ block: 'nearest' });
+      pill?.to(row);
+    }
+    const paint = (preserve = false) => {
+      const current = preserve && shown[active];
+      shown = search(all, input.value, fts);
+      if (current && shown.includes(current)) active = shown.indexOf(current);
       active = Math.min(active, Math.max(0, shown.length - 1));
+      const empty = pending ? 'Buscando en el texto…' : failed ? 'No se pudo buscar en el texto. Prueba de nuevo.' : `Sin coincidencias para «${input.value}»`;
       let last = '';
       const pintar = () => { list.innerHTML = shown.length ? shown.map((c, i) => {
         const head = c.group !== last ? `<li class="palette-group" role="presentation">${escapeHtml(c.group)}</li>` : '';
         last = c.group;
-        return `${head}<li role="option" id="pal-${i}" class="palette-row" data-i="${i}" data-key="${escapeHtml(c.group + '|' + c.label)}" aria-selected="${i === active}">
+        return `${head}<li role="option" id="pal-${i}" class="palette-row" data-i="${i}" data-key="${escapeHtml(c.group + '|' + c.label)}" aria-selected="false">
           <span class="palette-icon" aria-hidden="true">${icon(c.icon, 'icon-sm')}</span>
           <span class="row-main"><span class="row-title">${escapeHtml(c.label)}</span>${c.subHtml ? `<span class="row-sub">${c.subHtml}</span>` : c.sub && c.group !== 'Acciones' ? `<span class="row-sub">${escapeHtml(c.sub)}</span>` : ''}</span>
           ${c.keys ? `<span class="palette-keys">${kbd(c.keys)}</span>` : ''}</li>`;
-      }).join('') : `<li class="palette-empty small muted">Nada coincide con «${escapeHtml(input.value)}»</li>`; };
+      }).join('') : `<li class="palette-empty small muted">${escapeHtml(empty)}</li>`; };
       // Al escribir, lo que sigue coincidiendo viaja a su sitio nuevo y lo que entra sube (Mov.flipList)
       if (window.Mov) Mov.flipList(list, '.palette-row', (el) => el.dataset.key, pintar); else pintar();
-      input.setAttribute('aria-activedescendant', shown.length ? `pal-${active}` : '');
-      list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-      pill?.to(list.querySelector('[aria-selected="true"]'));
+      select(active);
+      list.setAttribute('aria-busy', String(pending));
     };
-    const run = (i) => { const c = shown[i]; if (!c) return; closeModal(dlg); setTimeout(() => c.run(), 0); };
-    input.addEventListener('input', () => { active = 0; paint(); fetchFts(input.value, () => { if (dlg) paint(); }); });
+    const run = (i) => { const c = shown[i]; if (!c) return; closeModal(dialog); setTimeout(() => c.run(), 0); };
+    input.addEventListener('input', () => {
+      clearTimeout(ftsTimer);
+      const my = ++seq;
+      const q = input.value.trim();
+      more.href = q ? `/buscar?q=${encodeURIComponent(q)}` : '/buscar';
+      more.querySelector('span').textContent = q ? 'Ver todos los resultados' : 'Buscar con filtros';
+      active = 0;
+      pending = q.length >= 2 && q !== fts.q;
+      failed = false;
+      paint();
+      if (!pending) return;
+      ftsTimer = setTimeout(async () => {
+        const ctx = window.Ctx?.active() || 'todo';
+        const params = new URLSearchParams({ q, limit: 4, contexto: ctx });
+        const data = await api(`/api/search?${params}`, { quiet: true }).catch(() => null);
+        if (!dialog.open || my !== seq) return;
+        pending = false;
+        failed = !data;
+        if (data) fts = { q, rows: ftsRows(data) };
+        paint(true);
+      }, 180);
+    });
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') {
         e.preventDefault();
-        if (shown.length) { active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length; paint(); }
-      } else if (e.key === 'Enter') { e.preventDefault(); run(active); }
+        closeModal(dialog);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (shown.length) select((active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (e.ctrlKey || e.metaKey || !shown.length) more.click();
+        else run(active);
+      }
     });
     list.addEventListener('click', (e) => { const r = e.target.closest('[data-i]'); if (r) run(Number(r.dataset.i)); });
-    list.addEventListener('mousemove', (e) => { const r = e.target.closest('[data-i]'); if (r && Number(r.dataset.i) !== active) { active = Number(r.dataset.i); paint(); } });
-    openModal(dlg, { focus: 'input', onClose: () => { dlg.remove(); dlg = null; } });
+    list.addEventListener('mousemove', (e) => { const r = e.target.closest('[data-i]'); if (r && Number(r.dataset.i) !== active) select(Number(r.dataset.i), false); });
+    openModal(dialog, { focus: 'input', onClose: () => {
+      clearTimeout(ftsTimer);
+      pill?.destroy();
+      dialog.remove();
+      if (dlg === dialog) dlg = null;
+    } });
     paint();
-    loadIndex().then((idx) => { all = candidates(idx); if (dlg) paint(); }).catch(() => {});
+    loadIndex().then((idx) => { if (dialog.open) { all = candidates(idx); if (input.value.trim()) paint(); } }).catch(() => {});
   }
 
   /* ---------- Atajos: Ctrl+K (paleta) y «G + letra» ---------- */
   const GOTO = { h: '/hoy', c: '/calendario', u: '/rutinas', o: '/', i: '/inbox', t: '/tareas', a: '/universidad', p: '/proyectos', m: '/comidas/', d: '/economia', b: '/vault',
-    e: '/estudio/', r: '/revision', n: '/?nueva=1' };
+    r: '/revision', n: '/?nueva=1' };
 
   /* ---------- «?»: ayuda de atajos (los de siempre y los de la página) ---------- */
   const k = (...keys) => keys.map((x) => `<kbd>${x}</kbd>`).join(' ');
@@ -203,7 +249,7 @@
     'page-inbox': ['Inbox y tablero', [...LIST_KEYS, [`${k('V')} ${k('H')}`, 'Seleccionar / desplazar el tablero'],
       [`${k('1')}…${k('9')}`, 'Herramientas del tablero, en el orden de su barra'],
       [`${k('/')}`, 'Acciones del tablero con buscador (con el tablero enfocado; «?» enseña sus atajos)'],
-      [`${k('Ctrl')} ${k('Z')}`, 'Deshacer en el tablero'], [`${k('Shift')} ${k('1')}`, 'Ajustar el tablero a la pantalla']]],
+      [`${k('Ctrl')} ${k('Z')}`, 'Deshacer en el tablero'], [k('F'), 'Tablero a pantalla completa (otra vez, o Esc, para salir)'], [`${k('Shift')} ${k('1')}`, 'Ajustar el tablero a la pantalla']]],
     'page-rutinas': ['Rutinas', [[`${k('Ctrl')} ${k('Intro')}`, 'Guardar el formulario']]],
     'page-notas': ['Notas', [[k('/'), 'Buscar una nota'], [k('Esc'), 'Salir de la edición']]],
     'page-proyectos': ['Proyectos', [[k('N'), 'Nuevo proyecto (o nueva tarea dentro de uno)'], [k('/'), 'Buscar y filtrar'],

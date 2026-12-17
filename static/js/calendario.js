@@ -1,7 +1,7 @@
 /* ==========================================================================
    calendario.js — página /calendario: el componente (calendar.js) a tamaño completo,
-   con la creación rápida en lenguaje natural (/api/capture con «e:»), el minicalendario, las
-   rutinas de hoy, las tareas e ideas sin fecha para arrastrar a la rejilla y la leyenda.
+   con la creación rápida en lenguaje natural (/api/capture con «e:»), el minicalendario y la leyenda.
+   Pulsar un día abre su ventana (calendario-dia.js: línea del día, filtros y crear en un campo).
    La vista y el día se guardan en la URL (?vista=&dia=), así recargar no te mueve.
    ========================================================================== */
 (function () {
@@ -27,6 +27,7 @@
   const cal = Calendar.mount($('calendar'), {
     view: params.get('vista') || saved || undefined,
     date: params.get('dia') || undefined,
+    onGoto: (d) => DiaVentana.abrir(d, cal),
     onChange: (c) => {
       const t = c.title();
       $('calTitle').textContent = t.charAt(0).toUpperCase() + t.slice(1);
@@ -61,6 +62,8 @@
      abre el editor ya relleno (lugar, aviso, notas…) sin crear nada antes, y Esc vacía la línea. */
   const PREFIX = /^\s*[tire]\s*:/i;
   const quick = $('calQuickText'), hint = $('calQuickHint');
+  // «C» (captura) en el calendario: la línea de evento nuevo de arriba (con «t:» sigue siendo una tarea)
+  capturaAqui(() => enfocarCaptura(quick));
   const asEvent = (t) => (PREFIX.test(t) ? t : `e: ${t}`);
   let qLast = null;
   const clearHint = () => { hint.innerHTML = ''; hint.hidden = true; hint.classList.remove('is-ok', 'is-warn'); qLast = null; };
@@ -396,73 +399,7 @@
     setTimeout(() => Calendar.refreshAll(), 6000);
   }
 
-  /* ---------- Barra lateral ---------- */
   const today = Calendar.iso(new Date());
-  function paintSide() {
-    if (!Items.state.loaded) return;
-    const all = Items.state.items.filter((i) => !window.Ctx || Ctx.match(i));  // el contexto activo, como la rejilla
-    // solo las rutinas (sus pasos van dentro de cada una)
-    const rut = all.filter((i) => i.type === 'rutina' && !i.parent_id && i.today)
-      .sort((a, b) => (a.due_time || '99').localeCompare(b.due_time || '99'));
-    $('calRutCount').textContent = rut.length ? `${rut.filter((r) => r.done).length}/${rut.length}` : '';
-    $('calRoutines').innerHTML = rut.length ? rut.map((r) => {
-      const steps = Items.children(r.id);
-      return `<li class="hoy-row cal-side-row${r.done ? ' is-done' : ''}">
-        <button type="button" class="card-check small-check${r.done ? ' done' : ''}" data-rut="${r.id}" role="checkbox" aria-checked="${r.done}" aria-label="${r.done ? 'Desmarcar' : 'Marcar hecha hoy'}: ${escapeHtml(r.text)}">${icon('check', 'icon-sm')}</button>
-        <span class="hoy-title">${escapeHtml(r.text.split('\n')[0])}${steps.length ? ` <span class="tiny muted tabular">${steps.filter((x) => x.done).length}/${steps.length}</span>` : ''}</span>
-        ${r.due_time ? `<span class="tiny muted tabular">${r.due_time}</span>` : ''}
-        ${r.streak?.actual ? `<span class="streak tabular" title="Racha">${icon('flame', 'icon-sm')}${r.streak.actual}</span>` : ''}
-        ${steps.length && !r.done ? `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-run="${r.id}" aria-label="Empezar «${escapeHtml(r.text.slice(0, 40))}» paso a paso" title="Empezar paso a paso">${icon('play', 'icon-sm')}</button>` : ''}</li>`;
-    }).join('')
-      : `<li class="hoy-empty tiny muted">Ninguna rutina hoy. <button type="button" class="link-btn" data-rt-templates>Crear una desde una plantilla</button></li>`;
-    const pend = all.filter((i) => !i.parent_id && !i.done && i.type !== 'rutina' && !i.due_date);
-    const sin = pend.slice(0, showAll ? 60 : 8);
-    $('calUnscheduled').innerHTML = (sin.length ? sin.map((i) => `<li class="hoy-row cal-side-row cal-drag" draggable="true" data-cal-drag-item="${i.id}" data-type="${i.type}">
-        <span class="drag-dot" aria-hidden="true">${icon('grip-vertical', 'icon-sm')}</span>
-        <span class="hoy-title">${escapeHtml(i.text.split('\n')[0].slice(0, 90))}</span>
-        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-plan="${i.id}" aria-label="Programar «${escapeHtml(i.text.slice(0, 40))}»" title="Programar">${icon('calendar-clock', 'icon-sm')}</button></li>`).join('')
-      : '<li class="hoy-empty tiny muted">Todo tiene fecha</li>')
-      + (pend.length > sin.length ? `<li><button type="button" class="btn btn-ghost btn-sm btn-block" data-show-all>Ver ${pend.length - sin.length} más</button></li>` : '');
-  }
-  let showAll = false;
-  document.addEventListener('items:changed', paintSide);
-  Items.ready().then(paintSide).catch(() => {});
-
-  $('calRoutines').addEventListener('click', async (e) => {
-    if (e.target.closest('[data-rt-templates]')) { Plantillas.open({ tab: 'rutina' }); return; }
-    const run = e.target.closest('[data-run]');
-    if (run) { Routines.run(Number(run.dataset.run)); return; }
-    const b = e.target.closest('[data-rut]');
-    if (!b) return;
-    const it = Items.get(Number(b.dataset.rut));
-    await Items.setDone(it.id, !it.done);
-    Calendar.refreshAll();
-  });
-  // Programar sin arrastrar (táctil o teclado): día y hora del bloque
-  $('calUnscheduled').addEventListener('click', async (e) => {
-    if (e.target.closest('[data-show-all]')) { showAll = true; paintSide(); return; }
-    const b = e.target.closest('[data-plan]');
-    if (!b) return;
-    const it = Items.get(Number(b.dataset.plan));
-    const dlg = document.createElement('dialog');
-    dlg.className = 'modal modal-sm';
-    dlg.innerHTML = `<div class="modal-header"><h2>Programar</h2></div>
-      <form class="modal-body stack" id="planForm"><p class="small">${escapeHtml(it.text.split('\n')[0])}</p>
-        <div class="cal-ed-grid"><label class="field"><span class="field-label">Día</span><input type="date" name="day" class="input" value="${Calendar.iso(cal.date) < today ? today : Calendar.iso(cal.date)}" required></label>
-        <label class="field"><span class="field-label">Hora</span><input type="time" name="time" class="input" step="900" value="10:00"></label>
-        <label class="field"><span class="field-label">Duración (min)</span><input type="number" name="dur" class="input" min="15" max="720" step="15" value="60"></label></div>
-        <p class="tiny muted">Sin hora queda como tarea de todo el día.</p></form>
-      <div class="modal-footer"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" form="planForm" class="btn btn-primary">Programar</button></div>`;
-    document.body.appendChild(dlg);
-    wireAllDialogs();
-    dlg.querySelector('form').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const f = ev.target;
-      await Calendar.scheduleItem(it.id, f.day.value, f.time.value, Number(f.dur.value) || 60);
-      closeModal(dlg);
-    });
-    openModal(dlg, { focus: 'input[name=time]', onClose: () => dlg.remove() });
-  });
-  // Otro contexto: los puntos del mes y el lateral cambian con la rejilla
-  document.addEventListener('contexto:changed', () => { miniDots.key = ''; paintMini(); paintSide(); });
+  // Otro contexto: los puntos del mes cambian con la rejilla
+  document.addEventListener('contexto:changed', () => { miniDots.key = ''; paintMini(); });
 })();

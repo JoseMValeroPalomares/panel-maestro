@@ -1,0 +1,160 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Simulación</title></head><body><script>
+/* Documento donde corre una simulación de una nota (core/pwa.py:/sim). Recibe el código por postMessage desde
+   static/js/simulacion.js y lo escribe aquí mismo; alrededor le pone lo común, para que cada simulación solo tenga que
+   ocuparse de lo suyo:
+   - el tema del panel como variables --sim-* y unos estilos de base sin especificidad (:where): lo que ponga la
+     simulación siempre gana;
+   - la altura del contenido, que se avisa a la nota, y un ajuste si el contenido no cabe a lo ancho;
+   - pausa de verdad: animaciones, temporizadores y el reloj (performance.now) se paran, así que al seguir no hay saltos;
+   - los errores, que se enseñan en la nota en vez de quedarse en un recuadro negro;
+   - `SIM`: color(nombre) y lienzo(canvas, alto, dibujar). */
+addEventListener('message', function run(ev) {
+  if (ev.source !== parent || !ev.data || ev.data.type !== 'sim-run' || typeof ev.data.code !== 'string') return;
+  removeEventListener('message', run);
+  const di = (type, extra) => parent.postMessage({ type, ...extra }, '*');
+  let tema = ev.data.tema || { vars: {}, oscuro: true };
+  const propia = /--sim-|\bSIM\./.test(ev.data.code);  // hecha para el tema; si no, es de las de fondo negro fijo
+
+  /* ---------- Pausa ---------- */
+  const raf = requestAnimationFrame.bind(window), caf = cancelAnimationFrame.bind(window);
+  const ahora = performance.now.bind(performance), espera = setTimeout.bind(window), cada = setInterval.bind(window);
+  let pausa = false, desde = 0, parado = 0, sig = 1;
+  const reloj = () => (pausa ? desde : ahora()) - parado;
+  const cuadros = new Map(), pendientes = [];
+  const pide = (id, cb) => cuadros.set(id, { cb, real: pausa ? 0 : raf(() => {
+    if (pausa) { cuadros.set(id, { cb, real: 0 }); return; }
+    cuadros.delete(id);
+    cb(reloj());
+  }) });
+  performance.now = reloj;
+  window.requestAnimationFrame = (cb) => { const id = sig++; pide(id, cb); return id; };
+  window.cancelAnimationFrame = (id) => { const c = cuadros.get(id); if (c) { caf(c.real); cuadros.delete(id); } };
+  window.setInterval = (cb, ms, ...a) => (typeof cb === 'function' ? cada(() => { if (!pausa) cb(...a); }, ms) : 0);
+  window.setTimeout = (cb, ms, ...a) => (typeof cb === 'function'
+    ? espera(() => { if (pausa) pendientes.push(() => cb(...a)); else cb(...a); }, ms) : 0);
+  function pausar(si) {
+    if (si === pausa) return;
+    if (si) { desde = ahora(); pausa = true; } else { parado += ahora() - desde; pausa = false; }
+    document.documentElement.classList.toggle('sim-pausada', si);
+    if (si) return;
+    [...cuadros].forEach(([id, c]) => { if (!c.real) pide(id, c.cb); });
+    pendientes.splice(0).forEach((f) => f());
+  }
+
+  /* ---------- Tema ---------- */
+  const base = `:where(body){margin:0;padding:12px 14px;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--sim-texto)}
+:where(canvas,svg,img,video){max-width:100%}:where(canvas,svg){display:block;margin-inline:auto}:where(canvas){height:auto}
+:where(h1,h2,h3){font-size:14px;margin:0 0 8px}:where(p){margin:8px 0;color:var(--sim-tenue)}
+:where(label){display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:8px 0}
+:where(output){font-variant-numeric:tabular-nums;font-weight:600}
+:where(input[type=range]){flex:1 1 140px;min-width:0;max-width:320px;accent-color:var(--sim-acento)}
+:where(input[type=checkbox],input[type=radio]){accent-color:var(--sim-acento);width:16px;height:16px}
+:where(button,select,input[type=number]){font:inherit;min-height:32px;padding:4px 12px;border:1px solid var(--sim-linea);border-radius:8px;background:var(--sim-panel);color:var(--sim-texto)}
+:where(button,select){cursor:pointer}:where(button:hover,select:hover){border-color:var(--sim-acento)}
+:where(button[aria-pressed=true],button.on){background:var(--sim-acento);border-color:var(--sim-acento);color:var(--sim-sobre-acento)}
+:focus-visible{outline:2px solid var(--sim-acento);outline-offset:2px}
+@media (pointer:coarse){:where(button,select,input[type=number],input[type=range]){min-height:40px}}
+html{overflow-x:hidden}html.sim-grande body{box-sizing:border-box;max-width:760px;margin-inline:auto!important}
+html.sim-pausada *,html.sim-pausada *::before,html.sim-pausada *::after{animation-play-state:paused!important}
+html.sim-antigua body{background:transparent!important}html.sim-antigua canvas.sim-negro{background:var(--sim-panel)!important}`;
+  const vars = () => `:root{color-scheme:${propia && !tema.oscuro ? 'light' : 'dark'};${Object.entries(tema.vars)
+    .map(([k, v]) => `--sim-${k}:${String(v).replace(/[;{}<]/g, '')}`).join(';')}}`;
+  const negro = (n) => {  // ¿fondo casi negro? (el #0a0a0b de las simulaciones de antes)
+    const c = getComputedStyle(n).backgroundColor.match(/[\d.]+/g)?.map(Number);
+    return !!c && (c[3] ?? 1) > 0.5 && Math.max(c[0], c[1], c[2]) < 48;
+  };
+  function vestir() {
+    const t = document.getElementById('sim-tema');
+    if (t) t.textContent = vars();
+    if (propia || !document.body) return;
+    // Las de antes llevan fondo negro y texto claro: en un tema oscuro se funden con la nota; en uno claro se dejan igual
+    const h = document.documentElement;
+    h.classList.remove('sim-antigua');
+    if (!tema.oscuro || !negro(document.body)) return;
+    document.querySelectorAll('canvas').forEach((c) => c.classList.toggle('sim-negro', negro(c)));
+    h.classList.add('sim-antigua');
+  }
+
+  /* ---------- Medidas ---------- */
+  let grande = false, alto = 0, ancho = 0, subidas = 0;
+  function medir() {
+    const b = document.body, h = document.documentElement;
+    if (!b || grande) return;
+    if (innerWidth !== ancho) { ancho = innerWidth; subidas = 0; b.style.zoom = ''; }
+    const cabe = h.clientWidth / Math.max(b.scrollWidth, h.scrollWidth);
+    if (cabe < 0.99 && !b.style.zoom) b.style.zoom = Math.max(0.5, cabe);  // más ancho que la nota: se encoge entero
+    const cs = getComputedStyle(b), r = b.getBoundingClientRect();
+    const z = Number(b.style.zoom) || 1;
+    const n = Math.ceil(Math.max(r.height, b.scrollHeight * z) + (parseFloat(cs.marginTop) + parseFloat(cs.marginBottom)) * z);
+    if (!n || Math.abs(n - alto) < 2) return;
+    if (n > alto && ++subidas > 25) return;  // una altura que depende de la del recuadro (100vh) crecería sin fin
+    alto = n;
+    di('sim-resize', { height: n });
+  }
+  function ampliar(si) {
+    const h = document.documentElement;
+    grande = si;
+    h.classList.toggle('sim-grande', si);
+    h.style.zoom = si ? Math.max(1, Math.min(2.2, innerHeight / Math.max(alto, 1), innerWidth / 760)) : '';
+    if (!si) { alto = 0; subidas = 0; espera(medir, 60); }
+  }
+
+  /* ---------- Lo que puede usar la simulación ---------- */
+  window.SIM = Object.freeze({
+    color: (n) => getComputedStyle(document.documentElement).getPropertyValue(`--sim-${n}`).trim() || '#888',
+    lienzo(cv, altura, dibujar) {
+      const ctx = cv.getContext('2d');
+      cv.style.width = '100%';
+      cv.style.height = `${altura}px`;
+      let antes = reloj();
+      const t0 = antes;
+      const paso = () => {
+        const w = cv.clientWidth, f = (window.devicePixelRatio || 1) * (Number(document.documentElement.style.zoom) || 1);
+        const t = reloj(), dt = Math.min(0.1, (t - antes) / 1000);
+        antes = t;
+        if (w) {
+          if (cv.width !== Math.round(w * f) || cv.height !== Math.round(altura * f)) { cv.width = Math.round(w * f); cv.height = Math.round(altura * f); }
+          ctx.setTransform(f, 0, 0, f, 0, 0);
+          ctx.clearRect(0, 0, w, altura);
+          dibujar(ctx, w, altura, (t - t0) / 1000, dt);
+        }
+        window.requestAnimationFrame(paso);
+      };
+      paso();
+    },
+  });
+
+  /* ---------- Escribir la simulación ---------- */
+  const estilos = `<style>${base}</style><style id="sim-tema">${vars()}</style>`;
+  let codigo = ev.data.code;
+  if (/<head[^>]*>/i.test(codigo)) codigo = codigo.replace(/<head[^>]*>/i, (m) => m + estilos);
+  else if (/<html[^>]*>/i.test(codigo)) codigo = codigo.replace(/<html[^>]*>/i, (m) => `${m}<head>${estilos}</head>`);
+  else codigo = codigo.replace(/^\s*(?:<!doctype[^>]*>)?/i, (m) => `${m.trim() || '<!DOCTYPE html>'}${estilos}`);
+  if (!/^\s*<!doctype/i.test(codigo)) codigo = `<!DOCTYPE html>${codigo}`;
+
+  document.open();  // quita los oyentes: los nuestros van después
+  addEventListener('error', (e) => { if (e.message) di('sim-error', { mensaje: String(e.message).replace(/^Uncaught /, '').slice(0, 300) }); });
+  addEventListener('unhandledrejection', (e) => di('sim-error', { mensaje: String(e.reason?.message || e.reason).slice(0, 300) }));
+  addEventListener('message', (e) => {
+    if (e.source !== parent || !e.data) return;
+    if (e.data.type === 'sim-pausa') pausar(!!e.data.si);
+    else if (e.data.type === 'sim-tema' && e.data.tema) { tema = e.data.tema; vestir(); }
+    else if (e.data.type === 'sim-ampliar') ampliar(!!e.data.si);
+  });
+  addEventListener('resize', () => { if (grande) ampliar(true); else medir(); });
+  // Con el foco dentro, Esc no llega a la nota: se le pasa (cierra la vista ampliada)
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') di('sim-escape'); });
+  document.write(codigo);
+  document.close();
+  const listo = () => {
+    vestir();
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(document.documentElement);
+    ro.observe(document.body);
+    di('sim-listo');
+  };
+  if (document.body && document.readyState !== 'loading') listo(); else addEventListener('DOMContentLoaded', listo);
+});
+parent.postMessage({ type: 'sim-ready' }, '*');
+</script></body></html>

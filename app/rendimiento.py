@@ -14,6 +14,9 @@ Las reglas y los semáforos son deterministas (app/rendimiento_rules.py); la IA 
     PUT    /api/rendimiento/asignaturas/{sigla} {objetivo_h}
     GET    /api/rendimiento/correlaciones     sueño de la noche anterior vs minutos y estado (≥ N días)
     GET/PUT /api/rendimiento/ajustes          umbrales y qué rutina precarga cada campo
+    GET    /api/rendimiento/preguntas?fecha=  las dos preguntas de 30 s (mañana: el sueño; noche: cómo ha ido el día)
+    POST   /api/rendimiento/respuesta         {fecha, momento, valores}: se suman al día; si no había registro, el resto
+                                              sale de la sugerencia (último registro + rutinas) y los bloques, del contador
 """
 
 import json
@@ -757,3 +760,64 @@ def api_guardar_ajustes(data: dict):
                     (k, json.dumps(v)),
                 )
         return {"status": "success", "ajustes": ajustes(conn)}
+
+
+# ─────────────────────────────────────────────
+# Dos preguntas de 30 s (tanda 6): mañana y noche. Lo demás sale del contador y las rutinas.
+# ─────────────────────────────────────────────
+
+PREGUNTAS = {
+    "manana": ("acostarse", "calidad_sueno"),
+    "noche": ("energia", "niebla", "humor"),
+}
+# Respondida = tiene su campo principal
+RESPONDIDA = {"manana": "calidad_sueno", "noche": "energia"}
+
+
+class RespuestaIn(BaseModel):
+    fecha: str
+    momento: str = Field(pattern=r"^(manana|noche)$")
+    valores: dict = Field(default_factory=dict)
+
+
+def preguntas(fecha: str) -> dict:
+    with get_db() as conn:
+        aj = ajustes(conn)
+        dia = _dias(conn, fecha, fecha).get(fecha)
+        sug, _ = _sugerencia(conn, fecha, aj)
+    out = {}
+    for momento, campos in PREGUNTAS.items():
+        out[momento] = {
+            "pendiente": not (dia and dia.get(RESPONDIDA[momento]) is not None),
+            "valores": {k: (dia or {}).get(k) if (dia or {}).get(k) is not None else sug.get(k) for k in campos},
+        }
+    return out
+
+
+@router.get("/preguntas")
+def api_preguntas(fecha: str | None = None):
+    fecha = _fecha(fecha)
+    return {"fecha": fecha, **preguntas(fecha)}
+
+
+@router.post("/respuesta")
+def api_respuesta(data: RespuestaIn):
+    fecha = _fecha(data.fecha)
+    campos = PREGUNTAS[data.momento]
+    with get_db() as conn:
+        aj = ajustes(conn)
+        dia = _dias(conn, fecha, fecha).get(fecha)
+        sug, _ = _sugerencia(conn, fecha, aj)
+    base = {k: (dia or {}).get(k) for k in COLUMNAS} if dia else {k: sug.get(k) for k in COLUMNAS}
+    for k in campos:
+        if k in data.valores:
+            base[k] = data.valores[k]
+    bloques = (dia or {}).get("bloques") or []
+    if not bloques:  # lo cronometrado en Universidad (contador), si no se registró a mano
+        bloques = bloques_de_estudio(fecha)
+    try:
+        entrada = DiaIn(**{k: v for k, v in base.items() if v is not None}, bloques=bloques)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail="Respuesta no válida") from e
+    r = api_guardar(fecha, entrada)
+    return {**r, **preguntas(fecha)}

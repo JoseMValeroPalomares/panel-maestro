@@ -19,13 +19,14 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.bulk import NotesSelection, bulk_delete
 from app.database import get_db
+from app.enlaces import aristas, guardar_enlaces
 from app.indexer import sync_notes_to_db, upsert_note, valid_category
 from app.note_tasks import sync_note_items
 from app.notes_core import (
     MAX_NOTE_CONTENT,
     MAX_TAGS,
     MAX_TITLE,
-    extract_wiki_links,
+    cuerpo_vacio,
     normalize_status,
     note_path,
     slugify,
@@ -250,14 +251,21 @@ class CategoryRename(BaseModel):
 def get_recall_note():
     """Elige una nota al azar ponderando por: tiempo desde el último repaso
     (más tiempo = más peso) y estado (consolidado pesa más porque es lo que
-    más fácil se olvida al darlo por aprendido)."""
+    más fácil se olvida al darlo por aprendido). Nunca una sin nada que repasar: ni vacías (o solo con títulos) ni
+    los índices automáticos, que son una lista de enlaces."""
     with get_db() as conn:
-        rows = conn.execute("SELECT id, title, status, last_reviewed FROM notes WHERE encrypted=0").fetchall()
+        rows = [
+            r
+            for r in conn.execute(
+                "SELECT id, title, status, last_reviewed, content FROM notes WHERE encrypted=0 AND status != 'indice'"
+            )
+            if not cuerpo_vacio(r["content"])
+        ]
     if not rows:
-        return JSONResponse(status_code=404, content={"error": "No hay notas disponibles"})
+        return JSONResponse(status_code=404, content={"error": "No hay notas con contenido que repasar"})
 
     now = time.time()
-    status_boost = {"consolidado": 3.0, "en-desarrollo": 1.5, "por-escribir": 0.5, "indice": 0.3}
+    status_boost = {"consolidado": 3.0, "en-desarrollo": 1.5, "por-escribir": 0.5}
     weighted = []
     for r in rows:
         days_since = (now - (r["last_reviewed"] or 0)) / 86400
@@ -402,7 +410,6 @@ def _write_note(note_id: str, filepath: str, note_data: NoteData):
     atomic_write(filepath, raw_new)
 
     with get_db() as conn:
-        cursor = conn.cursor()
         upsert_note(
             conn,
             {
@@ -418,20 +425,9 @@ def _write_note(note_id: str, filepath: str, note_data: NoteData):
             },
         )
 
-        cursor.execute("DELETE FROM graph_edges WHERE source = ? AND type = 'auto'", (note_id,))
+        guardar_enlaces(conn, note_id, None if note_data.encrypted else note_data.content)
         if note_data.encrypted:  # de lo cifrado no queda nada en claro en la caché
-            cursor.execute("DELETE FROM flashcards WHERE note_id = ?", (note_id,))
-        else:
-            for target in extract_wiki_links(note_data.content):
-                cursor.execute(
-                    """
-                    INSERT OR IGNORE INTO graph_edges (source, target, type)
-                    VALUES (?, ?, 'auto')
-                """,
-                    (note_id, target),
-                )
-
-        conn.commit()
+            conn.execute("DELETE FROM flashcards WHERE note_id = ?", (note_id,))
     return status, old_area
 
 
@@ -474,22 +470,12 @@ def get_related_notes(note_id: str):
         current = conn.execute("SELECT category FROM notes WHERE id=?", (note_id,)).fetchone()
         if not current:
             return {"related": []}
-        backlinks = conn.execute(
-            """
-            SELECT n.id, n.title FROM graph_edges e
-            JOIN notes n ON n.id = e.source
-            WHERE e.target=? AND n.id!=?
-        """,
-            (note_id, note_id),
-        ).fetchall()
-        outgoing = conn.execute(
-            """
-            SELECT n.id, n.title FROM graph_edges e
-            JOIN notes n ON n.id = e.target
-            WHERE e.source=? AND n.id!=?
-        """,
-            (note_id, note_id),
-        ).fetchall()
+        titulos = {r["id"]: r["title"] for r in conn.execute("SELECT id, title FROM notes")}
+        todas = aristas(conn)
+        ids = [a["source"] for a in todas if a["target"] == note_id] + [
+            a["target"] for a in todas if a["source"] == note_id
+        ]
+        unidas = [{"id": i, "title": titulos[i]} for i in ids]
         same_category = conn.execute(
             """
             SELECT id, title FROM notes WHERE category=? AND id!=? LIMIT 8
@@ -499,56 +485,11 @@ def get_related_notes(note_id: str):
 
     seen = set()
     combined = []
-    for row in list(backlinks) + list(outgoing) + list(same_category):
+    for row in unidas + list(same_category):
         if row["id"] not in seen:
             seen.add(row["id"])
             combined.append(dict(row))
     return {"related": combined[:8]}
-
-
-@router.get("/api/notes/{note_id}/wikilink-suggestions")
-def get_wikilink_suggestions(note_id: str):
-    """
-    Busca en el contenido de esta nota apariciones literales de títulos
-    de OTRAS notas que todavía no están enlazadas con [[...]], y las
-    devuelve como sugerencias (nunca las fuerza ni las modifica solo).
-    """
-    note_path(note_id)  # valida el identificador
-    with get_db() as conn:
-        note = conn.execute("SELECT content, encrypted FROM notes WHERE id=?", (note_id,)).fetchone()
-        if not note:
-            return JSONResponse(status_code=404, content={"error": "Nota no encontrada"})
-
-        if note["encrypted"]:
-            return {"suggestions": []}  # no tiene sentido escanear contenido cifrado
-
-        content = note["content"] or ""
-        others = conn.execute("SELECT id, title FROM notes WHERE id != ? AND encrypted=0", (note_id,)).fetchall()
-
-    existing_links = set(extract_wiki_links(content))
-    lowered = content.lower()
-    suggestions = []
-
-    for row in others:
-        title = (row["title"] or "").strip()
-        target_id = row["id"]
-        if len(title) < 3 or target_id in existing_links or title.lower() not in lowered:
-            continue
-        # busca el título como palabra completa, pero ignora si ya está
-        # dentro de un [[...]] (evita contar lo que ya es un wikilink)
-        pattern = re.compile(r"(?<!\[\[)\b" + re.escape(title) + r"\b(?!\]\])", re.IGNORECASE)
-        matches = pattern.findall(content)
-        if matches:
-            suggestions.append(
-                {
-                    "note_id": target_id,
-                    "title": row["title"],
-                    "occurrences": len(matches),
-                }
-            )
-
-    suggestions.sort(key=lambda s: -s["occurrences"])
-    return {"suggestions": suggestions[:10]}  # máximo 10 para no saturar la UI
 
 
 ANNOTATION_PATTERN = re.compile(r"\{\{(resumir|entender|mal|duda|examen|importante):([\s\S]+?)\}\}")

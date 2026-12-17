@@ -19,32 +19,30 @@
   const ENTITIES = {
     notas: {
       one: 'nota', many: 'notas', fem: true, key: 'id', bulk: '/api/bulk/notes', undo: '/api/bulk/notes/undo', icon: 'notebook-pen',
-      importHint: 'Columnas: title (obligatoria), id, category, status, tags (separadas por comas), content. Se identifican por id; si falta, se genera a partir del título.',
+      importHint: 'Columnas: title (obligatoria), id, category, status, content. Se identifican por id; si falta, se genera a partir del título.',
       async load() {
         const { notes } = await api('/api/notes');
         return notes.filter((n) => n.status !== 'indice').map((n) => ({
-          ...n, tags: splitTags(n.tags), area: (n.category || 'General').split(/\s+-\s+|->|\//)[0].trim(),
+          ...n, area: (n.category || 'General').split(/\s+-\s+|->|\//)[0].trim(),
         }));
       },
-      search: (r) => `${r.title} ${r.category} ${r.tags.join(' ')}`,
+      search: (r) => `${r.title} ${r.category}`,
       select: { label: 'Área', all: 'Todas las áreas', value: (r) => r.area },
       chips: [['all', 'Todas'], ...Object.entries(STATUS_LABELS)], chip: (r, v) => (r.status || 'por-escribir') === v,
       sort: 'title',
       columns: [
         { key: 'title', label: 'Título', main: true, sort: (r) => r.title,
           html: (r) => `<span class="cell-title">${r.encrypted ? icon('lock', 'icon-sm') : ''}<a href="/?note=${encodeURIComponent(r.id)}">${escapeHtml(r.title || r.id)}</a></span>`,
-          sub: (r) => [STATUS_LABELS[r.status] || 'Por escribir', r.category, r.tags.join(', ')].filter(Boolean).join(' · ') },
+          sub: (r) => [STATUS_LABELS[r.status] || 'Por escribir', r.category].filter(Boolean).join(' · ') },
         { key: 'category', label: 'Categoría', sort: (r) => r.category, html: (r) => escapeHtml(r.category || '—') },
         { key: 'status', label: 'Estado', sort: (r) => r.status,
           html: (r) => `<span class="status"><span class="status-dot" data-status="${escapeHtml(r.status || 'por-escribir')}"></span>${STATUS_LABELS[r.status] || 'Por escribir'}</span>` },
-        { key: 'tags', label: 'Etiquetas', tags: true, html: (r) => tagList(r.tags) },
       ],
       editFields: (rows) => `
         ${field('Categoría', `<input class="input" name="category" list="dlCategory" placeholder="Sin cambios" maxlength="200" autocomplete="off">
           <datalist id="dlCategory">${unique(rows.map((r) => r.category)).map((c) => `<option value="${escapeHtml(c)}">`).join('')}</datalist>`)}
-        ${field('Estado', `<select class="select" name="status"><option value="">Sin cambios</option>${Object.entries(STATUS_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`)}
-        ${tagFields()}`,
-      editBody: (fd) => ({ category: fd.get('category').trim() || null, status: fd.get('status') || null, ...tagBody(fd) }),
+        ${field('Estado', `<select class="select" name="status"><option value="">Sin cambios</option>${Object.entries(STATUS_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`)}`,
+      editBody: (fd) => ({ category: fd.get('category').trim() || null, status: fd.get('status') || null }),
     },
 
     platos: {

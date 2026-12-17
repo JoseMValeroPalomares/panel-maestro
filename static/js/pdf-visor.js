@@ -8,6 +8,7 @@
    vistas en cada página) al pasar de página y al cerrar. Si algo falla, el mismo diálogo ofrece abrirlo en
    una pestaña nueva con el lector del navegador (#page=N).
    Teclado: ← → (o P / N) página, + − zoom, 0 ajustar al ancho, Esc cerrar.
+   En Universidad, además, anotar (pdf-notas.js: resaltar, lápiz, texto, goma; guardado aparte, por página).
    ===================================================================== */
 (function () {
   'use strict';
@@ -80,11 +81,13 @@
 
     const setTab = () => { $('[data-tab]').href = `${contentUrl(id)}#page=${current}`; };
     const announce = (t) => { const l = $('[data-live]'); l.textContent = ''; setTimeout(() => { l.textContent = t; }, 30); };
+    // Anotar (pdf-notas.js): solo los PDF de Universidad; lo anotado se guarda aparte, el PDF no se toca
+    const notas = !url && window.PdfNotas ? PdfNotas.montar({ dlg, id, paginas: () => pages, anunciar: (t) => announce(t) }) : null;
 
     function failed(title, text) {
       pagesEl.innerHTML = `<div class="pdf-msg">${stateView({ kind: 'error', title, text })}
         <a class="btn btn-tinted" href="${contentUrl(id)}#page=${current}" target="_blank" rel="noopener">${icon('external-link', 'icon-sm')}Abrir en una pestaña nueva</a></div>`;
-      dlg.querySelectorAll('.pdf-nav button, .pdf-zoom button').forEach((b) => { b.disabled = true; });
+      dlg.querySelectorAll('.pdf-nav button, .pdf-zoom button, .pdf-tools button').forEach((b) => { b.disabled = true; });
     }
 
     /* ---------- Página actual y guardado ---------- */
@@ -174,6 +177,7 @@
         const s0 = scale();
         p.el.style.width = `${Math.floor(p.w * s0)}px`;
         p.el.style.height = `${Math.floor(p.h * s0)}px`;
+        notas?.medida(p);
       }
       const s = scale();
       const vp = page.getViewport({ scale: s });
@@ -248,6 +252,7 @@
       pageInput.setAttribute('aria-label', `Página actual, de ${doc.numPages}`);
       zoom = fitZoom();
       sizePages();
+      notas?.preparar();
       io = new IntersectionObserver((entries) => {
         for (const e of entries) {
           const p = pages[Number(e.target.dataset.n) - 1];
@@ -283,6 +288,7 @@
     });
     pageInput.addEventListener('blur', () => { pageInput.value = String(current); });
     dlg.addEventListener('keydown', (e) => {
+      if (notas?.tecla(e)) return;
       if (e.target === pageInput || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key;
       if (k === 'ArrowRight' || k === 'n' || k === 'N') { e.preventDefault(); goTo(current + 1); }
@@ -297,6 +303,7 @@
       focus: '[data-scroll]',
       onClose: () => {
         closed = true;
+        notas?.cerrar();
         clearTimeout(saveTimer);
         if (pages.length && current !== saved) savePage(id, current, pages.length, true);
         io?.disconnect(); ro?.disconnect();

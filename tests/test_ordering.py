@@ -73,3 +73,26 @@ def test_notas_orden_dentro_de_su_categoria(client):
     # al cambiar de categoría deja de tener posición
     client.patch("/api/notes/ord-c/meta", json={"category": "Otra categoría"})
     assert next(n for n in client.get("/api/notes").json()["notes"] if n["id"] == "ord-c")["position"] is None
+
+
+def test_nota_arrastrada_a_otra_categoria(client):
+    """Soltar una nota en otra categoría del árbol cambia la categoría en su .md y la coloca allí."""
+    from core import config
+
+    _nota(client, "mov-a", "Alfa", "Origen")
+    _nota(client, "mov-b", "Beta", "Destino - Sub")
+    _nota(client, "mov-c", "Gamma", "Destino - Sub")
+    r = client.post("/api/notes/mov-a/move", json={"category": "Destino - Sub", "before_id": "mov-c"})
+    assert r.status_code == 200 and r.json()["category"] == "Destino - Sub"
+    assert "category: Destino - Sub" in (config.NOTES_DIR / "mov-a.md").read_text(encoding="utf-8")
+    assert _orden_notas(client, "Destino - Sub") == ["mov-b", "mov-a", "mov-c"]
+    # al final si no hay «antes de»; la misma categoría escrita distinto no la reescribe
+    assert client.post("/api/notes/mov-a/move", json={"category": "Origen"}).status_code == 200
+    assert _orden_notas(client, "Origen")[-1] == "mov-a"
+    # los índices automáticos de un área no se mueven
+    assert client.post("/api/notes/indice-origen/move", json={"category": "Otra"}).status_code == 422
+    assert client.post("/api/notes/mov-a/move", json={"category": "origen"}).status_code == 200
+    assert "category: Origen" in (config.NOTES_DIR / "mov-a.md").read_text(encoding="utf-8")
+    # «antes de» una nota que no está en el destino: no se acepta
+    r = client.post("/api/notes/mov-a/move", json={"category": "Otra", "before_id": "mov-b"})
+    assert r.status_code == 422

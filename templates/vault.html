@@ -1,5 +1,5 @@
 {% extends "_layout.html" %}
-{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/rutas.css') }}">{% endblock %}
 {% block title_icon %}{{ icon('library') }}{% endblock %}
 {% block actions %}
 <div class="search hide-mobile vault-search">{{ icon('search') }}
@@ -83,4 +83,4 @@
   </div>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ asset('/static/js/vault.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('/static/js/rutas.js') }}"></script><script src="{{ asset('/static/js/vault.js') }}"></script>{% endblock %}

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from pathlib import Path
 
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -29,10 +30,22 @@ PRECACHE = [
     "/static/icons/icon.svg",
     "/static/icons/icon-192.png",
     "/static/css/cerebro.css",
+    "/static/js/enlaces.js",
+    "/static/js/wiki-autocompletar.js",
+    "/static/js/enlaces-sugeridos.js",
+    "/static/js/formato.js",
+    "/static/js/dar-formato.js",
+    "/static/js/simulacion.js",
+    "/static/js/rutas.js",
+    "/static/js/rutas-lienzo.js",
+    "/static/css/rutas.css",
     "/static/js/cerebro.js",
     "/static/css/inbox.css",
     "/static/js/inbox.js",
     "/static/css/board.css",
+    "/static/js/trazos.js",
+    "/static/js/escritura.js",
+    "/static/js/lapiz-perfecto.js",
     "/static/js/board.js",
     "/static/js/inbox-layout.js",
     "/static/css/vault.css",
@@ -129,15 +142,9 @@ MANIFEST = {
 
 # Simulaciones de las notas: el código lo escribe el usuario y necesita JS en línea, que la CSP del panel ya no
 # permite. Corre en este documento aparte, dentro de un iframe con sandbox="allow-scripts" (origen opaco: no ve
-# cookies, almacenamiento ni el DOM del panel), con su propia CSP. El código llega por postMessage (cerebro.js).
-SIM_HTML = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Simulación</title></head><body><script>
-addEventListener('message', function run(e) {
-  if (e.source !== parent || !e.data || e.data.type !== 'sim-run' || typeof e.data.code !== 'string') return;
-  removeEventListener('message', run);
-  document.open(); document.write(e.data.code); document.close();
-});
-parent.postMessage({ type: 'sim-ready' }, '*');
-</script></body></html>"""
+# cookies, almacenamiento ni el DOM del panel), con su propia CSP. El código llega por postMessage desde
+# static/js/simulacion.js; lo que el documento pone alrededor (tema, altura, pausa, `SIM`) está en core/sim.html.
+SIM_HTML = (Path(__file__).parent / "sim.html").read_text(encoding="utf-8")
 SIM_CSP = "; ".join(
     [
         "default-src 'none'",

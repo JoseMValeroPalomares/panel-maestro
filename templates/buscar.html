@@ -6,10 +6,15 @@
   <form class="search-big" id="searchForm" role="search">
     <label class="search grow">
       {{ icon('search') }}
-      <span class="sr-only">Buscar en notas, tareas, el Baúl y el calendario</span>
-      <input id="q" class="input" type="search" name="q" placeholder="Busca en notas, tareas, Baúl y eventos…" autocomplete="off" autofocus enterkeyhint="search">
-      <kbd class="hide-mobile">Ctrl K</kbd>
+      <span class="sr-only">Buscar en notas, tareas, Baúl, eventos y cuadernos</span>
+      <input id="q" class="input" type="search" name="q" maxlength="200" placeholder="Buscar en el panel…" autocomplete="off" autofocus enterkeyhint="search">
     </label>
+    <button type="button" class="btn btn-ghost search-action" id="toggleFilters" aria-expanded="false" aria-controls="noteTools" aria-label="Filtros de notas" title="Filtros de notas">
+      {{ icon('sliders-horizontal') }}<span class="hide-mobile">Filtros</span>
+    </button>
+    <button type="button" class="btn btn-ghost search-action" id="btnSaveFilter" aria-label="Guardar búsqueda" title="Guardar búsqueda" disabled>
+      {{ icon('bookmark') }}<span class="hide-mobile">Guardar</span>
+    </button>
   </form>
   <div class="chips chips-scroll search-kinds" id="kindChips" role="group" aria-label="Qué buscar">
     <button type="button" class="chip" data-kind="" aria-pressed="true">Todo<span class="chip-count tabular" data-count=""></span></button>
@@ -17,8 +22,9 @@
     <button type="button" class="chip" data-kind="item" aria-pressed="false">{{ icon('square-check', 'icon-sm') }}Tareas<span class="chip-count tabular" data-count="item"></span></button>
     <button type="button" class="chip" data-kind="recurso" aria-pressed="false">{{ icon('library', 'icon-sm') }}Baúl<span class="chip-count tabular" data-count="recurso"></span></button>
     <button type="button" class="chip" data-kind="evento" aria-pressed="false">{{ icon('calendar', 'icon-sm') }}Eventos<span class="chip-count tabular" data-count="evento"></span></button>
+    <button type="button" class="chip" data-kind="cuaderno" aria-pressed="false">{{ icon('notebook-text', 'icon-sm') }}Cuadernos<span class="chip-count tabular" data-count="cuaderno"></span></button>
   </div>
-  <div class="search-tools" id="noteTools">
+  <div class="search-tools" id="noteTools" hidden>
     <label class="sr-only" for="fStatus">Estado de la nota</label>
     <select id="fStatus" class="select input-sm">
       <option value="">Cualquier estado</option>
@@ -29,14 +35,21 @@
     <label class="sr-only" for="fCategory">Área de la nota</label>
     <input id="fCategory" class="input input-sm" list="dlAreas" placeholder="Cualquier área" autocomplete="off">
     <datalist id="dlAreas"></datalist>
-    <span class="grow"></span>
-    <button type="button" class="btn btn-ghost btn-sm" id="btnSaveFilter" disabled>{{ icon('bookmark', 'icon-sm') }}Guardar búsqueda</button>
   </div>
   <div id="savedFilters" class="chips chips-scroll" role="group" aria-label="Búsquedas guardadas" hidden></div>
-  <p class="small muted" id="resultInfo" aria-live="polite"></p>
+  <div class="search-summary">
+    <p class="small muted tabular" id="resultInfo" role="status"></p>
+    <button type="button" class="btn btn-ghost btn-sm" id="clearFilters" hidden>{{ icon('x', 'icon-sm') }}Quitar filtros</button>
+    <span class="tiny subtle hide-mobile" id="searchKeys" hidden><kbd>↓</kbd> Recorrer <kbd>Intro</kbd> Abrir</span>
+  </div>
   <p class="ctx-note small" id="ctxNote" hidden></p>
   <div id="results" class="stack"></div>
-  <p class="tiny subtle">Busca a la vez en notas, tareas, ideas y rutinas, el Baúl y los eventos. Sin tildes también vale. Varias palabras: tienen que aparecer todas. Entre comillas: frase exacta. Busca por el principio de la palabra («mioc» encuentra «miocardio»). Las notas cifradas o sensibles solo se buscan por su título.</p>
+  <details class="search-tips small muted">
+    <summary>{{ icon('circle-help', 'icon-sm') }} Consejos de búsqueda</summary>
+    <p>Busca en notas, tareas, ideas, rutinas, el Baúl, eventos y cuadernos. Puedes omitir tildes y escribir solo el principio de cada palabra. Por ejemplo, «fis» encuentra «física».</p>
+    <p>Todas las palabras deben aparecer. Para buscar una frase exacta, usa comillas, como en «"corriente alterna"».</p>
+    <p>En notas cifradas o sensibles se buscan el título, las etiquetas y el área. El contenido y las casillas quedan fuera.</p>
+  </details>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ asset('/static/js/buscar.js') }}"></script>{% endblock %}

@@ -19,6 +19,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app.database import get_db
+from app.enlaces import guardar_enlaces
 from app.indexer import sync_notes_to_db
 from app.links import rebuild_all as rebuild_links
 from app.note_tasks import note_has_items, sync_note_items
@@ -26,7 +27,6 @@ from app.notes_core import (
     MAX_NOTE_CONTENT,
     MAX_TITLE,
     VALID_STATUSES,
-    extract_wiki_links,
     normalize_status,
     note_path,
     split_category_path,
@@ -261,11 +261,7 @@ def bulk_duplicate(data: NotesSelection):
 
 def _store_auto_links(note_id: str, content: str) -> None:
     with get_db() as conn:
-        conn.execute("DELETE FROM graph_edges WHERE source=? AND type='auto'", (note_id,))
-        for target in extract_wiki_links(content):
-            conn.execute(
-                "INSERT OR IGNORE INTO graph_edges (source, target, type) VALUES (?, ?, 'auto')", (note_id, target)
-            )
+        guardar_enlaces(conn, note_id, content)
 
 
 @router.get("/export")

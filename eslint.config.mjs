@@ -29,7 +29,7 @@ function declaredGlobals(dirs) {
 const VENDOR = { marked: "readonly", DOMPurify: "readonly", vis: "readonly", katex: "readonly",
     renderMathInElement: "readonly", hljs: "readonly" };
 
-const FRONT = ["static/js", "comidas/static/js", "estudio/static"];
+const FRONT = ["static/js", "comidas/static/js"];
 
 const ERRORS_ONLY = {
     "no-undef": "error",

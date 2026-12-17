@@ -23,7 +23,7 @@ import frontmatter
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from app import contextos
+from app import contextos, secciones
 from app.database import get_db
 from app.notes_core import note_path, note_slug
 from app.universidad import COLORES, Enlace, _jl, clean_rel, safe_path
@@ -551,6 +551,7 @@ def api_get(slug: str):
         ids = [r["id"] for r in conn.execute("SELECT id FROM inbox WHERE proyecto_id=?", (out["id"],))]
         # comentarios y adjuntos de cada tarea, para los contadores de las tarjetas
         out["extras"] = {str(k): v for k, v in contar(conn, ids).items()}
+        out["secciones"] = secciones.listar(conn, proyecto_id=out["id"])
         return out
 
 
@@ -581,10 +582,15 @@ def api_delete(pid: int):
         token = undo.save_rows(
             conn,
             "rows.proyecto",
-            [("proyectos", p), ("versiones", undo.select(conn, "versiones", "proyecto_id=?", (pid,)))],
+            [
+                ("proyectos", p),
+                ("versiones", undo.select(conn, "versiones", "proyecto_id=?", (pid,))),
+                ("secciones", undo.select(conn, "secciones", "proyecto_id=?", (pid,))),
+            ],
             title=p[0]["nombre"],
         )
         conn.execute("DELETE FROM versiones WHERE proyecto_id=?", (pid,))
+        conn.execute("DELETE FROM secciones WHERE proyecto_id=?", (pid,))
         conn.execute("DELETE FROM proyectos WHERE id=?", (pid,))
     return {"status": "success", "undo_token": token, "undo_db": "brain"}
 

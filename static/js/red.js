@@ -58,7 +58,8 @@
       </dl>
       <div class="red-acciones"><button type="button" class="btn btn-sm btn-tinted" data-redetectar>${icon('radar', 'icon-sm')}Redetectar</button>
         <button type="button" class="btn btn-sm" data-probar="esp32">${icon('activity', 'icon-sm')}Probar conexión</button>
-        <span class="red-resultado" data-resultado="esp32" role="status"></span></div>`;
+        <span class="red-resultado" data-resultado="esp32" role="status"></span></div>
+      ${(e.en_linea || en.online) && window.Esp32Pantalla ? Esp32Pantalla.html() : ''}`;
     return `<section class="red-disp" aria-labelledby="redPlaca">
       <header class="red-cab"><span class="tile" data-section="estudio" aria-hidden="true">${icon('cpu')}</span><h3 id="redPlaca">ESP32</h3>${cab}</header>${cuerpo}</section>`;
   }
@@ -101,6 +102,7 @@
     const avisos = estado.avisos.map((a) => `<p class="red-aviso">${icon('info', 'icon-sm')}<span>${escapeHtml(a.texto)}</span></p>`).join('');
     body.innerHTML = `${avisos}${equipo(estado.servidor)}${placa(estado.esp32)}${extension(estado.extension, estado.servidor)}${ajustes(estado)}`;
     if (abierto) body.querySelector('.red-ajustes').open = true;
+    window.Esp32Pantalla?.enlazar(body);  // repaso de notas y fondo de la pantalla (lo que tenía Estudio)
   }
 
   async function cargar() {
@@ -186,7 +188,7 @@
         if (c) copyText(c.dataset.copiar).then((ok) => (ok ? copied(c, true, 'Dirección copiada') : toast('No se pudo copiar', { type: 'error' })));
       });
       dlg.addEventListener('submit', (e) => { if (e.target.id === 'redForm') { e.preventDefault(); guardar(e.target); } });
-      dlg.addEventListener('close', () => { clearInterval(timer); timer = null; });
+      dlg.addEventListener('close', () => { clearInterval(timer); timer = null; window.Esp32Pantalla?.cerrar(); });
     }
     openModal(dlg);
     if (estado) paint(); else dlg.querySelector('#redBody').innerHTML = skeletonRows(6);

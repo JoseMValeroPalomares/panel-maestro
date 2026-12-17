@@ -6,6 +6,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.solo_linux
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/desktop"))
 spec = importlib.util.spec_from_file_location("panel_agenda", ROOT / "scripts/desktop/panel_agenda.py")
@@ -45,7 +49,15 @@ def test_estados():
     s = pa.status(
         {"entries": [ev("Leer", "2026-10-24T15:00", "2026-10-24T15:30", kind="routine", type_="rutina")]}, NOW
     )
+    assert s["class"] == "sin-eventos"  # una rutina pasada sin marcar no queda «pendiente»: es una guía
+    s = pa.status({"entries": [ev("Leer", "2026-10-24T15:00", "2026-10-24T15:30", kind="task", type_="tarea")]}, NOW)
     assert s["class"] == "retrasado" and "1 pendiente" in s["text"]
+    # el bloque de rutina en curso, salvo que haya un evento ahora o a menos de una hora
+    estudiar = ev("Estudiar", "2026-10-24T16:00", "2026-10-24T18:00", kind="routine", type_="rutina")
+    s = pa.status({"entries": [estudiar, ev("Cena", "2026-10-24T21:00", "2026-10-24T22:00")]}, NOW)
+    assert s["class"] == "rutina" and "Estudiar (hasta 18:00)" in s["text"]
+    s = pa.status({"entries": [estudiar, ev("Dentista", "2026-10-24T17:00", "2026-10-24T18:00")]}, NOW)
+    assert s["class"] == "proximo"
     s = pa.status(
         {"entries": [ev("Leer", "2026-10-24T15:00", "2026-10-24T15:30", kind="routine", type_="rutina", done=True)]},
         NOW,

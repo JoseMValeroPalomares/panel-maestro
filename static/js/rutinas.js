@@ -1,5 +1,9 @@
 /* ==========================================================================
-   rutinas.js — página /rutinas: cada rutina como la línea de su día (bloques en orden)
+   rutinas.js — página /rutinas: la semana tipo en cuadrícula y cada día como su línea (bloques en orden)
+   Semana (por defecto, `rutinas.vista` en Prefs): el calendario de la semana solo con las rutinas (calendar.js con
+   hide evento/tarea, sin crear al arrastrar en vacío y con el horario de las propias rutinas); arrastrar un bloque le
+   cambia la hora y pulsar un día abre su línea. Las rutinas son una guía: se siguen en el orden que se quiera y
+   marcarlas es opcional (no hay «pendientes» que reclamen nada).
    Datos: GET /api/routines/day?date= (app/calendar.py). Un bloque es un paso de la rutina con su
    duración, su inicio y su fin (se cambian en la propia línea; ninguna hora depende de otra, así que puede
    haber huecos libres, y el servidor rechaza lo que se solapa) y, si hace falta, sus propios días
@@ -26,29 +30,77 @@
   const today = new Date(); today.setHours(0, 0, 0, 0);
   // la semana que se ve: de lunes a domingo de la semana del día elegido
   let day = params.get('dia') ? parse(params.get('dia')) : today;
-  let data = null;
+  // Semana tipo o un día: lo que pida la URL; si no, lo último que se usó (de entrada, la semana)
+  let vista = params.get('dia') ? 'dia' : params.get('vista') === 'dia' ? 'dia' : null;
+  let data = null, semanaCal = null;
 
-  /* ---------- Selector de día ---------- */
+  /* ---------- Selector: la semana entera o un día ---------- */
   function paintDays() {
     const monday = new Date(day); monday.setDate(day.getDate() - ((day.getDay() + 6) % 7));
-    $('rtDays').innerHTML = DOW.map((l, i) => {
-      const d = new Date(monday); d.setDate(monday.getDate() + i);
-      const k = iso(d);
-      return `<button type="button" data-day="${k}" aria-pressed="${k === iso(day)}" title="${DOW_LONG[i]} ${d.getDate()}"
-        class="${k === iso(today) ? 'is-today' : ''}"><span aria-hidden="true">${l}</span><span class="sr-only">${DOW_LONG[i]} ${d.getDate()}</span></button>`;
-    }).join('');
+    $('rtDays').innerHTML = `<button type="button" data-semana aria-pressed="${vista === 'semana'}" class="rt-semana-btn" aria-label="Semana tipo" title="Semana tipo">${icon('calendar-range', 'icon-sm')}<span aria-hidden="true">Semana</span></button>`
+      + DOW.map((l, i) => {
+        const d = new Date(monday); d.setDate(monday.getDate() + i);
+        const k = iso(d);
+        return `<button type="button" data-day="${k}" aria-pressed="${vista === 'dia' && k === iso(day)}" title="${DOW_LONG[i]} ${d.getDate()}"
+          class="${k === iso(today) ? 'is-today' : ''}"><span aria-hidden="true">${l}</span><span class="sr-only">${DOW_LONG[i]} ${d.getDate()}</span></button>`;
+      }).join('');
+  }
+  function verDia(k) {
+    day = parse(k);
+    vista = 'dia';
+    window.Prefs?.set?.('rutinas.vista', 'dia');
+    history.replaceState(null, '', iso(day) === iso(today) ? `${location.pathname}?vista=dia` : `?dia=${iso(day)}`);
+    load();
   }
   $('rtDays').addEventListener('click', (e) => {
+    if (e.target.closest('[data-semana]')) {
+      vista = 'semana';
+      window.Prefs?.set?.('rutinas.vista', 'semana');
+      history.replaceState(null, '', location.pathname);
+      load();
+      return;
+    }
     const b = e.target.closest('[data-day]');
-    if (!b) return;
-    day = parse(b.dataset.day);
-    history.replaceState(null, '', iso(day) === iso(today) ? location.pathname : `?dia=${iso(day)}`);
-    load();
+    if (b) verDia(b.dataset.day);
   });
+
+  /* ---------- Semana tipo ---------- */
+  async function loadSemana() {
+    const monday = new Date(day); monday.setDate(day.getDate() - ((day.getDay() + 6) % 7));
+    const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+    let entries;
+    try { entries = (await api(`/api/calendar/entries?start=${iso(monday)}&end=${iso(sunday)}&contexto=todo`, { quiet: true })).entries.filter((e) => e.kind === 'routine'); } catch {
+      showState($('rtPage'), loadFailed('No se pudo cargar la semana', true), load);
+      return;
+    }
+    const timed = entries.filter((e) => !e.all_day);
+    $('rtSub').textContent = timed.length ? 'Tu semana tipo. Arrastra un bloque para cambiarle la hora; pulsa un día para editarlo.' : '';
+    if (!entries.length) {
+      semanaCal = null;
+      $('rtPage').innerHTML = `<section class="panel rp-empty">${emptyState({ iconName: 'calendar-range', title: 'Tu semana tipo, de un vistazo',
+        text: 'Crea una rutina por día («Lunes», «Martes»…) o una que se repita: aquí verás toda la semana en una cuadrícula.', compact: true })}
+        <div class="rp-empty-actions"><button type="button" class="btn btn-primary" data-act="templates">${icon('layout-template', 'icon-sm')}Empezar con «Mi día»</button>
+        <button type="button" class="btn" data-act="new">${icon('plus', 'icon-sm')}Crear una vacía</button></div></section>`;
+      return;
+    }
+    // El horario de la cuadrícula es el de las propias rutinas (con media hora de aire)
+    const mins = timed.map((e) => toMin(e.start.slice(11, 16)));
+    const ends = timed.map((e) => (e.end ? toMin(e.end.slice(11, 16)) || 1440 : toMin(e.start.slice(11, 16)) + 15));
+    const hours = timed.length ? { start: Math.max(0, Math.floor((Math.min(...mins) - 30) / 60)), end: Math.min(24, Math.ceil((Math.max(...ends) + 30) / 60)) } : { start: 7, end: 22 };
+    if (!semanaCal || !semanaCal.isConnected) {
+      $('rtPage').innerHTML = '<section class="panel rt-semana" aria-label="Semana tipo"><div class="rt-semana-cal"></div></section>';
+      semanaCal = $('rtPage').querySelector('.rt-semana-cal');
+      Calendar.mount(semanaCal, { view: 'week', date: iso(day), hide: ['event', 'task'], contexto: 'todo', noCreate: true, routinesBg: false, checks: false, hours, onGoto: verDia });
+    }
+  }
 
   /* ---------- Carga y pintado ---------- */
   async function load() {
+    if (!vista) vista = (await window.Prefs?.ready?.catch(() => {}), window.Prefs?.get?.('rutinas.vista', 'semana')) || 'semana';
     paintDays();
+    document.body.classList.toggle('rt-is-semana', vista === 'semana');
+    if (vista === 'semana') { await loadSemana(); return; }
+    semanaCal = null;
     try { data = await api(`/api/routines/day?date=${iso(day)}`, { quiet: true }); } catch {
       showState($('rtPage'), loadFailed('No se pudieron cargar las rutinas', true), load);
       return;
@@ -83,7 +135,8 @@
     const d = parse(data.date);
     const label = isToday ? 'Hoy' : `${DOW_LONG[data.weekday].charAt(0).toUpperCase()}${DOW_LONG[data.weekday].slice(1)}`;
     const fecha = `${label}, ${d.getDate()} de ${d.toLocaleDateString('es-ES', { month: 'long' })}`;
-    progreso(fecha, steps.length ? { done, total: steps.length } : null, data.date);
+    // Marcar es opcional: sin nada marcado no hay anillo ni «0 de 12», solo la fecha
+    progreso(steps.length && !done ? `${fecha} · tu guía: sigue el orden que quieras` : fecha, steps.length && done ? { done, total: steps.length } : null, data.date);
 
     if (!data.rutinas.length && !data.otras.length) {
       $('rtPage').innerHTML = `<section class="panel rp-empty">${emptyState({ iconName: 'repeat', title: 'Organiza tu día en bloques',
@@ -589,7 +642,9 @@
     if (quickReady) return;
     quickReady = true;
     $('rtqDays').innerHTML = dayPicker({ legend: 'Días (mandan sobre lo escrito)' });
-    $('rtqWhere').innerHTML = window.Ctx ? Ctx.whereOptions({}) : '<option value="puntual">Puntual</option>';
+    // Con la lista completa se vuelve a poner la última elección (podía ser una asignatura aún sin cargar)
+    if (window.Ctx) Ctx.fillWhere($('rtqWhere')).then(() => { const w = Rapido.defaults.get(SCREEN, 'where', ''); if (w && !Q.touched.where) $('rtqWhere').value = w; });
+    else $('rtqWhere').innerHTML = '<option value="puntual">Puntual</option>';
     Rapido.more($('rtqMore'), SCREEN);
     resetQuick();
     const f = $('rtQuickForm');
@@ -597,7 +652,7 @@
     $('rtqDays').addEventListener('change', () => { Q.touched.days = true; quickPreview(); });
     $('rtqTime').addEventListener('input', () => { Q.touched.time = true; quickPreview(); });
     $('rtqDur').addEventListener('input', () => quickPreview());
-    $('rtqWhere').addEventListener('change', () => quickPreview());
+    $('rtqWhere').addEventListener('change', () => { Q.touched.where = true; quickPreview(); });
     f.addEventListener('submit', (e) => { e.preventDefault(); saveQuick(false); });
     f.querySelectorAll('[data-qf-close]').forEach((b) => b.addEventListener('click', closeQuick));
     Rapido.keys(f, { save: () => saveQuick(false), saveNew: () => saveQuick(true), cancel: closeQuick });

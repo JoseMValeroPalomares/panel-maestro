@@ -27,8 +27,8 @@ def test_flujo_notas_completo(client):
     assert client.get("/api/notes/smoke-a").json()["title"] == "Smoke A2"
     rel = client.get("/api/notes/smoke-b/related").json()["related"]
     assert any(n["id"] == "smoke-a" for n in rel)
-    sug = client.get("/api/notes/smoke-b/wikilink-suggestions").json()["suggestions"]
-    assert isinstance(sug, list)
+    sug = client.get("/api/notes/smoke-b/enlaces-sugeridos").json()
+    assert isinstance(sug["sugerencias"], list) and isinstance(sug["entrantes"], list)
 
     stats = client.get("/api/flashcards/stats").json()
     assert stats["total"] >= 1
@@ -161,7 +161,7 @@ def test_tablero_de_una_tarea(client):
 
 
 def test_paginas_html(client):
-    for path in ["/", "/graph", "/vault", "/inbox", "/comidas/", "/estudio/"]:
+    for path in ["/", "/graph", "/vault", "/inbox", "/comidas/", "/estudio/", "/hoy", "/rutinas", "/revision"]:
         r = client.get(path)
         assert r.status_code == 200, path
         assert "<html" in r.text.lower()

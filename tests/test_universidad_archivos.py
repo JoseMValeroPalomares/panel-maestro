@@ -212,7 +212,7 @@ def test_contenido_del_pdf_solo_lectura_y_con_rangos(client, raiz):
     assert not client.get(f"/api/uni/archivos/{a['id']}/info").json()["falta"]
 
 
-def test_un_archivo_que_sale_de_la_carpeta_no_se_sirve(client, raiz, tmp_path):
+def test_un_archivo_que_sale_de_la_carpeta_no_se_sirve(client, raiz, tmp_path, crear_enlace):
     aid = _asig(client, "SOLINK", carpeta="Segundo/Sistemas Operativos")
     _confirmar_todo(client, aid)
     t2 = _temas(client, aid)["Tema 2 · Procesos"]
@@ -221,7 +221,7 @@ def test_un_archivo_que_sale_de_la_carpeta_no_se_sirve(client, raiz, tmp_path):
     secreto.write_bytes(b"%PDF secreto")
     p = raiz / "Segundo" / "Sistemas Operativos" / a["ruta"]
     p.unlink()
-    p.symlink_to(secreto)  # alguien cambia el archivo por un enlace que sale de la raíz
+    crear_enlace(p, secreto)  # alguien cambia el archivo por un enlace que sale de la raíz
     r = client.get(f"/api/uni/archivos/{a['id']}/contenido")
     assert r.status_code in (404, 422) and b"secreto" not in r.content
 
@@ -360,3 +360,27 @@ def test_migracion_26_no_pierde_nada_y_se_deshace(tmp_path):
     assert conn.execute("SELECT pagina FROM uni_archivos").fetchone()[0] == 5
     assert conn.execute("SELECT COUNT(*) FROM uni_ejercicio_temas").fetchone()[0] == 1
     assert conn.execute("SELECT ignorar FROM asignaturas").fetchone()[0] == '["guia.pdf"]'
+
+
+def test_html_de_apuntes_se_lista_y_se_abre_aislado(client, raiz):
+    """Los .html interactivos de la carpeta salen en su tema y se sirven en línea con una CSP propia: su JS corre
+    (también el de una CDN) pero en un origen opaco, sin las cookies ni la API del panel."""
+    so = raiz / "Segundo" / "Sistemas Operativos"
+    (so / "T3_hilos" / "hilos-interactivo.html").write_text(
+        "<!doctype html><script>alert(1)</script>", encoding="utf-8"
+    )
+    aid = _asig(client, "SOHTML", carpeta="Segundo/Sistemas Operativos")
+    _confirmar_todo(client, aid)
+    t3 = next(t for titulo, t in _temas(client, aid).items() if titulo.startswith("Tema 3"))
+    arch = {a["nombre"]: a for a in client.get(f"/api/uni/temas/{t3['id']}/archivos").json()["archivos"]}
+    html = arch["hilos-interactivo.html"]
+    assert html["ext"] == "html" and not html["visor"]
+    r = client.get(f"/api/uni/archivos/{html['id']}/contenido")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert r.headers["content-disposition"].startswith("inline")
+    csp = r.headers["content-security-policy"]
+    assert "sandbox allow-scripts" in csp and "allow-same-origin" not in csp
+    assert "'unsafe-inline'" in csp and "https:" in csp
+    # el PDF conserva la CSP del panel
+    pdf = arch["hilos.pdf"]
+    assert "sandbox" not in client.get(f"/api/uni/archivos/{pdf['id']}/contenido").headers["content-security-policy"]

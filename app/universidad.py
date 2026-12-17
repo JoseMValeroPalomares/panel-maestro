@@ -47,7 +47,9 @@ open_router = APIRouter(prefix="/api/abrir")
 COLORES = tuple(f"cat-{i}" for i in range(10))
 ESTADOS = ("sin-ver", "estudiando", "repasado")
 GRUPOS = ("teoria", "practicas", "otros")
-DOC_EXT = {".pdf", ".doc", ".docx", ".odt", ".ppt", ".pptx", ".odp", ".md", ".txt", ".ipynb", ".epub", ".rtf"}
+DOC_EXT = {
+    ".pdf", ".doc", ".docx", ".odt", ".ppt", ".pptx", ".odp", ".md", ".txt", ".ipynb", ".epub", ".rtf", ".html", ".htm",
+}  # fmt: skip
 IGNORAR = {
     "build",
     "bin",
@@ -451,9 +453,11 @@ def delete_asig(asig_id: int) -> str:
                 ("asignaturas", a),
                 ("temas", undo.select(conn, "temas", "asignatura_id=?", (asig_id,))),
                 ("uni_archivos", undo.select(conn, "uni_archivos", "asignatura_id=?", (asig_id,))),
+                ("secciones", undo.select(conn, "secciones", "asignatura_id=?", (asig_id,))),
             ],
             title=a[0]["nombre"],
         )
+        conn.execute("DELETE FROM secciones WHERE asignatura_id=?", (asig_id,))
         conn.execute("DELETE FROM uni_archivos WHERE asignatura_id=?", (asig_id,))
         conn.execute("DELETE FROM temas WHERE asignatura_id=?", (asig_id,))
         conn.execute("DELETE FROM asignaturas WHERE id=?", (asig_id,))

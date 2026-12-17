@@ -147,6 +147,8 @@ def _trees() -> dict[str, str]:
         "uploads": config.UPLOADS_DIR,
         "adjuntos": config.DATA_DIR / "adjuntos",
         "facturas": config.DATA_DIR / "facturas",
+        "cuadernos": config.DATA_DIR / "cuadernos",
+        "anotaciones": config.DATA_DIR / "anotaciones",
     }
     out = {}
     for name, root in roots.items():
@@ -162,7 +164,10 @@ def _counts(db: Path) -> dict[str, int]:
     conn = sqlite3.connect(db)
     try:
         tables = [
-            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+            r[0]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts%'"
+            )
         ]
         return {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}
     finally:
@@ -174,7 +179,7 @@ def _wipe_db(db: Path) -> None:
     try:
         conn.execute("PRAGMA foreign_keys=OFF")
         for (t,) in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'schema_migrations'"
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts%' AND name != 'schema_migrations'"
         ).fetchall():
             conn.execute(f'DELETE FROM "{t}"')
         conn.commit()
@@ -195,6 +200,10 @@ def test_ida_y_vuelta_completa(client, limpio):
         client.post(f"/api/items/{tid}/adjuntos", files={"archivo": ("plano.pdf", b"%PDF-1.4 rt")}).status_code == 200
     )
     assert client.post("/api/finance/facturas", files={"archivo": ("luz.pdf", b"%PDF-1.4 factura")}).status_code == 200
+    pid = client.post("/api/proyectos", json={"nombre": "Proyecto RT"}).json()["id"]
+    assert client.put(f"/api/cuadernos/proyecto/{pid}", json={"contenido": "Cuaderno RT"}).status_code == 200
+    (config.DATA_DIR / "anotaciones").mkdir(parents=True, exist_ok=True)
+    (config.DATA_DIR / "anotaciones" / "7.json").write_text('{"paginas": {"1": []}}')
     client.post("/comidas/api/ingredients", json={"nombre": "Ingrediente RT", "kcal_100g": 5})
     (config.UPLOADS_DIR / "rt").mkdir(parents=True, exist_ok=True)
     (config.UPLOADS_DIR / "rt" / "foto.webp").write_bytes(b"\x00imagen\xff")
@@ -221,6 +230,8 @@ def test_ida_y_vuelta_completa(client, limpio):
         config.UPLOADS_DIR,
         config.DATA_DIR / "adjuntos",
         config.DATA_DIR / "facturas",
+        config.DATA_DIR / "cuadernos",
+        config.DATA_DIR / "anotaciones",
     ):
         shutil.rmtree(root, ignore_errors=True)
     config.NOTES_DIR.mkdir(parents=True)

@@ -11,7 +11,9 @@ el contador solo y ofrece «Contar ese tiempo») o al instante cuando el clic o 
   actividad libre), Quitar (el tiempo se guarda) y Abrir en el Panel.
 - **Notificaciones:** al empezar algo (desde donde sea: panel, móvil, rofi) y al pasar la duración prevista; una vez por
   sesión (estado en `~/.local/state/panel-maestro/contador.json`).
-- **Clases:** `marcha`, `pausa`, `pasado`, `vacio` (texto vacío: la Waybar lo oculta) y `sin-conexion`.
+- **Pomodoro** (modo del contador, desde Hoy, la paleta o el mando del ESP32): cuenta atrás de la fase («Trabajo» con el
+  título, «Descanso» con una taza), la vuelta en el tooltip y una notificación en cada cambio de fase.
+- **Clases:** `marcha`, `pausa`, `pasado`, `pomodoro`, `descanso`, `vacio` (texto vacío: la Waybar lo oculta) y `sin-conexion`.
 - En el centro de mando (Super+Alt+K) el contador va arriba del modo Hoy, y cada tarea o rutina tiene **Empezar contador** (Alt+E).
 
 ## Cambios en `~/.config/waybar` (aplicados el 2026-11-15)

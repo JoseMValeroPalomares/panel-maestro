@@ -14,3 +14,10 @@ export function cargar(ruta, extra = {}) {
   vm.runInContext(readFileSync(RAIZ + ruta, 'utf8'), ctx, { filename: ruta });
   return ctx;
 }
+
+// Igual, pero sin contexto aparte: las cuentas largas (trazos.js, escritura.js) van ~50 veces más lentas dentro de `vm`.
+export function cargarRapido(ruta) {
+  const ventana = {};
+  new Function('window', 'self', 'document', readFileSync(RAIZ + ruta, 'utf8'))(ventana, undefined, undefined);
+  return ventana;
+}

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import TEST_API_TOKEN
 
 # P-12: permisos Unix (600, ejecutables): en NTFS no existen y conftest lo salta allí
-pytestmark = pytest.mark.permisos_unix
+pytestmark = [pytest.mark.solo_linux, pytest.mark.permisos_unix]
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/desktop/quick_capture.sh"

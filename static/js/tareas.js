@@ -5,7 +5,87 @@
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const view = ItemList.mount($('itemList'), { variant: 'page', onRender: TareasGrid.layout, menuItems: TareasGrid.menuItems });
+  /* Contexto de esta página (Prefs `tareas.contexto`): Tareas es sobre todo para lo puntual («limpiar la habitación»,
+     «recoger el paquete antes del viernes»), así que empieza en «Puntual» y no cambia el contexto del resto del panel */
+  const CKEY = 'tareas.contexto';
+  const CTXS = ['puntual', 'universidad', 'proyectos', 'todo'];
+  const tctx = () => { const v = Prefs.get(CKEY, 'puntual'); return CTXS.includes(v) ? v : 'puntual'; };
+  const captureForm = $('tareasCapture');
+  const ponDonde = () => { if (tctx() === 'todo') delete captureForm.dataset.where; else captureForm.dataset.where = tctx(); };
+
+  /* Lo puntual por fechas (con alguna fecha puesta): Hoy (y lo atrasado) · Esta semana · Antes de… (fecha límite) ·
+     Más adelante · Sin fecha. Soltar en otro grupo le cambia la fecha */
+  const pad = (n) => String(n).padStart(2, '0');
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const dia = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+  const hoy = () => iso(dia(0));
+  // Hasta el domingo; el fin de semana, hasta el domingo siguiente (si no, «esta semana» se quedaría en nada)
+  const finSemana = () => { const dow = (dia(0).getDay() + 6) % 7; return iso(dia(6 - dow + (dow >= 5 ? 7 : 0))); };
+  const NOMBRE = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric' });
+  const corto = (s) => new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric' }).format(new Date(`${s}T12:00`));
+  function bloqueDe(it) {
+    const d = it.due_date;
+    if (!d) return 'sin';
+    if (d <= hoy()) return 'hoy';
+    if (it.limite) return 'antes';
+    return d <= finSemana() ? 'semana' : 'luego';
+  }
+  const SUBS = () => [
+    { key: 'hoy', titulo: 'Hoy', icono: 'sun', siempre: true, vacio: 'Suelta aquí para hacerla hoy' },
+    { key: 'semana', titulo: 'Esta semana', icono: 'calendar-days', meta: `hasta el ${corto(finSemana())}`, vacio: 'Suelta aquí y elige el día' },
+    { key: 'antes', titulo: 'Antes de…', icono: 'hourglass', meta: 'fecha límite', vacio: 'Suelta aquí y elige el límite' },
+    { key: 'luego', titulo: 'Más adelante', icono: 'calendar-range' },
+    { key: 'sin', titulo: 'Sin fecha', icono: 'inbox', siempre: true, vacio: 'Suelta aquí para quitarle la fecha' },
+  ];
+  const porFecha = (a, b) => (a.due_date || '9').localeCompare(b.due_date || '9') || (a.due_time || '99').localeCompare(b.due_time || '99');
+  const conFechas = (v) => v.filters.status !== 'done' && ['puntual', 'todo'].includes(v.filters.contexto)
+    && Items.state.items.some((it) => !it.parent_id && it.origin === 'inbox' && it.due_date && v.matches(it));
+
+  // Elegir el día al soltar en «Esta semana», «Antes de…» o «Más adelante»; Esc deja la tarea como estaba
+  function elegirDia(id, key) {
+    const li = document.querySelector(`.il-item[data-id="${id}"]`) || document.querySelector(`.il-subgroup[data-sub="${key}"]`);
+    const dias = [];
+    if (key === 'semana') for (let n = 1; iso(dia(n)) <= finSemana(); n++) dias.push([iso(dia(n)), n === 1 ? `Mañana (${NOMBRE.format(dia(n))})` : NOMBRE.format(dia(n))]);
+    if (key === 'antes') {
+      for (let n = 1; n <= 7; n++) dias.push([iso(dia(n)), `Antes del ${NOMBRE.format(dia(n))}`]);
+      const fin = new Date(dia(0).getFullYear(), dia(0).getMonth() + 1, 0, 12);
+      if (iso(fin) > iso(dia(7))) dias.push([iso(fin), `Antes de fin de mes (${NOMBRE.format(fin)})`]);
+    }
+    if (key === 'luego') {
+      const lunes = dia(((8 - dia(0).getDay()) % 7) || 7);
+      while (iso(lunes) <= finSemana()) lunes.setDate(lunes.getDate() + 7);
+      dias.push([iso(lunes), `El lunes ${lunes.getDate()}`]);
+      const dos = new Date(lunes); dos.setDate(dos.getDate() + 7);
+      dias.push([iso(dos), `El lunes ${dos.getDate()}`]);
+      const mes = new Date(dia(0).getFullYear(), dia(0).getMonth() + 1, 1, 12);
+      dias.push([iso(mes), `El 1 de ${mes.toLocaleDateString('es-ES', { month: 'long' })}`]);
+    }
+    return new Promise((resolve) => {
+      // onClose va antes que el onClick de lo elegido: se espera un instante para saber si se eligió algo
+      openMenu(li.querySelector?.(':scope > .il-row') || li, dias.map(([d, label]) => ({ label: label[0].toUpperCase() + label.slice(1), icon: key === 'antes' ? 'hourglass' : 'calendar', onClick: () => resolve(d) })),
+        { align: 'start', onClose: () => setTimeout(() => resolve(null)) });
+    });
+  }
+  async function alSoltar(id, key) {
+    const it = Items.get(id);
+    if (!it) return;
+    if (key === 'sin') { await Items.update(id, { due_date: '' }); return; }
+    if (key === 'hoy') { await Items.update(id, { due_date: hoy(), limite: false }); return; }
+    if (key === 'antes' && it.due_date && it.due_date > hoy()) { await Items.update(id, { limite: true }); return; }
+    const d = await elegirDia(id, key);
+    if (!d) { view.render(); return; }
+    await Items.update(id, { due_date: d, limite: key === 'antes' });
+  }
+
+  const view = ItemList.mount($('itemList'), {
+    variant: 'page', onRender: TareasGrid.layout, menuItems: TareasGrid.menuItems, libre: TareasGrid.libre,
+    filters: { contexto: tctx() }, titulos: { inbox: 'Tareas' }, iconos: { inbox: 'list-todo' },
+    subgrupos: { grupo: 'inbox', lista: SUBS, de: bloqueDe, alSoltar, activo: conFechas,
+      orden: (a, b) => (a.due_date || b.due_date ? porFecha(a, b) : 0) },
+  });
+  ponDonde();
+  Ctx.mount($('tareasCtx'), { valor: tctx, cambiar: (c) => { Prefs.set(CKEY, c); ponDonde(); view.setFilters({ contexto: c }); } });
+  Prefs.ready.then(() => { ponDonde(); if (view.filters.contexto !== tctx()) view.setFilters({ contexto: tctx() }); }).catch(() => {});
   TareasGrid.init();
   ItemList.wireStatus(view, document.querySelector('.status-seg'));
 
@@ -23,6 +103,8 @@
     if (openBtn.offsetParent) openBtn.focus();  // solo se ve en el móvil con tareas
   });
   document.addEventListener('items:changed', syncCapture);
+  // «C» escribe aquí: lo nuevo va a Tareas con el contexto de esta página
+  capturaAqui(() => { if (!captureText.offsetParent) setCaptureOpen(true); return enfocarCaptura(captureText); });
   Items.ready().then(syncCapture).catch(() => {});
 
   // Tipo y categoría se recuerdan (Prefs 'tareas-filters'), salvo al llegar con ?item= (hay que ver esa tarea)
@@ -105,16 +187,9 @@
   paintView(savedView());
   Prefs.ready.then(() => paintView(savedView())).catch(() => {});
 
-  // R cambia de vista. G + R (ir a Revisión) llega antes y ya viene marcado como atendido
-  document.addEventListener('keydown', (e) => {
-    if (e.key.toLowerCase() !== 'r' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = e.target;
-    if (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName || '') || document.querySelector('dialog[open]')) return;
-    if (!document.querySelector('.view-seg').offsetParent) return;  // en el móvil no hay cuadrícula
-    e.preventDefault();
-    setView(document.querySelector('.tareas').classList.contains('is-matrix') ? 'lista' : 'matriz');
-    document.activeElement?.closest?.('.il-item')?.scrollIntoView({ block: 'nearest' });
-  });
+  // R cambia de vista (rejilla.js: respeta G + R, campos y diálogos; en el móvil no hay cuadrícula)
+  Rejilla.teclaR(() => setView(document.querySelector('.tareas').classList.contains('is-matrix') ? 'lista' : 'matriz'),
+    { cuando: () => !!document.querySelector('.view-seg').offsetParent });
 
   $('btnSelect').addEventListener('click', () => {
     if (view.selectMode) view.clearSelection();

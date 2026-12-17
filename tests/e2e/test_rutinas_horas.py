@@ -36,7 +36,7 @@ def _dia(page, server, api):
     a = _nuevo(api, "Desayunar 20 min", parent_id=rid, due_time="08:00")
     b = _nuevo(api, "Gimnasio 1h", parent_id=rid, due_time="17:30")
     c = _nuevo(api, "Leer 30 min", parent_id=rid)
-    page.goto(f"{server}/rutinas")
+    page.goto(f"{server}/rutinas?vista=dia")
     page.locator(f"[data-step='{c}']").wait_for()
     return rid, a, b, c
 
@@ -108,7 +108,7 @@ def test_paso_a_paso_no_empieza_el_siguiente_antes_de_su_hora(page, server, api)
     rid = _nuevo(api, "Con hueco", "rutina")
     _nuevo(api, "Primero 10 min", parent_id=rid, due_time="00:00")
     _nuevo(api, "Segundo 25 min", parent_id=rid, due_time=luego)
-    page.goto(f"{server}/rutinas")
+    page.goto(f"{server}/rutinas?vista=dia")
     page.click(f"[data-rid='{rid}'] [data-act=run]")
     page.locator(".rt-run-title", has_text="Primero").wait_for()
     assert page.locator("[data-left]").count() == 1
@@ -141,7 +141,7 @@ def test_la_hora_se_escribe_en_24_h_como_venga(page, server, api):
 
 def test_plantilla_con_horas_editables(page, server, api):
     _limpiar(api)
-    page.goto(f"{server}/rutinas")
+    page.goto(f"{server}/rutinas?vista=dia")
     page.click("#rtTemplates")
     page.locator(".tg-card", has_text="Rutina de mañana").click()  # la galería común (P-4), pestaña Rutina
     # cambiar la hora de la rutina desplaza todos los pasos; uno se puede mover a mano
@@ -187,7 +187,7 @@ def test_si_no_cabe_pregunta_antes_de_mover_los_siguientes(page, server, api):
     a = _nuevo(api, "Desayuno 20 min", parent_id=rid, due_time="08:00")
     b = _nuevo(api, "Clase 1h", parent_id=rid, due_time="08:20")
     c = _nuevo(api, "Ducha 15 min", parent_id=rid)
-    page.goto(f"{server}/rutinas")
+    page.goto(f"{server}/rutinas?vista=dia")
     page.locator(f"[data-step='{c}']").wait_for()
     _arrastrar_a(page, c, b)
     dlg = page.locator("dialog[open]", has_text="no cabe ahí")

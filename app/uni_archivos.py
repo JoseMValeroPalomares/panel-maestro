@@ -52,7 +52,32 @@ router = APIRouter(prefix="/api/uni")
 MAX_PROF = 4  # niveles de subcarpetas dentro de un tema
 MAX_ARCHIVOS_TEMA = 400
 VISOR_EXT = {"pdf"}
-INLINE = {"pdf": "application/pdf", "txt": "text/plain; charset=utf-8", "md": "text/plain; charset=utf-8"}
+INLINE = {
+    "pdf": "application/pdf",
+    "txt": "text/plain; charset=utf-8",
+    "md": "text/plain; charset=utf-8",
+    "html": "text/html; charset=utf-8",
+    "htm": "text/html; charset=utf-8",
+}
+# HTML interactivo de apuntes (suelen traer sus librerías de una CDN y JS en línea): se abre en su propia pestaña con
+# esta CSP. `sandbox` sin allow-same-origin le da un origen opaco: corre su JS pero no ve las cookies, el
+# almacenamiento ni la API del panel.
+HTML_CSP = "; ".join(
+    [
+        "default-src https: data: blob:",
+        "script-src https: data: blob: 'unsafe-inline' 'unsafe-eval'",
+        "style-src https: data: 'unsafe-inline'",
+        "img-src https: http: data: blob:",
+        "font-src https: data:",
+        "media-src https: data: blob:",
+        "connect-src https: data: blob:",
+        "frame-src https: data: blob:",
+        "worker-src blob: data:",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads",
+    ]
+)
 
 # ─────────────────────────────────────────────
 # Títulos sugeridos
@@ -616,7 +641,14 @@ def archivo_out(r) -> dict:
         "tema_manual": bool(r["tema_manual"]),
         "fuera": r["ruta"].startswith("/"),  # vinculado a mano desde fuera de la carpeta de la asignatura
         "visor": r["ext"] in VISOR_EXT,
+        "anotado": r["ext"] == "pdf" and _anotado(r["id"]),
     }
+
+
+def _anotado(archivo_id: int) -> bool:
+    from app.uni_anotaciones import tiene  # aquí: uni_anotaciones importa este módulo
+
+    return tiene(archivo_id)
 
 
 def get_archivo(conn, archivo_id: int):
@@ -824,10 +856,13 @@ def api_contenido(archivo_id: int):
     path, a = ruta_archivo(archivo_id)
     ext = a["ext"]
     media = INLINE.get(ext) or mimetypes.guess_type(a["nombre"])[0] or "application/octet-stream"
+    headers = {"Cache-Control": "private, no-cache"}
+    if ext in ("html", "htm"):
+        headers["Content-Security-Policy"] = HTML_CSP
     return FileResponse(
         path,
         media_type=media,
         filename=a["nombre"],
         content_disposition_type="inline" if ext in INLINE else "attachment",
-        headers={"Cache-Control": "private, no-cache"},
+        headers=headers,
     )

@@ -49,3 +49,39 @@ def test_hoy_con_el_gasto_del_dia(client):
     assert d["hoy"] >= 4.5 and d["mes"] >= d["hoy"]
     assert any(u["concepto"] == "Café hoy" for u in d["ultimos"])
     assert all(u["concepto"] != "Venta" for u in d["ultimos"])  # solo gastos
+
+
+def test_hoy_resumen_vence_proyectos_y_semana(client):
+    from datetime import timedelta
+
+    d = date.today()
+    en3, en9 = (d + timedelta(days=3)).isoformat(), (d + timedelta(days=9)).isoformat()
+    a = client.post("/api/items", json={"text": "Entregar la práctica (vence)", "type": "tarea"}).json()["id"]
+    client.patch(f"/api/items/{a}", json={"due_date": en3})
+    b = client.post("/api/items", json={"text": "Demasiado lejos (vence)", "type": "tarea"}).json()["id"]
+    client.patch(f"/api/items/{b}", json={"due_date": en9})
+    client.post(
+        "/api/calendar/events", json={"title": "Examen (vence)", "start": en3, "all_day": True, "kind": "examen"}
+    )
+    client.post("/api/calendar/events", json={"title": "Cena (vence)", "start": f"{en3}T21:00"})
+    pid = client.post("/api/proyectos", json={"nombre": "Proyecto de Hoy", "estado": "en-curso"}).json()["id"]
+    vid = client.post(f"/api/proyectos/{pid}/versiones", json={"nombre": "v1", "fecha_objetivo": en3}).json()["id"]
+    t = client.post(
+        "/api/items",
+        json={"text": "Paso siguiente del proyecto", "type": "tarea", "proyecto_id": pid, "version_id": vid},
+    )
+    assert t.status_code == 200, t.text
+
+    hoy = client.get("/api/today").json()
+    titulos = [v["title"] for v in hoy["vence"]]
+    assert "Entregar la práctica (vence)" in titulos and "Examen (vence)" in titulos
+    assert "Demasiado lejos (vence)" not in titulos and "Cena (vence)" not in titulos  # fuera de plazo / no vence
+    assert any(v["kind"] == "version" and "Proyecto de Hoy" in v["title"] for v in hoy["vence"])
+    assert [v["date"] for v in hoy["vence"]] == sorted(v["date"] for v in hoy["vence"])
+
+    p = next(x for x in hoy["proyectos"] if x["id"] == pid)
+    assert p["abiertas"] == 1 and p["siguiente"][0]["title"] == "Paso siguiente del proyecto"
+    assert p["version"]["nombre"] == "v1" and p["version"]["total"] == 1
+
+    s = hoy["semana"]
+    assert len(s["por_dia"]) == 7 and {"hechas", "rutinas", "segundos"} <= set(next(iter(s["por_dia"].values())))

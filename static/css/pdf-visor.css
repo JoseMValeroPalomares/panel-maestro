@@ -17,6 +17,30 @@ dialog.modal.pdf-visor { width: 100vw; max-width: 100vw; height: 100dvh; max-hei
 .pdf-msg { width: min(560px, 100%); margin: 8vh auto 0; display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
 .pdf-msg .skeleton-card { width: 100%; height: 60vh; }
 
+/* Anotar (pdf-notas.js): barra de herramientas y una capa SVG por página en puntos del PDF (se escala con el zoom).
+   Los colores de la tinta son del papel (siempre blanco), no del tema: van tal cual se guardaron */
+.pdf-tools { display: flex; align-items: center; gap: 4px; }
+.pdf-tool-seg > button { padding-inline: 8px; }
+.pdf-colors { display: flex; align-items: center; gap: 2px; }
+.pdf-color { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-pill); background: none; border: 0; cursor: pointer; }
+.pdf-color > span { width: 16px; height: 16px; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 35%, transparent); transition: scale var(--dur-fast); }
+.pdf-color:hover > span { scale: 1.12; }
+.pdf-color[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.pdf-color:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pdf-ink { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.pdf-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pdf-ink .pdf-ink-rs { stroke-linecap: butt; opacity: 0.42; }  /* sin «multiply»: en diapositivas oscuras se vería negro */
+.pdf-ink text { font-family: var(--font-sans); white-space: pre; }
+.is-anotando .pdf-ink { pointer-events: auto; cursor: crosshair; }
+.pdf-visor[data-herramienta="texto"] .pdf-ink { cursor: text; }
+.pdf-visor[data-herramienta="goma"] .pdf-ink { cursor: cell; }
+.is-anotando .pdf-pages { user-select: none; -webkit-user-select: none; }
+.pdf-text-edit { position: absolute; z-index: 2; margin: 0; padding: 0 2px; min-width: 8ch; max-width: 90%; resize: none; overflow: hidden;
+  border: 0; border-radius: 2px; outline: 1.5px dashed var(--accent); background: rgb(255 255 255 / 0.85); font-family: var(--font-sans); line-height: 1.25; }
+/* Sin sitio para todo en una fila: las herramientas, en la suya (y el resto, con cerrar, arriba) */
+@media (max-width: 1099px) { .pdf-tools { order: 5; flex-basis: 100%; flex-wrap: wrap; } }
+.pdf-text-edit.is-claro { background: rgb(15 23 42 / 0.8); }
+
 @media (max-width: 767px) {
   dialog.modal.pdf-visor { height: var(--vvh, 100dvh); max-height: var(--vvh, 100dvh); }
   .pdf-bar { padding: calc(var(--sp-1) + env(safe-area-inset-top)) var(--sp-2) var(--sp-1); gap: 4px; }
@@ -24,6 +48,8 @@ dialog.modal.pdf-visor { width: 100vw; max-width: 100vw; height: 100dvh; max-hei
   .pdf-title { flex-basis: 100%; font-size: var(--fs-13); order: -1; padding-right: 44px; }
   .pdf-bar .modal-close { position: absolute; right: 8px; }
   .pdf-zoom-val { min-width: 3.6em; padding: 0 4px; }
+  .pdf-color { width: 40px; height: 40px; }
+  .pdf-tool-seg > button { min-height: 40px; padding-inline: 12px; }
   .pdf-pages { padding: var(--sp-2) var(--sp-2) var(--sp-6); gap: var(--sp-2); }
   dialog.modal.pdf-visor .modal-header::before { display: none; }
 }

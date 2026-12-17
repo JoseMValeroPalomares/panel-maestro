@@ -51,14 +51,14 @@ def test_editor_de_la_tarjeta_y_borrador(page, server, api):
 
 def test_dialogo_de_rutinas_y_cada_n_dias(page, server, api):
     rid = _nuevo(api, "Regar", "rutina", repeat={"freq": "interval", "every": 2})
-    page.goto(server + "/rutinas")
+    page.goto(server + "/rutinas?vista=dia")
     page.wait_for_load_state("networkidle")
     card = page.locator(f"[data-rid='{rid}']")
     if not card.count():  # cada 2 días: puede que hoy no toque
-        page.locator(".rp-days button").nth(1).click()
+        page.locator(".rp-days [data-day]").nth(1).click()
         page.wait_for_load_state("networkidle")
     if not card.count():
-        page.locator(".rp-days button").nth(2).click()
+        page.locator(".rp-days [data-day]").nth(2).click()
         page.wait_for_load_state("networkidle")
     card.locator("[data-act=routine-menu]").click()
     page.get_by_role("menuitem", name="Editar la rutina…").click()

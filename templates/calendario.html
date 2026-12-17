@@ -13,17 +13,10 @@
 {% block content %}
 <p class="hoy-sub small muted cal-quick-hint" id="calQuickHint" aria-live="polite" hidden></p>
 <div class="cal-page">
-  <aside class="cal-side" aria-label="Crear, navegar y programar">
+  <aside class="cal-side" aria-label="Navegar">
     <div class="ctx-bar" data-ctx-switch data-ctx-compact></div>
     <section class="panel hoy-card" aria-labelledby="calMiniH"><div class="panel-header"><h2 id="calMiniH">{{ icon('calendar', 'icon-sm') }}Ir a un día</h2></div>
       <div class="panel-body cal-mini" id="calMini"></div></section>
-    <section class="panel hoy-card" aria-labelledby="calRutH"><div class="panel-header"><h2 id="calRutH">{{ icon('repeat', 'icon-sm') }}Rutinas de hoy</h2><span class="grow"></span><span class="tiny muted tabular" id="calRutCount"></span></div>
-      <div class="panel-body"><ul class="hoy-list" id="calRoutines"></ul></div></section>
-    <section class="panel hoy-card" aria-labelledby="calSinH"><div class="panel-header"><h2 id="calSinH">{{ icon('list-todo', 'icon-sm') }}Sin fecha</h2></div>
-      <div class="panel-body">
-        <p class="tiny muted hide-mobile cal-side-hint">Arrastra una tarea o idea a la rejilla para reservarle un bloque.</p>
-        <ul class="hoy-list" id="calUnscheduled"></ul>
-      </div></section>
     <section class="panel hoy-card" aria-labelledby="calColH"><div class="panel-header"><h2 id="calColH">{{ icon('palette', 'icon-sm') }}Colores</h2></div>
       <div class="panel-body">
         <ul class="cal-legend cal">
@@ -56,4 +49,4 @@
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ asset('/static/js/calendar.js') }}"></script><script src="{{ asset('/static/js/calendario.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('/static/js/calendar.js') }}"></script><script src="{{ asset('/static/js/calendario-dia.js') }}"></script><script src="{{ asset('/static/js/calendario.js') }}"></script>{% endblock %}

@@ -62,27 +62,49 @@ def test_en_la_cuadricula_todo_sigue_funcionando(page, server, api, celdas):
     assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Celda B"
 
 
-def test_arrastrar_entre_columnas(page, server, api, celdas):
+def _sitio(page, item):
+    return page.locator(f'.il-item[data-id="{item}"]').evaluate(
+        "(el) => [Number(el.style.getPropertyValue('--card-x')), Number(el.style.getPropertyValue('--card-y'))]"
+    )
+
+
+def test_arrastrar_la_deja_donde_se_suelta(page, server, api, celdas):
+    """Tanda 6: la cuadrícula no se reordena sola; lo que se suelta se queda en ese sitio (y se recuerda)."""
+    api.put("/api/prefs/tareas-sizes-sitios", json={"value": None})
     page.goto(f"{server}/tareas")
     page.click("[data-view=matriz]")
     card(page, "Celda D").wait_for()
-    order = lambda: [
+    order = lambda: [  # noqa: E731
         t for t in page.locator(".il-list > .il-item > .il-row .il-text").all_inner_texts() if t.startswith("Celda")
     ]
     before = order()
-    with page.expect_response(lambda r: "/move" in r.url):
-        src = card(page, before[-1]).locator(":scope > .il-row [data-drag-handle]").bounding_box()
-        dst = card(page, before[0]).bounding_box()
-        page.mouse.move(src["x"] + src["width"] / 2, src["y"] + src["height"] / 2)
-        page.mouse.down()
-        page.mouse.move(src["x"] + 12, src["y"] + 12, steps=3)
-        page.mouse.move(dst["x"] + 6, dst["y"] + 3, steps=14)
-        page.wait_for_timeout(120)
-        page.mouse.up()
-    page.wait_for_function(
-        "(t) => document.querySelector('.il-list > .il-item .il-text').textContent === t", arg=before[-1]
-    )
-    assert order()[0] == before[-1]
+    lista = page.locator(".il-list").first.bounding_box()
+    src = card(page, "Celda D").locator(":scope > .il-row [data-drag-handle]").bounding_box()
+    page.mouse.move(src["x"] + src["width"] / 2, src["y"] + src["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(src["x"] + 12, src["y"] + 12, steps=3)
+    # a la derecha del todo y más abajo de lo que hay (mientras se arrastra, la rejilla deja sitio debajo)
+    page.mouse.move(lista["x"] + lista["width"] - 60, lista["y"] + lista["height"] + 120, steps=14)
+    page.wait_for_timeout(120)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    d = card(page, "Celda D").bounding_box()
+    assert d["x"] + d["width"] > lista["x"] + lista["width"] - 20  # en la última columna
+    assert d["y"] > lista["y"] + lista["height"] - 10  # y debajo de todo, con hueco encima: se queda donde se puso
+    assert order() == before  # el orden de la lista no cambia
+    sitio = _sitio(page, celdas[3])
+    page.wait_for_timeout(600)
+    page.reload()
+    card(page, "Celda D").wait_for()
+    assert _sitio(page, celdas[3]) == sitio  # se recuerda
+    # «Juntar los huecos» la sube todo lo que puede, sin cambiarla de columna
+    dd = card(page, "Celda D")
+    dd.hover()
+    dd.locator(":scope > .il-row [data-act=menu]").click()
+    page.get_by_role("menuitem", name="Juntar los huecos de la cuadrícula").click()
+    page.wait_for_timeout(400)
+    x, y = _sitio(page, celdas[3])
+    assert x == sitio[0] and y < sitio[1]
 
 
 def test_en_el_movil_sigue_la_lista(page, server, api, celdas):
@@ -226,7 +248,8 @@ def test_redimensionar_como_una_ventana(page, server, api, celdas):
     assert wider["width"] == pytest.approx(before["width"] + 170, abs=40) and wider["height"] == pytest.approx(
         before["height"], abs=2
     )
-    assert c.bounding_box()["x"] >= wider["x"] + wider["width"] - 1
+    cb = c.bounding_box()  # la de al lado se aparta (hacia abajo si ya no cabe): nunca se pisan
+    assert cb["x"] >= wider["x"] + wider["width"] - 1 or cb["y"] >= wider["y"] + wider["height"] - 1
 
     # alto: crece con el ratón y el contenido de las otras no se estira
     stretch(page, celdas[3], "s", dy=200)
@@ -426,17 +449,18 @@ def test_cruzar_la_rejilla_no_revuelve_las_tarjetas(page, server, api, muchas):
     _matriz(page, server)
     cartas = _visibles(page)
     _agarrar(page, cartas[0])
-    orden = lambda: page.locator(".il-list > .il-item, .il-list > .sortable-placeholder").evaluate_all(
+    orden = lambda: page.locator(".il-list > .il-item, .il-list > .sortable-placeholder").evaluate_all(  # noqa: E731
         "(l) => l.map((e) => e.dataset.id || 'hueco')"
-    )  # noqa: E731
+    )
     antes = orden()
     page.mouse.move(cartas[-1]["x"] + 8, cartas[-1]["y"] + 8, steps=6)
-    assert orden() == antes  # de camino no se mueve nada; al parar, sí
-    page.locator(".il-list .sortable-placeholder").first.wait_for()
-    page.wait_for_function(
-        "(a) => [...document.querySelectorAll('.il-list > .il-item, .il-list > .sortable-placeholder')].map((e) => e.dataset.id || 'hueco').join() !== a",
-        arg=",".join(antes),
-    )
+    page.wait_for_timeout(250)
+    assert orden() == antes  # el orden no cambia nunca
+    marcada = page.locator(".il-list > .is-rj-destino")  # sobre otra tarjeta: se marca si caerá encima o debajo
+    quieta = marcada.bounding_box()
+    page.mouse.move(quieta["x"] + 30, quieta["y"] + 14, steps=4)  # moverse por encima de ella no la aparta
+    page.wait_for_timeout(250)
+    assert marcada.bounding_box() == quieta and marcada.get_attribute("data-rj-lado") == "arriba"
     page.keyboard.press("Escape")
     page.mouse.up()
 
@@ -447,11 +471,13 @@ def test_soltar_nada_mas_parar_cae_donde_apunta(page, server, api, muchas):
     assert len(cartas) == 3
     primero, destino = cartas[0], cartas[2]
     _agarrar(page, primero)
-    with page.expect_response(lambda r: "/move" in r.url):
-        page.mouse.move(destino["x"] + 6, destino["y"] + 6, steps=4)
-        page.mouse.up()  # sin esperar a que llegue el hueco
-    ids = page.locator(".il-list > .il-item").evaluate_all("(l) => l.map((e) => Number(e.dataset.id))")
-    assert ids.index(primero["id"]) == ids.index(destino["id"]) + 1  # ocupa la celda a la que apuntaba
+    page.mouse.move(destino["x"] + 6, destino["y"] + 6, steps=4)
+    page.mouse.up()  # sin esperar
+    page.wait_for_timeout(300)
+    caja = page.locator(f'.il-item[data-id="{primero["id"]}"]').bounding_box()
+    assert abs(caja["x"] - destino["x"]) < 20 and abs(caja["y"] - destino["y"]) < 40  # le quita el sitio
+    otra = page.locator(f'.il-item[data-id="{destino["id"]}"]').bounding_box()
+    assert otra["y"] >= caja["y"] + caja["height"] - 1  # y la que estaba ahí baja
 
 
 def test_la_pastilla_mete_como_paso_sin_recolocar(page, server, api, celdas):
@@ -525,7 +551,8 @@ def test_una_tarjeta_con_pasos_no_se_mete_en_otra_y_se_recoloca(page, server, ap
     page.mouse.move(c["x"] + c["width"] / 2, c["y"] + c["height"] / 2, steps=5)
     page.wait_for_timeout(250)
     assert page.locator(".sortable-nest, .sortable-invalid").count() == 0
-    assert page.evaluate("window.__huecos") == 1  # ni se quita el hueco ni va y viene: una vez, al sitio
+    assert page.evaluate("window.__huecos") == 0  # el hueco no va y viene: se queda en la lista y solo cambia de sitio
+    assert page.locator(".il-list > .sortable-placeholder").count() == 1
     page.keyboard.press("Escape")
     page.mouse.up()
 

@@ -30,18 +30,17 @@ import time
 from pathlib import Path
 
 import aiohttp
-from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI, WebSocket
+from fastapi.responses import JSONResponse, RedirectResponse
 from PIL import Image, ImageOps
 
 # =====================================================================
 # CONFIGURACION
 # =====================================================================
 from core import config, red
-from core.templating import render
 
 from .calendar_sync import CalendarSyncBridge
+from .dia_bridge import DiaBridge
 from .esp32_link import LINK, atender, buscar_placa, keep_connected
 from .note_review import NoteReviewBridge
 
@@ -74,7 +73,6 @@ COVER_CACHE_MAX = 12  # ~29 KB cada una
 IMG_W = 120
 IMG_H = 120  # carátula cuadrada; el firmware acepta hasta 160x160 (160x120 es el fondo)
 
-STATIC_DIR = Path(__file__).parent / "static"
 
 # =====================================================================
 # UTILIDADES: playerctl / MPRIS
@@ -228,6 +226,7 @@ class SpotifyBridge:
         self.cover_tries = 0
         self.cover_next = 0.0
         self.cover_cache: dict[str, tuple[bytes, int | None]] = {}  # art_url → (marco, acento)
+        self.dia = DiaBridge()  # rutina de hoy y pomodoro: en esta misma conexión (la placa admite pocos clientes)
 
     async def run_forever(self):
         # Espera creciente, pausa y «Reintentar» comunes a todos los puentes (esp32_link.py)
@@ -235,7 +234,8 @@ class SpotifyBridge:
 
     async def _serve(self, ws):
         self._reset()  # tras reconectar, la carátula se vuelve a mandar
-        await atender(self._sender_loop(ws), self._receiver_loop(ws))
+        self.dia.activo = False  # hasta que el latido de esta conexión diga que la placa lo entiende
+        await atender(self._sender_loop(ws), self._receiver_loop(ws), self.dia.bucle(ws))
 
     def _reset(self):
         self.last_track = None
@@ -263,7 +263,10 @@ class SpotifyBridge:
                     print(f"[spotify-bridge] Comando recibido: {action}")
                     await asyncio.to_thread(playerctl_command, action)
                 elif data.get("type") == "heartbeat":  # latido del firmware: IP, MAC, versión, memoria, señal
+                    self.dia.latido(data)
                     await asyncio.to_thread(red.latido_esp32, data)
+                elif data.get("type") in ("rutina_marcar", "pomodoro_action"):
+                    await self.dia.recibir(data)
 
     async def _build_payload(self, ws: aiohttp.ClientWebSocketResponse):
         # playerctl y la carátula, en un hilo: en el bucle pararían todo el panel en cada sondeo (hasta 2 s si cuelga)
@@ -489,11 +492,7 @@ async def esp32_retry():
 
 
 @app.get("/")
-def estudio_page(request: Request):
-    return render(request, "estudio.html", "estudio", "Estudio", esp32_host=esp32_host())
-
-
-# IMPORTANTE: este mount va SIEMPRE al final del archivo, despues de
-# todas las rutas (como /config arriba). Un StaticFiles montado en "/"
-# capturaria cualquier ruta declarada despues de el.
-app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+def estudio_page():
+    """La página Estudio ya no existe (Uso real, tanda 2): el pomodoro y el calendario están en Hoy y los ajustes de la
+    pantalla (repaso de notas, fondo) en Ajustes → «Red y dispositivos». Quien tenga el enlace guardado acaba en Hoy."""
+    return RedirectResponse("/hoy", status_code=307)

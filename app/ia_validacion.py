@@ -17,6 +17,8 @@ sintaxis real del editor (static/js/cerebro.js, app/notes_core.py:sync_flashcard
 import re
 import unicodedata
 
+from app.enlaces import Resolutor, clave, destino
+
 FENCE = re.compile(r"^[ \t]*(```|~~~)", re.M)
 BLOQUE = re.compile(r"(^|\n)([ \t]*)(```|~~~)([^\n]*)\n(.*?)(\n[ \t]*\3[ \t]*(?=\n|$))", re.S)
 MATH_BLOCK = re.compile(r"\$\$([\s\S]+?)\$\$")
@@ -176,17 +178,12 @@ def validar(original: str, corregido: str, titulos: dict[str, str] | set[str] | 
     il_o, il_c = sorted(ITEM_LINK.findall(original)), sorted(ITEM_LINK.findall(c))
     if il_o != il_c:
         p.append("Cambia los enlaces a tareas ([[tarea:N]])")
-    wo = {slugify(x) for x in WIKI.findall(_sin_codigo(original)) if not ITEM_LINK.fullmatch(f"[[{x}]]")}
-    existentes = {slugify(t) for t in (titulos or [])} | {
-        slugify(v) for v in (titulos.values() if isinstance(titulos, dict) else [])
-    }
-    if isinstance(titulos, dict):
-        existentes |= set(titulos)
+    wo = {clave(destino(x)) for x in WIKI.findall(_sin_codigo(original)) if not ITEM_LINK.fullmatch(f"[[{x}]]")}
+    busca = Resolutor(titulos.items() if isinstance(titulos, dict) else ((t, t) for t in titulos or ()))
     for x in WIKI.findall(_sin_codigo(c)):
         if ITEM_LINK.fullmatch(f"[[{x}]]"):
             continue
-        s = slugify(x.split("|")[0])
-        if s not in wo and s not in existentes:
+        if clave(destino(x)) not in wo and busca(x) is None:
             p.append(f"Enlaza a una nota que no existe: [[{x}]]")
             break
 

@@ -72,6 +72,12 @@ TREES = (
     ("dotfiles_base/", lambda: Path(config.DATA_DIR) / "dotfiles_base", "ajustes"),
     ("adjuntos/", lambda: Path(config.DATA_DIR) / "adjuntos", "cerebro"),
     ("facturas/", lambda: Path(config.DATA_DIR) / "facturas", "cerebro"),
+    ("cuadernos/", lambda: Path(config.DATA_DIR) / "cuadernos", "notas"),
+    (
+        "anotaciones/",
+        lambda: Path(config.DATA_DIR) / "anotaciones",
+        "cerebro",
+    ),  # lo anotado en los PDF (ids de brain.db)
 )
 LLM_ARC = "data/llm_modelos.json"
 
@@ -523,7 +529,9 @@ def restore_backup(name: str, parts: list[str] | None = None) -> dict:
                         done["notas"] = n
                 for prefix, root, part in TREES:
                     if part in parts and any(x.startswith(prefix) for x in names):
-                        added = _restore_tree(zf, prefix, root(), overwrite=prefix == "dotfiles_base/")
+                        added = _restore_tree(
+                            zf, prefix, root(), overwrite=prefix in ("dotfiles_base/", "cuadernos/", "anotaciones/")
+                        )
                         key = {
                             "versions/": "historial",
                             "uploads/": "imagenes",
@@ -531,6 +539,8 @@ def restore_backup(name: str, parts: list[str] | None = None) -> dict:
                             "dotfiles_base/": "dotfiles_base",
                             "adjuntos/": "adjuntos",
                             "facturas/": "facturas",
+                            "cuadernos/": "cuadernos",
+                            "anotaciones/": "anotaciones",
                         }[prefix]
                         done[key] = added
                 if "imagenes" in parts:

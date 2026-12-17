@@ -17,7 +17,7 @@ tu propio equipo, funciona sin nube ni cuentas externas y lo usas desde el naveg
 | **Proyectos** | Tarjetas con progreso; dentro, tareas en lista o columnas, versiones con registro de cambios, ideas, esquemas, bitácora y Git de solo lectura. |
 | **Notas** | Archivos Markdown con LaTeX, código, enlaces entre notas, flashcards y repaso. |
 | **Grafo** | El mapa de cómo se relacionan tus notas. |
-| **Baúl** | Enlaces y vídeos guardados, con su miniatura y por categorías. |
+| **Baúl** | Enlaces y vídeos guardados, con su miniatura y por categorías. Cada canal de YouTube se convierte en una hoja de ruta: sus vídeos en ramas, en orden y con lo que llevas visto ([docs/hojas-de-ruta.md](docs/hojas-de-ruta.md)). |
 | **Comidas** | Ingredientes y platos con macros, generador del menú semanal y lista de la compra. |
 | **Economía** | Cuentas, gastos, presupuestos, deudas, gastos fijos y lista de deseos. |
 | **Rendimiento** | Registro del día en dos minutos, semáforos, reglas, exámenes y auditoría con IA gratuita ([docs/rendimiento.md](docs/rendimiento.md)). |
@@ -229,6 +229,9 @@ cero, sigue [docs/recuperacion.md](docs/recuperacion.md).
 - **Captura con prefijos**, en cualquier caja de captura: `t: llamar al banco` (tarea), `i: app de recetas` (idea),
   `r: gimnasio lunes y jueves a las 19` (rutina), `e: dentista mañana 17:00` (evento), `g: 4,50 café` (gasto).
 - **`Ctrl+K`** abre la paleta para saltar a cualquier sitio y **`?`** enseña los atajos de la página en la que estás.
+- En la paleta, **`Ctrl+Intro`** abre la búsqueda completa con el mismo texto. En móvil toca «Ver todos los resultados».
+  En Buscar, **`↓` y `↑`** recorren la lista, **`Intro`** abre el resultado y **`Esc`** vuelve al campo de búsqueda.
+- En **Filtros** puedes guardar un área o estado de notas sin escribir una consulta. «Quitar filtros» conserva el texto.
 - **Sonidos** cortos al completar, al recibir un aviso o si algo falla: apagados de serie, se encienden en Ajustes.
 - Los **temas de color** se cambian en los ajustes del panel: Catppuccin, Nord, Dracula, Gruvbox, Tokyo Night, Rosé Pine, Kanagawa, Everforest, Solarized, Papel, Alto contraste y más.
 

@@ -40,6 +40,9 @@ DEFAULTS = {
     "resumen": {"on": True, "hora": "08:30"},
     # tareas atrasadas (app/atrasadas.py): notificación con botones en el escritorio, una vez al día por tarea
     "atrasadas": {"on": True, "hora": "09:00", "dias": [0, 1, 2, 3, 4, 5, 6]},
+    # Rendimiento (tanda 6): dos preguntas de 30 s; solo si aún no se han respondido ese día
+    "rend_manana": {"on": True, "hora": "09:30"},
+    "rend_noche": {"on": True, "hora": "22:30"},
     "escritorio": {"on": True},  # notify-send en el portátil
     "navegador": {"on": True},
 }
@@ -125,6 +128,31 @@ def due(now: datetime | None = None, horizon: int = 60) -> list[dict]:
                         "body": res["body"],
                         "fire_at": fire.strftime("%Y-%m-%dT%H:%M"),
                         "url": "/hoy",
+                    }
+                )
+    for momento, titulo, cuerpo in (
+        ("manana", "¿Qué tal has dormido?", "Dos toques en Rendimiento: a qué hora te acostaste y cómo dormiste"),
+        ("noche", "¿Cómo ha ido el día?", "Energía, niebla y humor: 30 segundos en Rendimiento"),
+    ):
+        c = conf[f"rend_{momento}"]
+        if not c.get("on"):
+            continue
+        fire = _daily(now, c.get("hora") or DEFAULTS[f"rend_{momento}"]["hora"])
+        if lo <= fire <= hi or (fire <= now and now - fire <= timedelta(hours=LATE_H)):
+            from app.rendimiento import preguntas  # perezoso: rendimiento importa mucho
+
+            dia = now.date().isoformat()
+            if preguntas(dia)[momento]["pendiente"]:
+                out.append(
+                    {
+                        "key": f"rend_{momento}@{dia}",
+                        "kind": f"rend_{momento}",
+                        "title": titulo,
+                        "body": cuerpo,
+                        "fire_at": fire.strftime("%Y-%m-%dT%H:%M"),
+                        "url": f"/rendimiento?pregunta={momento}&fecha={dia}",
+                        "momento": momento,  # el escritorio responde la principal desde los botones (1–5)
+                        "day": dia,
                     }
                 )
     return sorted(out, key=lambda r: r["fire_at"])

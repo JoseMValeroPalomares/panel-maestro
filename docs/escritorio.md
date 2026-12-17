@@ -76,6 +76,8 @@ Todas salen como la app «Panel» (swaync las agrupa; no hace falta tocar su con
 - **Resumen de la mañana** (por defecto a las 08:30, Panel → Avisos): «Hoy, lunes 16 · 3 tareas, 2 clases, 1 entrega ·
   2 atrasadas». Botón «Ver el día» (el centro de mando) y clic para abrir Hoy. Si no hay nada, no sale. Si el portátil
   estaba dormido, sale hasta 3 horas tarde.
+- **Rendimiento** (09:30 y 22:30, Panel → Avisos; solo si falta responder): «¿Qué tal has dormido?» y «¿Cómo ha ido el
+  día?» con botones 1 Fatal … 5 Genial que guardan la respuesta sin abrir nada; clic para abrir la pregunta en el panel.
 - **Atrasadas**: una por tarea con Completar · Mañana · Hoy no · Borrar, a la hora y los días de Avisos (P-1).
 - **Sin repetidos**: el navegador y el portátil piden los avisos por su cuenta; antes de enseñar uno lo reclaman en el
   panel (`POST /api/reminders/vistos`) y solo lo enseña el primero.
@@ -101,10 +103,11 @@ y se reenvía en orden en la siguiente captura o en cuanto la Waybar vea el pane
 
 - **Texto**: la hora, el día y lo próximo: «en 25 min Dentista» si falta menos de una hora, «en 2 h 10 Examen» si es
   hoy y falta menos de 6 horas, si no su hora («17:00», «mañana 07:50», «jue 09:00»); lo que está en curso, con «hasta
-  HH:MM». Al final, solo cuando los hay, el número de **atrasadas** en rojo (`⚠ 3`, «20+» si son muchas) y un
+  HH:MM»; sin evento ahora ni en menos de una hora, el bloque de la **rutina** en curso («Estudiar (hasta 19:00)»: la
+  rutina es una guía y nunca cuenta como pendiente). Al final, solo cuando los hay, el número de **atrasadas** en rojo (`⚠ 3`, «20+» si son muchas) y un
   icono de **copias** en melocotón si no están al día. Los colores van en el propio texto: no hace falta CSS.
-- **Clases** (`style/Fusion Personalizada.css`, opcionales): `sin-eventos`, `con-eventos`, `proximo`, `ahora`,
-  `retrasado` (tareas o rutinas de hoy con la hora pasada), `atrasadas`, `copias-aviso` y `sin-conexion` (atenuado).
+- **Clases** (`style/Fusion Personalizada.css`, opcionales): `sin-eventos`, `con-eventos`, `proximo`, `ahora`, `rutina`,
+  `retrasado` (tareas de hoy con la hora pasada), `atrasadas`, `copias-aviso` y `sin-conexion` (atenuado).
 - **Tooltip**: el mes con hoy resaltado (los días con algo, en azul) y la agenda de hoy y mañana (eventos, rutinas y
   tareas con fecha), los próximos días, las atrasadas y el estado de las copias si fallan.
 - **Clic**: el centro de mando. **Clic derecho**: evento rápido (la captura con «e: » ya escrito). **Rueda**: mes

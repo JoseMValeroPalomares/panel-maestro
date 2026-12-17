@@ -103,7 +103,7 @@ def test_copiar_prompt_y_nota_sin_navigator_clipboard(page, server, api, w, h):
     page.click("#aiPromptBtn")
     page.wait_for_selector("text=Prompt y nota copiados")
     texto = page.evaluate("__copiado")[-1]
-    assert "Eres el corrector y editor de MIS notas" in texto and "```sim" in texto and "=== NOTA ===" in texto
+    assert "Eres el editor y revisor de MIS notas" in texto and "```sim" in texto and "=== NOTA ===" in texto
     assert (
         texto.index("=== NOTA ===") > texto.index("Notas existentes")
         and "la ley de ohm" not in texto.lower()

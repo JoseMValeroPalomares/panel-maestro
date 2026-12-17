@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.database import get_db
+from app.enlaces import aristas
 from app.notes_core import today_str
 
 router = APIRouter()
@@ -119,11 +120,8 @@ def get_streak():
 @router.get("/api/brain-health")
 def brain_health():
     with get_db() as conn:
-        orphans = conn.execute("""
-            SELECT id, title FROM notes n
-            WHERE NOT EXISTS (SELECT 1 FROM graph_edges e WHERE e.source=n.id OR e.target=n.id)
-            ORDER BY title
-        """).fetchall()
+        unidas = {i for a in aristas(conn) for i in (a["source"], a["target"])}
+        orphans = [r for r in conn.execute("SELECT id, title FROM notes ORDER BY title") if r["id"] not in unidas]
         stale = conn.execute(
             """
             SELECT id, title, last_modified FROM notes

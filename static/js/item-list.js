@@ -137,7 +137,7 @@
     return dt.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', ...(dt.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
   }
 
-  // Agarres para redimensionar la tarjeta en la cuadrícula de Tareas (tareas-grid.js); con teclado, Mayús + flechas
+  // Agarres para redimensionar la tarjeta en la cuadrícula de Tareas (rejilla.js); con teclado, Mayús + flechas
   const RESIZE_HANDLES = ['e', 's', 'se'].map((a) => `<span class="il-resize no-drag" data-resize="${a}" aria-hidden="true" title="Arrastra para cambiar el tamaño"></span>`).join('');
 
   class View {
@@ -163,6 +163,15 @@
       this.hoverId = null;           // tarjeta bajo el ratón (tecla E)
       this.onRender = opts.onRender;
       this.menuItems = opts.menuItems;
+      this.filtro = opts.filtro;    // filtro propio además de los de siempre (la búsqueda de un proyecto)
+      this.grupos = opts.grupos;    // solo estos grupos: ['inbox'] o (g, cuántos) => bool (se puede cambiar después)
+      this.titulos = opts.titulos || {};  // otro título para un grupo ({ inbox: 'Tareas' })
+      this.iconos = opts.iconos || {};    // y otro icono ({ inbox: 'list-todo' })
+      this.libre = opts.libre || null;    // rejilla con sitio propio (rejilla.js → Sortable `libre`)
+      /* Subgrupos de un grupo (las versiones de un proyecto en su cuadrícula, Hoy / Esta semana… en Tareas): { grupo:
+         'inbox', lista: () => [{ key, titulo, icono, meta, siempre, vacio }], de: (it) => key, alSoltar: async (id, key,
+         desde) => {}, orden?: (a, b), activo?: (view) => bool, vacio? }. Cada uno es su propia lista (data-sub) */
+      this.subgrupos = opts.subgrupos || null;
       root.classList.add('il', `il-${this.variant}`);
       root.addEventListener('click', (e) => this.onClick(e));
       root.addEventListener('dblclick', (e) => this.onDblClick(e));
@@ -218,6 +227,7 @@
         const cat = it.origin === 'nota' ? it.note_category : it.category;
         if (!cat || (norm(cat) !== norm(f.category) && !norm(cat).startsWith(norm(f.category) + ' - '))) return false;
       }
+      if (this.filtro && !this.filtro(it)) return false;
       if (f.q) {
         const q = norm(f.q);
         const hay = [it.text, it.details, it.note_title, it.category, ...Items.children(it.id).map((k) => k.text)].map(norm).join(' ');
@@ -246,6 +256,10 @@
       // Con el filtro de tipo, solo los grupos que pueden tener ese tipo (en una nota solo hay tareas)
       const groups = ['inbox', 'nota', 'ideas', 'rutinas'].filter((g) => this.filters.type === 'all' || TYPE_GROUPS[this.filters.type]?.includes(g));
       if (this.filters.type === 'all' && this.filters.status !== 'done' && !this.filters.q && !this.filters.category) groups.push('calendario');
+      if (this.grupos) {  // lista de grupos o función (grupo, cuántos tiene) → si se pinta
+        const ok = typeof this.grupos === 'function' ? (g) => this.grupos(g, g === 'calendario' ? 0 : this.topOf(g).length) : (g) => this.grupos.includes(g);
+        groups.splice(0, groups.length, ...groups.filter(ok));
+      }
       const pintar = () => {
         this.root.innerHTML = groups.map((g) => (g === 'calendario' ? this.eventsHTML() : this.groupHTML(g))).join('')
           + `<datalist id="il-cats-${this.variant}">${this.categories().map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`;
@@ -352,17 +366,18 @@
       if (g === 'nota') body = this.notesHTML(items);
       else if ((g === 'inbox' || g === 'ideas') && ['universidad', 'proyectos'].includes(this.filters.contexto) && !this.filters.asignatura && !this.filters.proyecto) body = this.byContainerHTML(g, items, emptyText);
       else if (g === 'rutinas') body = this.routinesTodayHTML() + this.listHTML(items.sort((a, b) => (b.today - a.today) || (a.due_time || '99').localeCompare(b.due_time || '99')), { target: g }, emptyText);
+      else if (this.subgrupos?.grupo === g && (this.subgrupos.activo?.(this) ?? true)) body = this.subgruposHTML(g, items, emptyText);
       else body = this.listHTML(items, { target: g }, emptyText);
       return `<section class="il-group" data-group="${g}" aria-labelledby="il-h-${this.variant}-${g}">
         <header class="il-group-head">
-          ${this.foldBtn(key, meta.title, open)}
-          <span class="col-icon" data-kind="${g}" aria-hidden="true">${icon(meta.icon, 'icon-sm')}</span>
-          <h2 id="il-h-${this.variant}-${g}">${meta.title}</h2>
+          ${this.foldBtn(key, this.titulos[g] || meta.title, open)}
+          <span class="col-icon" data-kind="${g}" aria-hidden="true">${icon(this.iconos[g] || meta.icon, 'icon-sm')}</span>
+          <h2 id="il-h-${this.variant}-${g}">${esc(this.titulos[g] || meta.title)}</h2>
           <span class="badge tabular" data-count="${g}">${this.contar(items)}</span>
           <span class="grow"></span>
           ${g === 'rutinas' ? `<a class="btn btn-ghost btn-sm" href="/rutinas" title="Tus rutinas como la línea del día">${icon('calendar-clock', 'icon-sm')}<span class="hide-mobile">Ver el día</span></a>` : ''}
           ${g === 'rutinas' ? `<button type="button" class="btn btn-ghost btn-sm" data-act="routine-templates" title="Crear una rutina desde una plantilla">${icon('layout-template', 'icon-sm')}<span class="hide-mobile">Plantillas</span></button>` : ''}
-          ${items.length ? `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="select-group" data-group="${g}" aria-label="Seleccionar todo en ${esc(meta.title)}" title="Seleccionar todo el grupo para copiar o editar a la vez">${icon('list-checks', 'icon-sm')}</button>` : ''}
+          ${items.length ? `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="select-group" data-group="${g}" aria-label="Seleccionar todo en ${esc(this.titulos[g] || meta.title)}" title="Seleccionar todo el grupo para copiar o editar a la vez">${icon('list-checks', 'icon-sm')}</button>` : ''}
           ${g !== 'nota' ? `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="add-to" data-type="${Items.typeFor(g)}" aria-label="Nueva ${Items.typeFor(g)}" title="Nueva ${Items.typeFor(g)}">${icon('plus', 'icon-sm')}</button>` : ''}
         </header>
         <div class="il-group-body" ${open ? '' : 'hidden'}>${body}</div>
@@ -489,9 +504,27 @@
       </div>`;
     }
 
-    listHTML(items, { target, note = '', where = '' }, emptyText) {
-      return `<ul class="il-list" data-zone data-target="${target}" ${note ? `data-note="${esc(note)}"` : ''} ${where ? `data-where="${esc(where)}"` : ''} data-empty="${esc(emptyText || DROP_HINT[target])}"
-        aria-label="${esc(GROUP_META[target].title)}">${items.map((it) => this.itemHTML(it)).join('')}</ul>`;
+    listHTML(items, { target, note = '', where = '', sub = null, label = '' }, emptyText) {
+      return `<ul class="il-list" data-zone data-target="${target}" ${note ? `data-note="${esc(note)}"` : ''} ${where ? `data-where="${esc(where)}"` : ''} ${sub != null ? `data-sub="${esc(sub)}"` : ''} data-empty="${esc(emptyText || DROP_HINT[target])}"
+        aria-label="${esc(label || GROUP_META[target].title)}">${items.map((it) => this.itemHTML(it)).join('')}</ul>`;
+    }
+
+    // Un bloque con cabecera por subgrupo (plegable), como las versiones de «Por versión»
+    subgruposHTML(g, items, emptyText) {
+      const sg = this.subgrupos;
+      const subs = sg.lista().map((x) => {
+        const de = items.filter((i) => String(sg.de(i)) === String(x.key));
+        return { ...x, items: sg.orden ? de.sort(sg.orden) : de };
+      }).filter((x) => x.items.length || x.siempre);
+      if (!subs.length) return `<p class="il-empty">${esc(emptyText || '')}</p>`;
+      return subs.map((x) => {
+        const key = `${this.variant}:s:${g}:${x.key}`;
+        const open = !folded[key];
+        return `<div class="il-cat il-subgroup" data-sub="${esc(x.key)}">
+          <div class="il-cat-head">${this.foldBtn(key, x.titulo, open)}${icon(x.icono || 'milestone', 'icon-sm il-sub-icon')}<h3>${esc(x.titulo)}</h3>
+            <span class="badge tabular">${this.contar(x.items)}</span>${x.meta ? `<span class="tiny muted tabular">${esc(x.meta)}</span>` : ''}</div>
+          <div class="il-cat-body" ${open ? '' : 'hidden'}>${this.listHTML(x.items, { target: g, sub: x.key, label: x.titulo }, x.vacio || sg.vacio || 'Suelta aquí para pasarla a esta versión')}</div></div>`;
+      }).join('');
     }
 
     // Mapas de hábito de las rutinas (Mov.heatmap): la ola de entrada solo la primera vez que se ve cada uno
@@ -534,7 +567,7 @@
       if (it.due_date) {
         const late = !it.done && it.due_date < today();
         // Se cambia en el sitio (P-3): «vie 11:00», «mañana», «11» (solo la hora) o vacío para quitarla
-        meta.push(`<button type="button" class="il-chip il-due no-drag${late ? ' is-late' : it.due_date === today() ? ' is-today' : ''}" data-act="edit-when" title="Cambiar la fecha o la hora (en el calendario: ⋯ → Ver en el calendario)">${icon(it.due_time ? 'calendar-clock' : 'calendar', 'icon-sm')}<time datetime="${it.due_date}">${it.due_date === today() ? 'Hoy' : formatDue(it.due_date)}${it.due_time ? ` ${it.due_time}` : ''}</time>${it.due_time && it.duration_min ? ` · ${it.duration_min} min` : ''}</button>`);
+        meta.push(`<button type="button" class="il-chip il-due no-drag${late ? ' is-late' : it.due_date === today() ? ' is-today' : ''}" data-act="edit-when" title="${it.limite ? 'Fecha límite: hazla antes de ese día. ' : ''}Cambiar la fecha o la hora (en el calendario: ⋯ → Ver en el calendario)">${icon(it.limite ? 'hourglass' : it.due_time ? 'calendar-clock' : 'calendar', 'icon-sm')}${it.limite ? `<span class="il-due-pre">Antes ${it.due_date === today() ? 'de' : 'del'} </span>` : ''}<time datetime="${it.due_date}">${it.due_date === today() ? (it.limite ? 'hoy' : 'Hoy') : formatDue(it.due_date)}${it.due_time ? ` ${it.due_time}` : ''}</time>${it.due_time && it.duration_min ? ` · ${it.duration_min} min` : ''}</button>`);
       }
       // La asignatura o el proyecto, salvo donde ya lo dice el subgrupo o la vista
       const inSubgroup = ['universidad', 'proyectos'].includes(this.filters.contexto) && ['inbox', 'ideas'].includes(it.origin);
@@ -620,9 +653,9 @@
         <textarea id="${id}" name="text" class="textarea" rows="${Math.min(6, Math.max(2, it.text.split('\n').length, Math.ceil(it.text.length / 70)))}" maxlength="20000">${esc(it.text)}</textarea>
         <div class="il-editor-fields">
           <div class="segmented" role="group" aria-label="Tipo" ${lockType ? `title="${esc(lockType)}"` : ''}>
-            <button type="button" data-ed-type="tarea" aria-pressed="${it.type === 'tarea'}" ${lockType ? 'disabled' : ''}>${icon('square-check', 'icon-sm')}Tarea</button>
-            <button type="button" data-ed-type="idea" aria-pressed="${it.type === 'idea'}" ${lockType ? 'disabled' : ''}>${icon('lightbulb', 'icon-sm')}Idea</button>
-            <button type="button" data-ed-type="rutina" aria-pressed="${it.type === 'rutina'}" ${lockType ? 'disabled' : ''}>${icon('repeat', 'icon-sm')}Rutina</button>
+            <button type="button" data-ed-type="tarea" title="Tarea" aria-pressed="${it.type === 'tarea'}" ${lockType ? 'disabled' : ''}>${icon('square-check', 'icon-sm')}Tarea</button>
+            <button type="button" data-ed-type="idea" title="Idea" aria-pressed="${it.type === 'idea'}" ${lockType ? 'disabled' : ''}>${icon('lightbulb', 'icon-sm')}Idea</button>
+            <button type="button" data-ed-type="rutina" title="Rutina" aria-pressed="${it.type === 'rutina'}" ${lockType ? 'disabled' : ''}>${icon('repeat', 'icon-sm')}Rutina</button>
           </div>
           ${edField('tag', 'Categoría', `<input name="category" list="il-cats-${this.variant}" maxlength="60" value="${esc(isNote ? it.note_category || '' : it.category || '')}" ${isNote ? 'disabled title="La de su nota"' : ''} placeholder="Categoría">`, 'is-wide')}
           ${it.asignatura_id || it.contexto === 'universidad' ? edField('flag', 'Tipo en la universidad', `<select name="uni_tipo"><option value="">Normal</option>
@@ -631,7 +664,8 @@
           ${it.proyecto_id ? edField('milestone', 'Versión objetivo', `<select name="version_id"><option value="">Sin versión</option>${Ctx.data.versiones.filter((v) => v.proyecto_id === it.proyecto_id && (v.estado === 'abierta' || v.id === it.version_id)).map((v) => `<option value="${v.id}" ${v.id === it.version_id ? 'selected' : ''}>${esc(v.nombre)}</option>`).join('')}</select>`) : ''}
           ${edField('flag', 'Prioridad', `<select name="priority"><option value="">Prioridad</option>
               ${Object.entries(Items.PRIO).map(([k, v]) => `<option value="${k}" ${it.priority === k ? 'selected' : ''}>${v.replace('Prioridad ', '')}</option>`).join('')}</select>`)}
-          ${isStep || it.type === 'rutina' ? '' : edField('calendar', 'Fecha', `<input type="date" name="due_date" value="${esc(it.due_date || '')}">`)}
+          ${isStep || it.type === 'rutina' ? '' : `<div class="il-ed is-date" title="Fecha"><label class="il-ed-in"><span class="sr-only">Fecha</span>${icon('calendar', 'icon-sm')}<input type="date" name="due_date" value="${esc(it.due_date || '')}"></label>
+            <label class="il-ed-limite" title="Fecha límite: hacerla antes de ese día, no ese día"><input type="checkbox" name="limite" class="sr-only" ${it.limite ? 'checked' : ''}><span class="sr-only">Fecha límite</span>${icon('hourglass', 'icon-sm')}</label></div>`}
           ${edField('clock', 'Hora', `<input type="time" name="due_time" value="${esc(it.due_time || '')}">`, 'is-time')}
           ${edField('timer', 'Duración en minutos', `<input type="number" name="duration_min" min="${it.type === 'rutina' ? 1 : 5}" max="1440" step="${it.type === 'rutina' ? 1 : 5}" value="${it.duration_min || ''}" placeholder="${isStep ? 10 : it.type === 'rutina' ? 30 : 60}"><span class="il-ed-unit" aria-hidden="true">min</span>`, 'is-short')}
           ${!isStep && it.type === 'rutina' ? dayPicker({ rule: it.repeat || { freq: 'daily' }, legend: 'Se repite', note: everyNote(it.repeat, it.repeat_text || '') }) : ''}
@@ -650,7 +684,7 @@
     /* ---------- Arrastre ---------- */
     destOf(list) {
       const parent = list.dataset.parent ? Number(list.dataset.parent) : null;
-      return { target: list.dataset.target, note_id: list.dataset.note || null, parent_id: parent, where: list.dataset.where || null };
+      return { target: list.dataset.target, note_id: list.dataset.note || null, parent_id: parent, where: list.dataset.where || null, sub: list.dataset.sub ?? null };
     }
 
     wireSortables() {
@@ -660,15 +694,16 @@
         const label = isKids ? `los pasos de «${(Items.get(dest.parent_id)?.text || '').slice(0, 30)}»`
           : dest.note_id ? `la nota «${list.closest('.il-note')?.querySelector('.il-note-title span')?.textContent || ''}»` : GROUP_META[dest.target].title;
         Sortable.create(list, {
-          group: 'items', items: '.il-item', handle: '[data-drag-handle]', keyboard: !isKids, label,
+          group: 'items', items: '.il-item', handle: '[data-drag-handle]', keyboard: !isKids, label, libre: isKids ? null : this.libre,
           nest: isKids ? null : (li) => li.querySelector(':scope > .il-children'), nestRow: ':scope > .il-row',
           id: (el) => el.dataset.id, data: dest,
           ghost: isKids ? null : (clone, li) => this.fillGhost(clone, li),
           accepts: (ctx) => Items.moveError(Number(ctx.id), ctx.to.data),
           onDrop: async (ctx) => {
-            const { where, ...dest } = ctx.to.data;
+            const { where, sub, ...dest } = ctx.to.data;
             const id = Number(ctx.id);
             await Items.move(id, { ...dest, before_id: ctx.beforeId ? Number(ctx.beforeId) : null });
+            if (sub != null && sub !== ctx.from.data.sub) await this.subgrupos?.alSoltar(id, sub, ctx.from.data.sub);  // a otra versión, a otro día…
             const it = Items.get(id);  // otro subgrupo de Universidad o Proyectos: cambia de asignatura o proyecto
             if (where && it && !it.parent_id && it.origin !== 'nota' && Ctx.whereOf(it) !== where) await Items.update(id, Ctx.whereToPatch(where));
           },
@@ -733,6 +768,7 @@
       if (f.peso && f.peso.value !== String(it.peso ?? '')) patch.peso = f.peso.value === '' ? -1 : Number(f.peso.value);
       if (f.version_id && f.version_id.value !== String(it.version_id || '')) patch.version_id = Number(f.version_id.value) || 0;
       if (f.due_date && f.due_date.value !== (it.due_date || '')) patch.due_date = f.due_date.value;
+      if (f.limite && f.limite.checked !== !!it.limite) patch.limite = f.limite.checked;
       if (f.due_time && f.due_time.value !== (it.due_time || '')) patch.due_time = f.due_time.value;
       const dur = parseInt(f.duration_min.value, 10) || 0;
       if (dur !== (it.duration_min || 0)) patch.duration_min = dur;
@@ -1021,7 +1057,7 @@
       const actEl = e.target.closest('[data-act]');
       const act = actEl?.dataset.act;
       if (act === 'select-group') { this.selectWhere(`.il-group[data-group="${actEl.dataset.group}"] .il-item`); return; }
-      if (act === 'add-to') { openQuickAdd(actEl.dataset.type, actEl.dataset.where || (this.filters.asignatura ? `a:${this.filters.asignatura}` : this.filters.proyecto ? `p:${this.filters.proyecto}` : '')); return; }
+      if (act === 'add-to') { openQuickAdd(actEl.dataset.type, actEl.dataset.where || (this.filters.asignatura ? `a:${this.filters.asignatura}` : this.filters.proyecto ? `p:${this.filters.proyecto}` : !this.followCtx && this.filters.contexto !== 'todo' ? this.filters.contexto : '')); return; }
       if (act === 'add-note') { this.startAdd(`note:${actEl.dataset.note}`); return; }
       if (act === 'routine-templates') { Plantillas.open({ tab: 'rutina' }); return; }
       if (act === 'run-routine' && actEl.dataset.run) { Routines.run(Number(actEl.dataset.run)); return; }
@@ -1087,16 +1123,16 @@
     // La fecha y la hora en el sitio, escribiendo como en la captura: «vie 11:00 30m», «mañana», «11» o nada
     editWhen(it, el) {
       const [y, m, d] = it.due_date.split('-');
-      const value = `${d}/${m}${y !== String(new Date().getFullYear()) ? `/${y}` : ''}${it.due_time ? ` ${it.due_time}` : ''}${it.due_time && it.duration_min ? ` ${it.duration_min}m` : ''}`;
+      const value = `${it.limite ? 'antes del ' : ''}${d}/${m}${y !== String(new Date().getFullYear()) ? `/${y}` : ''}${it.due_time ? ` ${it.due_time}` : ''}${it.due_time && it.duration_min ? ` ${it.duration_min}m` : ''}`;
       Rapido.inline(el, {
-        value, label: `Fecha y hora de «${it.text.split('\n')[0].slice(0, 60)}» (p. ej. vie 11:00 30m; vacío la quita)`, width: '12em',
+        value, label: `Fecha y hora de «${it.text.split('\n')[0].slice(0, 60)}» (p. ej. vie 11:00 30m, «antes del vie»; vacío la quita)`, width: '14em',
         onSave: async (v) => {
           if (!v) { await Items.update(it.id, { due_date: '', due_time: '' }); return; }
           const time = parseTime(v);
           if (time) { await Items.update(it.id, { due_time: time }); return; }  // «11», «11:30»: solo la hora
           const r = await api('/api/capture', { method: 'POST', body: { text: `t: x ${v}`, dry_run: true }, quiet: true });
           if (!r.preview?.due_date) { toast(`No entiendo «${v}»: prueba con «vie 11:00» o «20/11»`, { type: 'info' }); throw new Error('no'); }
-          await Items.update(it.id, { due_date: r.preview.due_date, due_time: r.preview.due_time || '', ...(r.preview.duration_min ? { duration_min: r.preview.duration_min } : {}) });
+          await Items.update(it.id, { due_date: r.preview.due_date, due_time: r.preview.due_time || '', limite: !!r.preview.limite, ...(r.preview.duration_min ? { duration_min: r.preview.duration_min } : {}) });
         },
       });
     }
@@ -1166,7 +1202,7 @@
       return;
     }
     document.getElementById('captureForm')?.setType?.(type);
-    openCapture();
+    openCapture('', { modal: true });
   }
 
   /* ---------- Llevar a una nota (existente o nueva) ---------- */

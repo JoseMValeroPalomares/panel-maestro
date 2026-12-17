@@ -1,4 +1,4 @@
-"""API del grafo: nodos y enlaces de las notas (tags, cifrado, repaso y flashcards pendientes) y su disposición."""
+"""API del grafo: nodos y enlaces de las notas (cifrado, repaso y flashcards pendientes) y su disposición."""
 
 import json
 import time
@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from app import graph_layout
 from app.database import get_db
+from app.enlaces import aristas, resolutor
 from app.notes_core import split_category_path
 
 router = APIRouter()
@@ -35,7 +36,7 @@ class GraphLayout(BaseModel):
 @router.get("/api/graph")
 def get_graph():
     with get_db() as conn:
-        notes = conn.execute("SELECT id, title, category, status, tags, encrypted, last_reviewed FROM notes").fetchall()
+        notes = conn.execute("SELECT id, title, category, status, encrypted, last_reviewed FROM notes").fetchall()
         positions = {
             row["id"]: {"x": row["x"], "y": row["y"], "fijado": bool(row["fijado"])}
             for row in conn.execute("SELECT id, x, y, fijado FROM graph_nodes").fetchall()
@@ -91,7 +92,6 @@ def get_graph():
                     "type": "note",
                     "group": parts[0],
                     "status": note["status"],
-                    "tags": note["tags"] or "",
                     "encrypted": bool(note["encrypted"]),
                     "last_reviewed": note["last_reviewed"] or 0,
                     "due_flashcards": due_counts.get(note["id"], 0),
@@ -109,11 +109,8 @@ def get_graph():
                 }
             )
 
-        note_ids = {n["id"] for n in nodes if n.get("type") == "note"}
-        raw_edges = conn.execute("SELECT id, source, target, type FROM graph_edges").fetchall()
-        for row in raw_edges:
-            if row["source"] in note_ids and row["target"] in note_ids:
-                edges.append({"id": row["id"], "from": row["source"], "to": row["target"], "type": row["type"]})
+        for a in aristas(conn):  # con el destino resuelto: «[[neurotransmisor]]» une con «Neurotransmisores»
+            edges.append({"id": a["id"], "from": a["source"], "to": a["target"], "type": a["type"]})
 
     return {"nodes": nodes, "edges": edges, "hay_deshacer": hay_deshacer}
 
@@ -214,6 +211,10 @@ def add_manual_edge(edge: EdgeData):
 @router.delete("/api/graph/edges")
 def delete_edge(edge: EdgeData):
     with get_db() as conn:
-        conn.execute("DELETE FROM graph_edges WHERE source = ? AND target = ?", (edge.source, edge.target))
-        conn.commit()
+        busca = resolutor(conn)  # la fila puede guardar el enlace como se escribió, no el id
+        filas = conn.execute("SELECT id, target FROM graph_edges WHERE source = ?", (edge.source,)).fetchall()
+        conn.executemany(
+            "DELETE FROM graph_edges WHERE id = ?",
+            [(r["id"],) for r in filas if r["target"] == edge.target or busca(r["target"]) == edge.target],
+        )
     return {"status": "success"}

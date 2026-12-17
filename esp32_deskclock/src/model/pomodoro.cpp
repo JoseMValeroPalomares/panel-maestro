@@ -1,7 +1,9 @@
 #include "pomodoro.h"
 
 #include <ArduinoJson.h>
+#include <string.h>
 
+#include "../core/util.h"
 #include "../platform/platform.h"
 
 namespace pomodoro {
@@ -14,6 +16,7 @@ static uint32_t startMs = 0, elapsedBefore = 0;
 static bool finishedFlag = false;
 static Phase finishedPhase = WORK;
 static uint8_t motivationIdx = 0;
+static char what[40] = "";
 
 static const char* const MOTIVATION[] = {"Tú puedes", "Un paso más", "Sigue así", "Vas genial", "A por ello",
                                          "Ya casi", "Concéntrate", "Buen ritmo", "Constancia", "Paso a paso"};
@@ -100,6 +103,50 @@ void setMinutes(int w, int b) {
   prefSet("work_min", work);
   prefSet("break_min", brk);
   broadcastState();
+}
+
+const char* title() { return what; }
+
+void adopt(const char* run, const char* phase, int w, int b, uint32_t remaining, const char* t) {
+  const Run r = strcmp(run, "running") == 0 ? RUNNING : strcmp(run, "paused") == 0 ? PAUSED : STOPPED;
+  const Phase p = strcmp(phase, "break") == 0 ? BREAK : WORK;
+  copyStr(what, r == STOPPED ? "" : t, sizeof what);
+  if (r == STOPPED) {
+    if (state != STOPPED) { state = STOPPED; ph = WORK; elapsedBefore = 0; }
+    return;
+  }
+  w = w < 1 ? 1 : w > 180 ? 180 : w;
+  b = b < 1 ? 1 : b > 60 ? 60 : b;
+  if (w != work || b != brk) {  // a la NVS solo si cambia (la flash se gasta)
+    work = (uint16_t)w;
+    brk = (uint16_t)b;
+    prefSet("work_min", work);
+    prefSet("break_min", brk);
+  }
+  if (state == RUNNING && p != ph) {  // el panel cambió de fase antes que el reloj de aquí: mismo aviso
+    finishedPhase = ph;
+    finishedFlag = true;
+    if (ph == WORK) registerStudy();
+  }
+  if (state == STOPPED && r == RUNNING)
+    motivationIdx = (uint8_t)(nowMs() % (sizeof MOTIVATION / sizeof MOTIVATION[0]));
+  ph = p;
+  state = r;
+  const uint32_t total = totalSec();
+  const uint32_t left = remaining > total ? total : remaining;
+  elapsedBefore = (total - left) * 1000;
+  startMs = nowMs();
+}
+
+void broadcastAction(const char* action) {
+  JsonDocument doc;
+  doc["type"] = "pomodoro_action";
+  doc["action"] = action;
+  doc["run_state"] = state == RUNNING ? "running" : state == PAUSED ? "paused" : "stopped";
+  doc["work_min"] = work;
+  doc["break_min"] = brk;
+  char buf[160];
+  netBroadcast(buf, serializeJson(doc, buf, sizeof buf));
 }
 
 void broadcastState() {

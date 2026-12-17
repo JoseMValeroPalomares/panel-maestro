@@ -201,4 +201,5 @@ def test_el_latido_llega_a_la_red(con_placa):
 def test_estado_dice_por_donde_entrar(client, con_placa):
     body = client.get("/estudio/api/esp32-status?check=0").json()
     assert body["ws_path"] == "/estudio/ws" and body["host"] == "192.168.1.35"
-    assert "192.168.1.35" in client.get("/estudio/").text
+    r = client.get("/estudio/", follow_redirects=False)  # la página ya no existe: lleva a Hoy
+    assert r.status_code == 307 and r.headers["location"] == "/hoy"

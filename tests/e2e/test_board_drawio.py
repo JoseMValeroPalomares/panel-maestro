@@ -53,7 +53,7 @@ def test_1_paleta_clic_arrastrar_y_mis_plantillas(page, server, api):
     _open(page, server, bid)
     page.locator("#paneTabPlantilla").click()
     assert page.locator("#panePlantilla").is_visible()
-    assert page.locator("#shapePalette .shape-tile").count() == 9
+    assert page.locator("#shapePalette .shape-tile").count() == 10
     # clic: en el centro de la vista
     page.locator(".shape-tile[data-shape=diamond]").click()
     n = doc(page)["nodes"][-1]
@@ -507,7 +507,8 @@ def test_capturas(browser, server, api, w, h):
     page.on("pageerror", lambda e: errors.append(str(e)))
     try:
         page.add_init_script(
-            f"localStorage.setItem('board-current', '{bid}'); localStorage.removeItem('board-view:{bid}'); localStorage.setItem('inbox-sidebar', 'open');"
+            f"localStorage.setItem('board-current', '{bid}'); localStorage.removeItem('board-view:{bid}');"
+            "localStorage.setItem('inbox-sidebar', 'open'); localStorage.setItem('board-props', 'open');"
         )
         page.goto(server + "/inbox")
         page.wait_for_load_state("networkidle")
@@ -535,14 +536,12 @@ def test_capturas(browser, server, api, w, h):
         if SHOTS:
             Path(SHOTS).mkdir(parents=True, exist_ok=True)
             page.screenshot(path=f"{SHOTS}/tablero-{w}.png")
-            if mobile:  # la hoja con la paleta
-                page.click("#btnSidebar")
-                page.wait_for_timeout(450)
-                page.locator("#colPlantilla").scroll_into_view_if_needed()
-                page.screenshot(path=f"{SHOTS}/tablero-{w}-paleta.png")
-            else:
-                page.locator("#colPlantilla").scroll_into_view_if_needed()
-                page.screenshot(path=f"{SHOTS}/tablero-{w}-paleta.png")
+        if mobile:  # la hoja con la paleta
+            page.click("#btnSidebar")
+        page.locator("#paneTabPlantilla").click()
+        page.locator("#panePlantilla").wait_for(state="visible")
+        if SHOTS:
+            page.screenshot(path=f"{SHOTS}/tablero-{w}-paleta.png")
         assert not errors, errors
     finally:
         ctx.close()

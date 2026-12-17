@@ -130,3 +130,13 @@
   background: linear-gradient(to right, color-mix(in srgb, var(--tile-rutinas) 22%, transparent) var(--rail, 0%), color-mix(in srgb, var(--tile-rutinas) 8%, transparent) var(--rail, 0%));
   transition: background 900ms var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .rp-rail::after, .rp-step.is-live .rp-row { transition: none; } }
+
+/* Semana tipo (rutinas.js: loadSemana): el calendario de la semana solo con las rutinas */
+.rt-semana { padding: 0; overflow: hidden; }
+.rt-semana-btn { gap: 6px; }
+@media (max-width: 767px) {
+  .rp-days > .rt-semana-btn { flex: 0 0 auto; min-width: 40px; padding-inline: 10px; }
+  .rt-semana-btn span { display: none; }
+  .rt-semana .cal-ev .cal-time { display: none; }  /* en 7 columnas estrechas, solo el nombre */
+}
+.rt-is-semana .rp-page { max-width: 1180px; }

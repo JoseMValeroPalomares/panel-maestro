@@ -20,7 +20,7 @@
   const DIAS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
   const HOME_TABS = [['asignaturas', 'Asignaturas', 'school'], ['entregas', 'Entregas y exámenes', 'flag'], ['horario', 'Horario', 'calendar-clock'], ['tareas', 'Tareas', 'list-todo']];
   const ASIG_TABS = [['temas', 'Temas', 'book-open'], ['practicas', 'Prácticas', 'flask-conical'], ['ejercicios', 'Ejercicios', 'pencil-ruler'],
-    ['entregas', 'Entregas y exámenes', 'flag'], ['horario', 'Horario', 'calendar-clock'], ['tareas', 'Tareas', 'list-todo']];
+    ['entregas', 'Entregas y exámenes', 'flag'], ['horario', 'Horario', 'calendar-clock'], ['tareas', 'Tareas', 'list-todo'], ['cuaderno', 'Cuaderno', 'notebook-text']];
 
   let V = { asignaturas: [], temas: [], raiz: '', raiz_ok: false };
   let R = { clases_hoy: [], proximas: [], medias: {} };
@@ -221,8 +221,18 @@
   });
   document.addEventListener('click', (e) => { const g = e.target.closest('[data-goto-tab]'); if (g) setTab(g.dataset.gotoTab); });
 
+  // Cuaderno de la asignatura (cuaderno.js): se conserva al cambiar de pestaña; al salir, se guarda lo pendiente
+  let cuad = null;
+  function renderCuaderno(content) {
+    const a = V.asignaturas.find((x) => x.id === asigFilter);
+    if (!a) return;
+    if (cuad && cuad.id === a.id) { cuad.poner(content); return; }
+    cuad?.destruir();
+    cuad = Cuaderno.mount(content, { tipo: 'asignatura', id: a.id, titulo: a.nombre });
+  }
   function render() {
     const content = $('uniContent');
+    if (tab !== 'cuaderno') cuad?.guardar();
     $('uniTareas').hidden = tab !== 'tareas';
     content.hidden = tab === 'tareas';
     if (tab === 'tareas') return renderTareas();
@@ -239,6 +249,7 @@
     else if (tab === 'ejercicios') window.UniEjercicios?.render(content);
     else if (tab === 'entregas') renderEntregas(content);
     else if (tab === 'horario') renderHorario(content);
+    else if (tab === 'cuaderno') renderCuaderno(content);
   }
 
   /* ---------- Portada: una tarjeta por asignatura (como Proyectos) ---------- */
@@ -338,11 +349,12 @@
   function tile(f) {
     const pct = f.pagina && f.paginas ? Math.round((100 * f.pagina) / f.paginas) : 0;
     const ext = (f.ext || 'doc').toUpperCase().slice(0, 4);
-    const inner = `<span class="uni-tile-ext" data-ext="${esc(f.ext || '')}">${icon(f.falta ? 'file-x' : 'file-text')}<span>${esc(ext)}</span></span>
+    const html = f.ext === 'html' || f.ext === 'htm';
+    const inner = `<span class="uni-tile-ext" data-ext="${esc(f.ext || '')}">${icon(f.falta ? 'file-x' : html ? 'globe' : 'file-text')}<span>${esc(ext)}</span></span>
       <span class="uni-tile-name">${esc(sinExt(f.nombre))}</span>
-      ${f.pagina ? `<span class="uni-tile-foot"><span class="uni-bar" aria-hidden="true"><span style="width:${pct}%"></span></span><span class="tiny tabular">p. ${f.pagina}${f.paginas ? `/${f.paginas}` : ''}</span></span>`
+      ${f.pagina ? `<span class="uni-tile-foot">${f.anotado ? `<span class="uni-tile-anot" title="Tiene anotaciones">${icon('highlighter', 'icon-sm')}</span>` : ''}<span class="uni-bar" aria-hidden="true"><span style="width:${pct}%"></span></span><span class="tiny tabular">p. ${f.pagina}${f.paginas ? `/${f.paginas}` : ''}</span></span>`
         : f.fuera || f.tema_manual ? `<span class="uni-tile-foot tiny muted" title="${f.fuera ? 'Vinculado desde otra carpeta' : 'Puesto en este tema a mano o por su número'}">${icon('link-2', 'icon-sm')}${f.fuera ? 'Otra carpeta' : 'Vinculado'}</span>` : ''}`;
-    const label = `${f.visor ? 'Leer' : 'Abrir'} «${f.nombre}»${f.pagina ? `, ibas por la página ${f.pagina}` : ''}`;
+    const label = `${f.visor ? 'Leer' : html ? 'Abrir en otra pestaña' : 'Abrir'} «${f.nombre}»${f.pagina ? `, ibas por la página ${f.pagina}` : ''}${f.anotado ? ', con anotaciones' : ''}`;
     const main = f.falta ? `<span class="uni-tile-main" title="${esc(f.nombre)} (no encontrado)">${inner}</span>`
       : f.visor ? `<button type="button" class="uni-tile-main" data-ver="${f.id}" title="${esc(f.nombre)}" aria-label="${esc(label)}">${inner}</button>`
         : `<a class="uni-tile-main" href="${PdfVisor.url(f.id)}" target="_blank" rel="noopener" title="${esc(f.nombre)}" aria-label="${esc(label)}">${inner}</a>`;
@@ -790,13 +802,59 @@
   }
 
   /* ---------- Tareas (la lista común, fija en Universidad) ---------- */
+  // Lista, cuadrícula (la «vista de la R» de Tareas, rejilla.js) o, en una asignatura, esquema: secciones (temas,
+  // bloques…) con tareas y subtareas (esquema.js). R alterna lista ↔ cuadrícula.
+  const TVISTA = 'universidad.tareas-vista';
+  let esqView = null, esqAsig = 0;
+  const rejilla = Rejilla.crear({
+    host: () => $('uniItemList'), activa: () => $('uniTareas').classList.contains('is-matrix') && !$('uniItemList').hidden,
+    clave: 'tareas-sizes', listas: '.il-list', tarjetas: '.il-list > .il-item', existe: (id) => !!Items.get(Number(id)),
+    ambito: () => `a${asigFilter || 0}`,
+  });
+  rejilla.init();
+  const tvista = () => { const v = Prefs.get(TVISTA, 'lista'); return v === 'esquema' && !asigFilter ? 'lista' : ['lista', 'cuadricula', 'esquema'].includes(v) ? v : 'lista'; };
+  function pintarTVista() {
+    const v = tvista(), esquema = v === 'esquema';
+    document.querySelector('[data-uni-tvista="esquema"]').hidden = !asigFilter;
+    document.querySelectorAll('[data-uni-tvista]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.uniTvista === v)));
+    $('uniTareas').classList.toggle('is-matrix', v === 'cuadricula');
+    $('uniItemList').hidden = esquema;
+    $('uniCapture').hidden = esquema;
+    $('uniEsquema').hidden = !esquema;
+    if (esquema && (!esqView || esqAsig !== asigFilter)) {
+      esqView?.destruir();
+      esqAsig = asigFilter;
+      esqView = Esquema.mount($('uniEsquema'), { asignatura_id: asigFilter });
+    } else if (!esquema && esqView) { esqView.destruir(); esqView = null; esqAsig = 0; }
+    rejilla.layout();
+    return esquema;
+  }
+  function setTVista(v) { Prefs.set(TVISTA, v); renderTareas(); }
+  $('uniTVista').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-uni-tvista]');
+    if (b) setTVista(b.dataset.uniTvista);
+  });
+  // R: Lista → Cuadrícula → Esquema en rueda (Mayús + R, al revés); sin cuadrícula en el móvil y sin esquema fuera de una asignatura
+  const modosT = () => ['lista', 'cuadricula', 'esquema'].filter((m) => (m !== 'cuadricula' || Rejilla.ancho()) && (m !== 'esquema' || asigFilter));
+  Rejilla.teclaR((dir) => {
+    const v = Rejilla.rueda(modosT(), tvista(), dir);
+    setTVista(v);
+    toast(`Vista: ${{ lista: 'Lista', cuadricula: 'Cuadrícula', esquema: 'Esquema' }[v]}`, { type: 'info', duration: 1200 });
+  }, { cuando: () => tab === 'tareas', movil: true });
   function renderTareas() {
+    if (pintarTVista()) return;
     const where = $('uniCaptureWhere');
     where.innerHTML = `<option value="universidad">Universidad (sin asignatura)</option>${activas().map((a) => `<option value="a:${a.id}" ${a.id === asigFilter ? 'selected' : ''}>${esc(a.codigo)}</option>`).join('')}`;
+    // En una asignatura: sus tareas e ideas (y las casillas de notas, si las hay); sin rutinas ni próximos eventos
+    const grupos = asigFilter ? (g, n) => g === 'inbox' || g === 'ideas' || (g === 'nota' && n > 0) : null;
+    const titulos = asigFilter ? { inbox: 'Tareas' } : {}, iconos = asigFilter ? { inbox: 'list-todo' } : {};
     if (!itemView) {
-      itemView = ItemList.mount($('uniItemList'), { variant: 'page', filters: { contexto: 'universidad', asignatura: asigFilter || null } });
-    } else itemView.setFilters({ asignatura: asigFilter || null });
+      itemView = ItemList.mount($('uniItemList'), { variant: 'page', grupos, titulos, iconos, filters: { contexto: 'universidad', asignatura: asigFilter || null }, onRender: rejilla.layout, menuItems: rejilla.menuItems, libre: rejilla.libre });
+    } else { Object.assign(itemView, { grupos, titulos, iconos }); itemView.setFilters({ asignatura: asigFilter || null }); }
   }
+  // «C» (captura): en la pestaña Tareas, su campo; si no, el diálogo ya con la asignatura abierta (o «Universidad»)
+  capturaAqui(() => tab === 'tareas' && enfocarCaptura($('uniCaptureText')));
+  window.capturaDonde = () => (asigFilter ? `a:${asigFilter}` : 'universidad');
   $('uniCapture').addEventListener('submit', async (e) => {
     e.preventDefault();
     const input = $('uniCaptureText');

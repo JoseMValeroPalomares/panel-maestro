@@ -1,9 +1,9 @@
 # Reloj de escritorio ESP32 (`esp32_deskclock/`)
 
 Firmware de la pantalla de estudio: reloj, música que suena en el PC, calendario sincronizado con
-iCloud, listas, pomodoro, repaso y lectura de las notas del Cerebro. Se maneja con el mando IR. El panel
+iCloud, la rutina de hoy, pomodoro, repaso y lectura de las notas del Cerebro. Se maneja con el mando IR. El panel
 (`estudio/` en la raíz del repo) se conecta a él por WebSocket como cliente y le manda la música,
-el calendario y las notas.
+el calendario, las notas, la rutina de hoy y el estado del pomodoro.
 
 ## Hardware
 
@@ -62,10 +62,10 @@ hora: sincronizada por NTP
 
 | Tecla | Qué hace |
 |---|---|
-| 1 · 2 · 3 · 4 · 5 · 0 | Reloj · Calendario · Listas · Pomodoro · Ajustes · Notas |
-| ← → | Pantalla anterior / siguiente, en el orden Reloj, Calendario, Listas, Notas, Pomodoro, Ajustes (en el calendario, día; con música, canción; leyendo una nota, la nota anterior / siguiente) |
+| 1 · 2 · 3 · 4 · 5 · 0 | Reloj · Calendario · Rutina · Pomodoro · Ajustes · Notas |
+| ← → | Pantalla anterior / siguiente, en el orden Reloj, Calendario, Rutina, Notas, Pomodoro, Ajustes (en el calendario, día; con música, canción; leyendo una nota, la nota anterior / siguiente) |
 | ↑ ↓ | Mover selección; con música, volumen; en el pomodoro parado, minutos de trabajo; leyendo una nota, desplazar el texto |
-| OK | Acción principal: play/pausa, abrir día, marcar tarea, arrancar pomodoro, abrir una nota (y, ya abierta, abrirla en el PC) |
+| OK | Acción principal: play/pausa, abrir día, marcar un paso de la rutina (opcional), arrancar pomodoro, abrir una nota (y, ya abierta, abrirla en el PC) |
 | * | Atrás: cerrar, volver a hoy, reiniciar pomodoro |
 | # | Ir al reloj |
 | 6 · 7 · 8 | Pomodoro 25+5 · 50+10 · 90+15 |
@@ -78,8 +78,8 @@ Mantener pulsada una flecha repite. Cada pantalla dibuja abajo las teclas que ti
 | Archivo | Contenido |
 |---|---|
 | `/eventos.json` | Calendario (cada evento con su `uid`, igual que en iCloud) |
-| `/listas.json` | Listas y tareas con ids; las listas del formato antiguo se migran solas sin borrarlas |
-| `/background.bin` | Fondo personalizado subido desde la web de Estudio (160×120 RGB565) |
+| `/listas.json` | Las antiguas listas de tareas (hasta 2026.11): el firmware ya no lo lee ni lo borra |
+| `/background.bin` | Fondo personalizado subido desde Ajustes → «Red y dispositivos» del panel (160×120 RGB565) |
 
 Se escriben de forma atómica (archivo temporal y renombrado); si la SD se saca, el firmware la
 vuelve a montar y sigue funcionando en memoria mientras tanto.
@@ -89,13 +89,26 @@ vuelve a montar y sigue funcionando en memoria mientras tanto.
 WebSocket en `ws://<placa>/ws`, mensajes JSON (`src/app/protocol.cpp`). El panel manda
 `nowplaying`, `review_note`, `calendar_sync_full` y, como binario, la carátula: 4 bytes de cabecera
 (ancho y alto, big-endian) + píxeles RGB565 big-endian, hasta 160×160 (`estudio/main.py` la manda a
-120×120). Una imagen de 160×120 se guarda como fondo. La web de Estudio edita el calendario por
-`uid` y las tareas por `id` (el índice se sigue aceptando). El ESP32 difunde a todos los clientes
-`cmd` (mando de música) y `open_note_request`.
+120×120). Una imagen de 160×120 se guarda como fondo. El ESP32 difunde a todos los clientes
+`cmd` (mando de música), `open_note_request`, `rutina_marcar` y `pomodoro_action`.
+
+### Rutina de hoy y pomodoro (firmware 2026.12, `estudio/dia_bridge.py`)
+
+Sustituyen a las antiguas listas de tareas (sus mensajes `checklist_*` se ignoran). El latido lleva `"rutina": 1`
+y solo entonces el panel manda:
+
+- `{"type":"rutina_dia","fecha":"AAAA-MM-DD","titulo","pasos":[{"id","t","h":"HH:MM","f":"HH:MM","ok"}]}`: la rutina
+  de hoy como guía (pantalla 3 y el «Ahora · …» del reloj). Vive en memoria; la de otro día no se enseña. OK marca o
+  desmarca un paso y la placa manda `{"type":"rutina_marcar","id","ok"}` (marcar es opcional).
+- `{"type":"pomodoro_sync","run":"running|paused|stopped","phase":"work|break","work_min","break_min","remaining_sec","titulo"}`:
+  el contador del panel en modo pomodoro (`app/contador.py`) manda; la placa lo adopta y sigue contando sola. Lo que
+  se hace con el mando en el pomodoro (OK, *, 6 · 7 · 8) sale como
+  `{"type":"pomodoro_action","action":"start_pause|reset|preset","run_state","work_min","break_min"}` y el panel lo
+  aplica al contador (empieza, pausa, sigue, cierra o cambia los minutos).
 
 La placa es siempre el **servidor**: nunca llama al panel, así que no le afecta que el panel vaya por HTTPS,
-que escuche solo en `127.0.0.1` ni que cambie de IP, y no guarda ninguna dirección del panel. La web de Estudio
-tampoco le habla directamente: entra por el puente `wss://<panel>/estudio/ws` (`estudio/main.py`).
+que escuche solo en `127.0.0.1` ni que cambie de IP, y no guarda ninguna dirección del panel. El navegador (Ajustes →
+«Red y dispositivos») tampoco le habla directamente: entra por el puente `wss://<panel>/estudio/ws` (`estudio/main.py`).
 
 **Latido** (`heartbeat`): cada 30 s, y en cuanto entra un cliente o cambia el WiFi, la placa difunde
 `{"type":"heartbeat","ip","mac","host","fw","uptime","heap","heap_min","rssi","clients","sd","reset"}`.

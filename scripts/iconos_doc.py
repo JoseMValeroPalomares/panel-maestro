@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "ICONOS.md"
-FUENTES = ["templates/*.html", "static/js/*.js", "comidas/static/js/*.js", "estudio/static/*.js", "core/templating.py"]
+FUENTES = ["templates/*.html", "static/js/*.js", "comidas/static/js/*.js", "core/templating.py"]
 PROPIOS = {p.stem for p in (ROOT / "assets" / "icons" / "propios").glob("*.svg")}
 
 # Significado fijado (navegación, tipos y los que se cambiaron en la Fase 3 para que no tuvieran dos significados)

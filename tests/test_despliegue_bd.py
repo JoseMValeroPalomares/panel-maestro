@@ -83,6 +83,7 @@ def test_uso(capsys):
 
 
 # ── scripts/desplegar.sh --comprobar: solo mira ─────────────────────────
+@pytest.mark.solo_linux
 def test_comprobar_solo_mira_y_dice_lo_que_falta(tmp_path):
     """Contra una raíz de pega: nunca prepara, para ni crea nada; marca con ✗ lo que impide desplegar."""
     import subprocess

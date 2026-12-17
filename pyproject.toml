@@ -28,6 +28,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["B011", "B017"]   # assert False y pytest.raises(Exception) valen en los tests
+"scripts/escritura/**" = ["B007", "E501", "F841", "SIM115"]   # herramientas de entrenamiento, fuera del panel
 
 [tool.ruff.lint.isort]
 known-first-party = ["app", "core", "comidas", "estudio", "scripts", "tests"]

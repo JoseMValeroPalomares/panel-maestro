@@ -11,6 +11,8 @@ Módulo de la Waybar con el contador en marcha del Panel (P-2). Solo biblioteca 
 
 Notificaciones (notify-send): al empezar algo (lo empiece quien lo empiece) y al pasar la duración prevista; una
 vez por sesión, también si la Waybar se reinicia (estado en ~/.local/state/panel-maestro/contador.json).
+En modo pomodoro (app/contador.py) cuenta hacia atrás la fase («Trabajo» / «Descanso», con la misma cuenta que el
+Panel: la fase sale del tiempo de la sesión) y avisa en cada cambio de fase.
 Sin conexión, el módulo queda vacío (la Waybar lo oculta).
 """
 
@@ -29,7 +31,7 @@ DIR = Path(__file__).resolve().parent
 REFRESCO = int(os.environ.get("PANEL_CONTADOR_REFRESCO", "30"))
 PIDS = pc.STATE / "contador.pids"  # un archivo por instancia (una por barra: una por monitor)
 VISTO = pc.STATE / "contador.json"  # {"empezada": id, "pasada": id}: lo ya notificado
-I_PLAY, I_PAUSE, I_WARN = "", "", ""
+I_PLAY, I_PAUSE, I_WARN, I_BREAK = "", "", "", ""  # el último: taza (descanso del pomodoro)
 KIND = {"tarea": "Tarea", "idea": "Idea", "rutina": "Rutina", "paso": "Paso", "libre": "Actividad libre"}
 
 
@@ -52,6 +54,16 @@ def elapsed(a: dict, offset: float, now: float | None = None) -> int:
     return max(0, int(a["segundos"] + (now - a["tramo_inicio"] if a.get("tramo_inicio") else 0)))
 
 
+def fase(pomo: dict, total: float) -> dict:
+    """La fase del pomodoro con `total` segundos de sesión (la misma cuenta que contador.fase_pomodoro)."""
+    w, b = pomo["trabajo"] * 60, pomo["descanso"] * 60
+    t = max(0.0, total - (pomo.get("desde") or 0))
+    vuelta, pos = divmod(t, w + b)
+    if pos < w:
+        return {"fase": "trabajo", "queda": int(w - pos), "vuelta": int(vuelta) + 1}
+    return {"fase": "descanso", "queda": int(w + b - pos), "vuelta": int(vuelta) + 1}
+
+
 def render(state: dict | None, offset: float = 0.0, now: float | None = None) -> dict:
     """Lo que pinta la Waybar: texto, tooltip y clase (marcha, pausa, pasado, vacio, sin-conexion)."""
     if state is None:
@@ -61,6 +73,8 @@ def render(state: dict | None, offset: float = 0.0, now: float | None = None) ->
         return {"text": "", "tooltip": "Nada en marcha", "class": ["vacio"]}
     sec = elapsed(a, offset, now)
     running = a["estado"] == "marcha"
+    if a.get("pomodoro"):
+        return _render_pomodoro(a, sec, running)
     over = bool(a.get("prevista_min") and sec > a["prevista_min"] * 60)
     icon = I_WARN if over else (I_PLAY if running else I_PAUSE)
     cls = ["marcha" if running else "pausa"] + (["pasado"] if over else [])
@@ -74,6 +88,25 @@ def render(state: dict | None, offset: float = 0.0, now: float | None = None) ->
         "Clic: pausar / seguir · Clic derecho: completar, cambiar, quitar"
     )
     return {"text": f"{icon}  {clock(sec)}  {esc(short(a['titulo']))}", "tooltip": tip, "class": cls, "alt": cls[0]}
+
+
+def _render_pomodoro(a: dict, sec: int, running: bool) -> dict:
+    f = fase(a["pomodoro"], sec)
+    trabajo = f["fase"] == "trabajo"
+    icon = (I_PLAY if trabajo else I_BREAK) if running else I_PAUSE
+    cls = ["marcha" if running else "pausa", "pomodoro"] + ([] if trabajo else ["descanso"])
+    p = a["pomodoro"]
+    sub = [
+        f"{'Trabajo' if trabajo else 'Descanso'} · vuelta {f['vuelta']}",
+        f"{p['trabajo']} + {p['descanso']} min",
+        f"{clock(sec)} en total",
+    ] + ([] if running else ["en pausa"])
+    tip = (
+        f"<b>{esc(a['titulo'])}</b>\n{esc(' · '.join(sub))}\n\n"
+        "Clic: pausar / seguir · Clic derecho: completar, cambiar, quitar"
+    )
+    texto = f"{icon}  {clock(f['queda'])}  {esc(short(a['titulo'] if trabajo else 'Descanso'))}"
+    return {"text": texto, "tooltip": tip, "class": cls, "alt": cls[0]}
 
 
 def fetch(beat: bool) -> tuple[dict | None, float]:
@@ -132,7 +165,21 @@ def notices(state: dict | None, offset: float = 0.0, now: float | None = None) -
         seen["pasada"] = a["id"]
         out.append("pasada")
         notify("normal", f"Pasaste los {a['prevista_min']} min previstos", a["titulo"])
-    if out:
+    guardar = bool(out)
+    if a.get("pomodoro"):  # cada cambio de fase, una vez (la primera vez solo se anota: «En marcha» ya avisó)
+        f = fase(a["pomodoro"], elapsed(a, offset, now))
+        clave = f"{a['id']}:{f['vuelta']}:{f['fase']}"
+        if seen.get("fase") != clave:
+            ya_iba = str(seen.get("fase", "")).startswith(f"{a['id']}:")
+            seen["fase"], guardar = clave, True
+            if ya_iba and a["estado"] == "marcha":
+                out.append(f["fase"])
+                p = a["pomodoro"]
+                if f["fase"] == "descanso":
+                    notify("normal", f"Descanso: {p['descanso']} min", f"Vuelta {f['vuelta']} hecha · {a['titulo']}")
+                else:
+                    notify("normal", f"A trabajar: vuelta {f['vuelta']}", f"{p['trabajo']} min · {a['titulo']}")
+    if guardar:
         pc.STATE.mkdir(parents=True, exist_ok=True)
         VISTO.write_text(json.dumps(seen))
     return out

@@ -979,6 +979,46 @@ def archivada_down(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE inbox DROP COLUMN archivada")
 
 
+def pomodoro_up(conn: sqlite3.Connection) -> None:
+    """Solo añade: `sesiones.pomo` = el modo pomodoro de una sesión del contador, en JSON
+    ({"trabajo": min, "descanso": min, "desde": segundos de la sesión al activarlo}); NULL = contador normal."""
+    if not has_column(conn, "sesiones", "pomo"):
+        conn.execute("ALTER TABLE sesiones ADD COLUMN pomo TEXT")
+
+
+def pomodoro_down(conn: sqlite3.Connection) -> None:
+    # El tiempo de las sesiones no cambia: solo se olvida qué parte fue en modo pomodoro
+    if has_column(conn, "sesiones", "pomo"):
+        conn.execute("ALTER TABLE sesiones DROP COLUMN pomo")
+
+
+def secciones_up(conn: sqlite3.Connection) -> None:
+    """Solo añade: `secciones` = títulos sin casilla que ordenan las tareas de un proyecto o de una asignatura
+    (Uso real, tanda 4) e `inbox.seccion_id` = la sección de una tarea de primer nivel (sus pasos van con ella)."""
+    if _table_exists(conn, "secciones_bak") and not _table_exists(conn, "secciones"):
+        conn.execute("ALTER TABLE secciones_bak RENAME TO secciones")  # vuelve lo que guardó una bajada
+    conn.execute("""CREATE TABLE IF NOT EXISTS secciones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre TEXT NOT NULL,
+        proyecto_id INTEGER,
+        asignatura_id INTEGER,
+        orden REAL NOT NULL DEFAULT 0,
+        created_at REAL NOT NULL DEFAULT (strftime('%s','now')))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_secciones_proy ON secciones(proyecto_id, orden)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_secciones_asig ON secciones(asignatura_id, orden)")
+    if not has_column(conn, "inbox", "seccion_id"):
+        conn.execute("ALTER TABLE inbox ADD COLUMN seccion_id INTEGER")
+
+
+def secciones_down(conn: sqlite3.Connection) -> None:
+    # Las tareas no se tocan (solo pierden su sección); la tabla queda aparte por si se vuelve a subir
+    if has_column(conn, "inbox", "seccion_id"):
+        conn.execute("ALTER TABLE inbox DROP COLUMN seccion_id")
+    if _table_exists(conn, "secciones"):
+        conn.execute("DROP TABLE IF EXISTS secciones_bak")
+        conn.execute("ALTER TABLE secciones RENAME TO secciones_bak")
+
+
 def facturas_up(conn: sqlite3.Connection) -> None:
     """Facturas de Economía: el archivo vive en data/facturas/<uuid>.<ext>; la fila guarda lo que se ve y se busca."""
     if _table_exists(conn, "fin_facturas_bak") and not _table_exists(conn, "fin_facturas"):
@@ -1008,6 +1048,88 @@ def facturas_down(conn: sqlite3.Connection) -> None:
     if _table_exists(conn, "fin_facturas"):
         conn.execute("DROP TABLE IF EXISTS fin_facturas_bak")
         conn.execute("ALTER TABLE fin_facturas RENAME TO fin_facturas_bak")
+
+
+RUTAS_TABLAS = ("rutas", "ruta_ramas", "ruta_videos", "ruta_deps")
+
+
+def rutas_up(conn: sqlite3.Connection) -> None:
+    """Hojas de ruta de los canales del Baúl (app/rutas.py). Solo añade tablas: resources y boards no cambian.
+
+    Sin claves foráneas hacia resources ni boards, a propósito: borrar (o restaurar) el canal o su tablero no se lleva
+    el orden y las correcciones hechas a mano."""
+    if not _table_exists(conn, "rutas") and _table_exists(conn, "rutas_bak"):
+        for t in RUTAS_TABLAS:
+            if _table_exists(conn, f"{t}_bak"):
+                conn.execute(f"ALTER TABLE {t}_bak RENAME TO {t}")
+    conn.execute("""CREATE TABLE IF NOT EXISTS rutas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        clave TEXT NOT NULL UNIQUE,      -- '@nombre' o 'uc…' (la misma que usa la extensión)
+        canal_id TEXT,                   -- UC…
+        titulo TEXT NOT NULL,
+        board_id INTEGER,                -- su tablero (puede haberse borrado)
+        fuente TEXT,                     -- web | api
+        completa INTEGER NOT NULL DEFAULT 0,  -- 0 = YouTube solo enseñó parte de los vídeos
+        listas TEXT NOT NULL DEFAULT '{}',    -- {id de lista: vídeos que tenía}: lo que no cambia no se vuelve a pedir
+        quitadas TEXT NOT NULL DEFAULT '[]',  -- pistas de ramas borradas a mano: no vuelven solas
+        dibujado TEXT NOT NULL DEFAULT '{}',  -- lo que se puso en el tablero y dónde (ver app/ruta_lienzo.py)
+        rev_leida INTEGER,               -- revisión del tablero de la que ya se recogieron las flechas hechas a mano
+        created_at REAL DEFAULT (unixepoch()),
+        synced_at REAL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS ruta_ramas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ruta_id INTEGER NOT NULL REFERENCES rutas(id) ON DELETE CASCADE,
+        nombre TEXT NOT NULL,
+        claves TEXT NOT NULL DEFAULT '[]',    -- de qué salió: listas de YouTube, serie o tema
+        posicion REAL NOT NULL,
+        color TEXT)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS ruta_videos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ruta_id INTEGER NOT NULL REFERENCES rutas(id) ON DELETE CASCADE,
+        video_id TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        miniatura TEXT,                  -- /static/uploads/thumbs/… (la caché del Baúl)
+        duracion_s INTEGER,
+        publicado REAL,                  -- epoch; aproximado sin la API
+        rama_id INTEGER REFERENCES ruta_ramas(id) ON DELETE SET NULL,  -- NULL = sin clasificar
+        posicion REAL NOT NULL,
+        manual INTEGER NOT NULL DEFAULT 0,    -- lo colocó una persona
+        oculto INTEGER NOT NULL DEFAULT 0,    -- quitado de la hoja: se recuerda para que no vuelva
+        added_at REAL DEFAULT (unixepoch()),
+        UNIQUE (ruta_id, video_id))""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS ruta_deps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ruta_id INTEGER NOT NULL REFERENCES rutas(id) ON DELETE CASCADE,
+        video_id TEXT NOT NULL,
+        necesita TEXT NOT NULL,          -- el que conviene haber visto antes
+        motivo TEXT,
+        manual INTEGER NOT NULL DEFAULT 0,
+        quitada INTEGER NOT NULL DEFAULT 0,   -- propuesta descartada a mano: no se vuelve a proponer
+        UNIQUE (ruta_id, video_id, necesita))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ruta_videos_rama ON ruta_videos(ruta_id, rama_id, posicion)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ruta_ramas ON ruta_ramas(ruta_id, posicion)")
+
+
+def rutas_down(conn: sqlite3.Connection) -> None:
+    # Nada se tira: las tablas quedan aparte (hijas primero; SQLite actualiza solo las referencias al renombrar)
+    conn.execute("DROP INDEX IF EXISTS idx_ruta_videos_rama")
+    conn.execute("DROP INDEX IF EXISTS idx_ruta_ramas")
+    for t in reversed(RUTAS_TABLAS):
+        if _table_exists(conn, t):
+            conn.execute(f"DROP TABLE IF EXISTS {t}_bak")
+            conn.execute(f"ALTER TABLE {t} RENAME TO {t}_bak")
+
+
+def limite_up(conn: sqlite3.Connection) -> None:
+    """Solo añade: `inbox.limite` = la fecha de la tarea es un límite («antes del viernes»), no el día de hacerla."""
+    if not has_column(conn, "inbox", "limite"):
+        conn.execute("ALTER TABLE inbox ADD COLUMN limite INTEGER NOT NULL DEFAULT 0")
+
+
+def limite_down(conn: sqlite3.Connection) -> None:
+    # La fecha se queda: solo deja de leerse como límite
+    if has_column(conn, "inbox", "limite"):
+        conn.execute("ALTER TABLE inbox DROP COLUMN limite")
 
 
 MIGRATIONS = [
@@ -1071,4 +1193,10 @@ MIGRATIONS = [
     ),
     Migration(29, "proyectos: historial de tareas hechas (inbox.archivada)", archivada_up, archivada_down),
     Migration(30, "economía: facturas guardadas (fin_facturas)", facturas_up, facturas_down),
+    Migration(31, "baúl: hojas de ruta de los canales de YouTube (rutas, ruta_*)", rutas_up, rutas_down),
+    Migration(32, "contador: modo pomodoro de una sesión (sesiones.pomo)", pomodoro_up, pomodoro_down),
+    Migration(
+        33, "proyectos y asignaturas: secciones de tareas (secciones, inbox.seccion_id)", secciones_up, secciones_down
+    ),
+    Migration(34, "tareas: fecha límite («antes del viernes», inbox.limite)", limite_up, limite_down),
 ]

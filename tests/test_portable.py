@@ -100,7 +100,55 @@ def test_plataforma_por_defecto():
     assert (config.PLATFORM == "windows") == config.IS_WINDOWS
 
 
+def test_rutas_privadas_de_pruebas(tmp_root):
+    assert config.CALENDAR_STATE.parent == tmp_root / "data"
+    assert config.LLM_MODELS_FILE.parent == tmp_root / "data"
+    assert config.BACKUP_MIRROR is None
+
+
 def test_uvloop_no_se_instala_en_windows():
     lock = (config.PROJECT_ROOT / "requirements.lock").read_text(encoding="utf-8")
     linea = next(x for x in lock.splitlines() if x.startswith("uvloop=="))
     assert 'sys_platform != "win32"' in linea
+
+
+@pytest.mark.parametrize(
+    ("plataforma", "sistema", "omitidas"),
+    [
+        ("linux", "ext4", set()),
+        ("linux", "ntfs3", {"permisos_unix", "ambas"}),
+        ("win32", "ntfs", {"permisos_unix", "solo_linux", "ambas"}),
+    ],
+)
+def test_seleccion_por_plataforma(request, monkeypatch, plataforma, sistema, omitidas):
+    """W-4: usar NTFS en Linux no debe desactivar las integraciones de Linux."""
+    from types import SimpleNamespace
+
+    from app import datos_compartidos
+    from tests import conftest
+
+    monkeypatch.setattr(conftest, "sys", SimpleNamespace(platform=plataforma))
+    monkeypatch.setattr(datos_compartidos, "sistema_de_archivos", lambda ruta: sistema)
+    casos = []
+    for nombre in ("portable", "solo_linux", "permisos_unix", "ambas"):
+        caso = pytest.Function.from_parent(request.node.parent, name=nombre, callobj=lambda: None)
+        for marca in ("solo_linux", "permisos_unix"):
+            if nombre in (marca, "ambas"):
+                caso.add_marker(marca)
+        casos.append(caso)
+    conftest.pytest_collection_modifyitems(request.config, casos)
+    assert {caso.name for caso in casos if caso.get_closest_marker("skip")} == omitidas
+
+
+def test_enlaces_solo_se_omiten_si_windows_deniega_el_privilegio(crear_enlace, tmp_path, monkeypatch):
+    error = OSError("Error simulado al crear el enlace")
+
+    def fallo(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(type(tmp_path), "symlink_to", fallo)
+    with pytest.raises(OSError):
+        crear_enlace(tmp_path / "enlace", tmp_path)
+    error.winerror = 1314
+    with pytest.raises(pytest.skip.Exception):
+        crear_enlace(tmp_path / "enlace", tmp_path)

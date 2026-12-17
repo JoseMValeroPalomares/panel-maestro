@@ -13,6 +13,9 @@
        nest(itemEl) { return listaDeHijos | null },  // opcional: soltar sobre la franja central
                                                      // de un elemento lo mete al final de esa lista
        ghost(clon, itemEl) { return true },          // opcional: retocar lo que se arrastra (true = alto libre)
+       libre: { activo(listEl), mover(listEl, hueco, item, {x, y}), dejar(listEl), soltar(listEl, item) },
+                                       // opcional: rejilla con sitio propio (rejilla.js). Dentro de ella no se
+                                       // ordena: el hueco va donde está el fantasma y al soltar se queda ahí
        async onDrop(ctx) { ... }       // persistir; si lanza, se deshace el movimiento
      });
      Sortable.addDropTarget(el, { accepts(ctx), onDrop(ctx) })   // destinos externos (tablero)
@@ -365,6 +368,8 @@
       return;
     }
     const l = t.l;
+    if (!t.nest && l.opts.libre?.activo(l.el)) { libreUpdate(l, x, y); return; }
+    if (drag.libreEl) listOf(drag.libreEl)?.opts.libre?.quieto?.();  // sobre la pastilla de meter dentro: sin marcas
     const index = t.nest ? itemsOf(l, drag.item).length : indexIn(l, x, y);
     const verdict = l.opts.accepts ? l.opts.accepts(ctxFor(l, index, { x, y })) : true;
     drag.over = t;
@@ -392,7 +397,32 @@
     }, SETTLE_MS) };
   }
 
+  // Rejilla libre: el hueco va al final de la lista (el orden no cambia) y la rejilla lo pone donde está el fantasma
+  function libreUpdate(l, x, y) {
+    cancelSettle();
+    const index = l === drag.from ? drag.fromIndex : itemsOf(l, drag.item).length;
+    const verdict = l.opts.accepts ? l.opts.accepts(ctxFor(l, index, { x, y })) : true;
+    drag.over = { kind: 'list', l };
+    drag.index = index;
+    if (verdict !== true) { setState({ el: l.el }, false, verdict || 'Aquí no se puede soltar'); return; }
+    setState({ el: l.el }, true, '');
+    if (drag.placeholder.parentElement !== l.el) {
+      const antes = drag.libreEl;
+      l.el.append(drag.placeholder);
+      if (antes && antes !== l.el) listOf(antes)?.opts.libre?.dejar(antes);
+    }
+    drag.libreEl = l.el;
+    l.opts.libre.mover(l.el, drag.placeholder, drag.item, { x: x - drag.dx, y: y - drag.dy, px: x, py: y });
+  }
+  function dejarLibre() {
+    const el = drag?.libreEl;
+    if (!el) return;
+    drag.libreEl = null;
+    listOf(el)?.opts.libre?.dejar(el);
+  }
+
   function place(l, index) {
+    if (drag.libreEl && drag.libreEl !== l.el) { const el = drag.libreEl; drag.libreEl = null; queueMicrotask(() => listOf(el)?.opts.libre?.dejar(el)); }
     const items = itemsOf(l, drag.item);
     const ref = items[index] || null;
     const affected = [...new Set([...items, ...itemsOf(drag.from, drag.item)])];
@@ -451,6 +481,7 @@
     document.querySelectorAll('.sortable-can-nest, .sortable-can-take').forEach((el) => el.classList.remove('sortable-can-nest', 'sortable-can-take'));
     drag.ghost.remove();
     drag.placeholder.remove();
+    dejarLibre();
     drag = null;
   }
 
@@ -493,6 +524,8 @@
     const prev = { parent: d.item.parentElement, next: d.item.nextElementSibling };
     d.placeholder.replaceWith(d.item);
     const item = d.item;
+    const libreEl = !over.nest && d.libreEl === l.el ? l.el : null;
+    if (libreEl) { d.libreEl = null; l.opts.libre.soltar(libreEl, item); }  // ya en su sitio antes de aterrizar
     cleanup();
     if (!reduceMotion()) {
       const r = item.getBoundingClientRect();

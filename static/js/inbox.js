@@ -6,6 +6,8 @@
   'use strict';
   const view = ItemList.mount(document.getElementById('itemList'), { variant: 'sidebar' });
   ItemList.wireStatus(view, document.querySelector('.sidebar-tabs'));
+  // «C» (captura): en el campo del Inbox si está a la vista (con el tablero a pantalla completa, el diálogo)
+  capturaAqui(() => enfocarCaptura(document.getElementById('inboxCapture-text')));
   // Tipo (Por procesar, Todo, Tareas, Ideas, Rutinas): se recuerda; sin elección, «Por procesar» (solo el Inbox)
   const typeBox = document.querySelector('.type-chips');
   const setType = (t) => {

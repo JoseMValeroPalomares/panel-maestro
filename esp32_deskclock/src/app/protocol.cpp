@@ -6,10 +6,10 @@
 
 #include "../core/util.h"
 #include "../model/calendar.h"
-#include "../model/lists.h"
 #include "../model/media.h"
 #include "../model/notes.h"
 #include "../model/pomodoro.h"
+#include "../model/rutina.h"
 #include "../platform/platform.h"
 #include "../ui/ui.h"
 
@@ -23,7 +23,6 @@ void sendFullState() {
   ui::broadcastReviewState();
   pomodoro::broadcastState();
   calendar::broadcastList();
-  lists::broadcastCategories();
   look::broadcastState();
 }
 
@@ -44,6 +43,7 @@ void sendHeartbeat() {
   doc["sd"] = s.sd;
   doc["reset"] = s.resetReason;
   doc["notes_parts"] = 1;  // sabe recibir la lista de notas por partes (el panel la manda así solo si lo ve)
+  doc["rutina"] = 1;       // entiende rutina_dia y pomodoro_sync (firmware 2026.12; estudio/dia_bridge.py)
   char buf[320];
   const size_t len = serializeJson(doc, buf, sizeof buf);
   if (len < sizeof buf) netBroadcast(buf, len);
@@ -64,8 +64,15 @@ void handleText(const char* json, size_t len) {
   if (is(type, "notes_list")) { lastPanelMs = nowMs(); notes::receiveList(m["notes"].as<JsonArrayConst>(), m["part"] | 0, m["parts"] | 1); return; }
   if (is(type, "note_content")) { lastPanelMs = nowMs(); notes::receiveContent(m); return; }
   if (is(type, "calendar_sync_full")) { lastPanelMs = nowMs(); calendar::replaceAll(m["events"].as<JsonArrayConst>()); return; }
+  if (is(type, "rutina_dia")) { lastPanelMs = nowMs(); rutina::receive(m); return; }
+  if (is(type, "pomodoro_sync")) {
+    lastPanelMs = nowMs();
+    pomodoro::adopt(m["run"] | "stopped", m["phase"] | "work", m["work_min"] | 25, m["break_min"] | 5, m["remaining_sec"] | 0,
+                    m["titulo"] | "");
+    return;
+  }
 
-  // Web de Estudio
+  // Clientes (antes la web de Estudio; ahora los puentes del panel)
   if (is(type, "get_state")) { sendFullState(); return; }
   if (is(type, "review_set")) { ui::setReviewAuto(m["enabled"] | true); return; }
   if (is(type, "set_screen")) { ui::goTo((ui::Screen)(m["screen"] | 0)); return; }
@@ -84,17 +91,8 @@ void handleText(const char* json, size_t len) {
   }
   if (is(type, "calendar_delete")) { calendar::remove(m["uid"] | "", m["index"] | -1); return; }
 
-  if (is(type, "checklist_get_categories")) { lists::broadcastCategories(); return; }
-  if (is(type, "checklist_get_items")) { lists::broadcastItems(m["category"] | ""); return; }
-  if (is(type, "checklist_add_category")) { lists::addCategory(m["name"] | ""); return; }
-  if (is(type, "checklist_delete_category")) { lists::deleteCategory(m["name"] | ""); return; }
-  if (is(type, "checklist_add_item")) { lists::addItem(m["category"] | "", m["text"] | "", m["daily"] | false); return; }
-  if (is(type, "checklist_edit_item")) {
-    lists::editItem(m["category"] | "", m["id"] | 0, m["index"] | -1, m["text"] | "", m["daily"] | false);
-    return;
-  }
-  if (is(type, "checklist_delete_item")) { lists::deleteItem(m["category"] | "", m["id"] | 0, m["index"] | -1); return; }
-  if (is(type, "checklist_toggle_item")) { lists::toggleItem(m["category"] | "", m["id"] | 0, m["index"] | -1); return; }
+  // Las listas de tareas se quitaron en 2026.12 (las sustituye la rutina del panel): sus mensajes se ignoran
+  if (strncmp(type, "checklist_", 10) == 0) return;
 
   if (is(type, "background_set_manual_accent")) {
     const char* a = m["accent"] | "";
@@ -106,7 +104,8 @@ void handleText(const char* json, size_t len) {
   if (is(type, "background_reset")) { look::setAuto(); return; }
 
   // Mensajes que solo van del ESP32 al panel (los reenvía a todos, como antes)
-  if (is(type, "cmd") || is(type, "open_note_request") || is(type, "notes_list_request") || is(type, "note_request")) {
+  if (is(type, "cmd") || is(type, "open_note_request") || is(type, "notes_list_request") || is(type, "note_request") ||
+      is(type, "rutina_marcar") || is(type, "pomodoro_action")) {
     netBroadcast(json, len);
     return;
   }

@@ -474,3 +474,32 @@ dialog.modal.cook:fullscreen { width: 100vw; height: 100vh; }
   .cook-pill { font-size: var(--fs-15); }
 }
 @media (prefers-reduced-motion: reduce) { .cook-pill.is-done { animation: none; } .cook-progress > span { transition: none; } }
+
+/* ── Escribir la semana (tanda 6): texto a la izquierda y lo que se entiende a la derecha ── */
+dialog.modal.plan-texto { width: min(1000px, calc(100vw - 32px)); }
+.pt-semana { align-self: flex-start; }
+.pt-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--sp-4); align-items: start; }
+.pt-texto { min-height: 15rem; font-size: var(--fs-15); line-height: 1.7; resize: vertical; }
+.pt-previa:empty { display: none; }
+.pt-tabla { width: 100%; border-collapse: collapse; font-size: var(--fs-13); }
+.pt-tabla th, .pt-tabla td { text-align: left; vertical-align: top; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--separator); }
+.pt-tabla thead th { color: var(--text-2); font-weight: 600; }
+.pt-tabla tbody th { font-weight: 600; white-space: nowrap; }
+.pt-plato { display: inline-flex; align-items: baseline; gap: 4px; margin: 2px 4px 2px 0; padding: 2px 8px 2px 6px;
+  border-radius: var(--r-sm); background: var(--fill); color: var(--text); line-height: 1.35; }
+.pt-plato .icon { flex: none; align-self: center; }
+.pt-plato .icon { color: var(--success-text); }
+.pt-plato.is-nuevo { background: var(--accent-soft); }
+.pt-plato.is-nuevo .icon { color: var(--accent-text); }
+.pt-nuevos { margin-top: var(--sp-3); }
+.pt-nuevos ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-2); }
+.pt-nuevo label { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--sp-2); align-items: center; }
+.pt-nuevo-n { font-size: var(--fs-13); font-weight: 600; overflow-wrap: anywhere; }
+.pt-aviso { display: flex; gap: var(--sp-1); align-items: center; color: var(--warning-text); margin-top: var(--sp-1); }
+@media (max-width: 767px) {
+  .pt-cuerpo { grid-template-columns: 1fr; }
+  .pt-texto { font-size: 16px; min-height: 11rem; }
+  #btnPlanTexto span { display: none; }
+  .pt-nuevo label { grid-template-columns: 1fr; gap: 2px; }
+  .pt-semana button { white-space: nowrap; }
+}

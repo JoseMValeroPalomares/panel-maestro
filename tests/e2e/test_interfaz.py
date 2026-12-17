@@ -1,6 +1,8 @@
 """Evolución de la interfaz (fases 3 y 4): acciones data-call sin JS en línea, tooltip con teclado, pestañas del
 móvil, errores con «Reintentar», simulaciones en /sim y librerías de Notas cargadas solo cuando hacen falta."""
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -69,10 +71,20 @@ def test_simulacion_corre_aislada_en_sim(browser, server, notas):
     page.on("pageerror", lambda e: errores.append(str(e)))
     try:
         _abrir_nota(page, server, "interfaz-rica")
-        page.locator("[data-sim-run]").first.click()
+        page.locator(".sim-widget").first.scroll_into_view_if_needed()  # en lectura arranca sola al verse
         frame = page.frame_locator(".sim-frame-wrap iframe").first
         expect(frame.locator("#ok")).to_have_text("corre")
         assert page.locator(".sim-frame-wrap iframe").get_attribute("sandbox") == "allow-scripts"
+        # Pausar, reiniciar y ampliar (Esc vuelve), sin errores
+        w = page.locator(".sim-widget").first
+        w.get_by_role("button", name="Pausar").click()
+        w.get_by_role("button", name="Seguir").click()
+        w.get_by_role("button", name="Reiniciar").click()
+        expect(frame.locator("#ok")).to_have_text("corre")
+        w.get_by_role("button", name="Ampliar").click()
+        expect(w).to_have_class(re.compile("is-max"))
+        page.keyboard.press("Escape")
+        expect(w).not_to_have_class(re.compile("is-max"))
         assert not errores
     finally:
         ctx.close()
@@ -103,12 +115,12 @@ def test_error_de_carga_con_reintentar(browser, server):
     )
     try:
         page.goto(server + "/hoy")
-        estado = page.locator("#hoyAgenda [data-state-kind=error]")
+        estado = page.locator("#hoyAhoraMain [data-state-kind=error]")
         expect(estado).to_contain_text("No se pudo cargar el día")
         fallar["si"] = False
-        page.locator("#hoyAgenda [data-state-retry]").click()
+        page.locator("#hoyAhoraMain [data-state-retry]").click()
         expect(estado).to_have_count(0)
-        page.locator("#hoyAgenda .hoy-list, #hoyAgenda .hoy-empty").first.wait_for()
+        page.locator("#hoyDia .hoy-list, #hoyDia .hoy-empty, #hoyDia .hoy-chips").first.wait_for()
     finally:
         ctx.close()
 
@@ -127,8 +139,8 @@ def test_pestanas_del_movil_se_eligen_y_se_recuerdan(browser, server):
         page.locator("[data-tabbar-choice][value=notas]").uncheck()
         page.locator("[data-tabbar-choice][value=comidas]").check()
         assert (
-            page.locator("[data-tabbar-choice]:disabled").count() == 16
-        )  # con 4 elegidas, el resto bloqueado (20 secciones)
+            page.locator("[data-tabbar-choice]:disabled").count() == 13
+        )  # con 4 elegidas, el resto bloqueado (17 secciones: Buscar, Revisión y Estudio no se eligen)
         page.wait_for_timeout(600)  # Prefs se guarda en el servidor con un pequeño retardo
         page.reload()
         page.wait_for_load_state("networkidle")

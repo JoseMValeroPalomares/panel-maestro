@@ -19,7 +19,7 @@
     .replace(/[#*_`>|~]+/g, ' ').replace(/\s+/g, ' ').trim();
 
   function params() {
-    return { q: $('q').value.trim(), tipo: kind, status: $('fStatus').value, category: $('fCategory').value.trim() };
+    return { q: $('q').value.trim(), tipo: kind, status: $('fStatus').value, category: $('fCategory').value.trim(), ...(allCtx && { contexto: 'todo' }) };
   }
 
   function syncUrl(p) {
@@ -28,14 +28,17 @@
   }
 
   /* ---------- Resultados agrupados por tipo (F-3) ---------- */
-  let kind = '';          // '' = todo; nota | item | recurso | evento
+  let kind = '';          // '' = todo; nota | item | recurso | evento | cuaderno
   let allCtx = false;     // «Buscar en todo» sin cambiar el contexto del panel
   const GROUPS = {
     notes: { kind: 'nota', title: 'Notas', icon: 'notebook-pen', section: 'notas' },
     items: { kind: 'item', title: 'Tareas, ideas y rutinas', icon: 'square-check', section: 'tareas' },
     resources: { kind: 'recurso', title: 'Baúl', icon: 'library', section: 'baul' },
     events: { kind: 'evento', title: 'Eventos', icon: 'calendar', section: 'calendario' },
+    cuadernos: { kind: 'cuaderno', title: 'Cuadernos', icon: 'notebook-text', section: 'proyectos' },
   };
+  const BY_KIND = new Map(Object.entries(GROUPS).map(([key, g]) => [g.kind, key]));
+  const validKind = (value) => BY_KIND.has(value) ? value : '';
   const ITEM_ICON = { tarea: 'square-check', idea: 'lightbulb', rutina: 'repeat' };
   const ITEM_LABEL = { tarea: 'Tarea', idea: 'Idea', rutina: 'Rutina' };
   const CTX_LABEL = { puntual: 'Puntual', universidad: 'Universidad', proyectos: 'Proyectos' };
@@ -57,7 +60,7 @@
     notes: (n, m) => row(n.href, '', `${n.encrypted ? icon('lock', 'icon-sm') + ' ' : ''}${highlight(n.title_hl || n.title, m)}`,
       n.snippet ? highlight(plain(n.snippet), m) : '',
       `<span class="status"><span class="status-dot" data-status="${escapeHtml(n.status)}"></span>${STATUS_LABELS[n.status] || ''}</span>
-       <span class="tiny subtle">${escapeHtml(n.category || '')}</span>${n.tags.slice(0, 4).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}`),
+       <span class="tiny subtle">${escapeHtml(n.category || '')}</span>`),
     items: (i, m) => row(i.href, tile('tareas', ITEM_ICON[i.type] || 'square-check'), highlight(i.title_hl || i.text, m),
       hasMark(i.snippet, m) ? highlight(plain(i.snippet), m) : '',
       `<span class="tiny subtle">${ITEM_LABEL[i.type] || 'Tarea'} · ${i.done ? 'hecha' : 'pendiente'}${i.parent_id ? ' · paso' : ''}${i.origin === 'nota' ? ' · en una nota' : ''}${i.due_date ? ` · ${escapeHtml(day(i.due_date))}` : ''}</span>`),
@@ -67,41 +70,93 @@
     events: (e, m) => row(e.href, tile('calendario', 'calendar'), highlight(e.title_hl || e.title, m),
       hasMark(e.snippet, m) ? highlight(plain(e.snippet), m) : '',
       `<span class="tiny subtle">${escapeHtml(when(e))}${e.location ? ` · ${escapeHtml(e.location)}` : ''}</span>`),
+    cuadernos: (c, m) => row(c.href, tile(c.tipo === 'proyecto' ? 'proyectos' : 'universidad', 'notebook-text'), highlight(c.title_hl || c.title, m),
+      hasMark(c.snippet, m) ? highlight(plain(c.snippet), m) : '',
+      `<span class="tiny subtle">Cuaderno ${c.tipo === 'proyecto' ? 'del proyecto' : 'de la asignatura'}</span>`),
   };
 
   function paintKinds(data) {
-    document.querySelectorAll('#kindChips [data-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === kind)));
+    const chips = $('kindChips');
+    chips.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === kind)));
     document.querySelectorAll('#kindChips [data-count]').forEach((c) => {
-      const key = Object.keys(GROUPS).find((k) => GROUPS[k].kind === c.dataset.count);
+      const key = BY_KIND.get(c.dataset.count);
       const n = !data ? null : key ? data[key].length : data.total;
       // con un tipo elegido, los demás no se han buscado: sin número
-      const txt = n == null || (kind && c.dataset.count !== kind && c.dataset.count !== '') ? '' : ` ${n}`;
+      const txt = n == null || (kind && c.dataset.count !== kind) ? '' : ` ${n}`;
       if (window.Mov && txt && c.textContent) Mov.roll(c, txt); else c.textContent = txt;
     });
-    $('noteTools').hidden = Boolean(kind && kind !== 'nota');
+    const chosen = chips.querySelector('[aria-pressed="true"]');
+    if (chosen && chips.scrollWidth > chips.clientWidth) {
+      const row = chips.getBoundingClientRect(), selected = chosen.getBoundingClientRect();
+      if (selected.left < row.left || selected.right > row.right) {
+        chips.scrollLeft += selected.left - row.left - (row.width - selected.width) / 2;
+      }
+    }
+  }
+
+  function showFilters(open) {
+    $('noteTools').hidden = !open;
+    $('toggleFilters').setAttribute('aria-expanded', String(open));
+  }
+
+  function applyParams(p) {
+    $('q').value = p.q || '';
+    kind = validKind(p.tipo);
+    allCtx = p.contexto === 'todo';
+    const allowNotes = !kind || kind === 'nota';
+    $('fStatus').value = allowNotes && p.status || '';
+    $('fCategory').value = allowNotes && p.category || '';
+    showFilters(Boolean($('fStatus').value || $('fCategory').value));
+    run();
+  }
+
+  function failed() {
+    paintKinds(null);
+    $('resultInfo').textContent = 'Error de búsqueda';
+    $('results').innerHTML = stateView({ kind: 'error', title: 'No se pudo buscar', text: 'Comprueba la conexión con el panel.', retry: true, compact: true });
+    $('results').querySelector('[data-state-retry]')?.addEventListener('click', run);
   }
 
   async function run() {
+    clearTimeout(timer);
+    clearTimeout(rememberTimer);
     const p = params();
     syncUrl(p);
-    $('btnSaveFilter').disabled = !p.q;
+    const filtered = Boolean(p.status || p.category);
+    $('btnSaveFilter').disabled = !p.q && !filtered;
+    $('clearFilters').hidden = !kind && !filtered && !allCtx;
+    $('toggleFilters').hidden = Boolean(kind && kind !== 'nota');
+    $('toggleFilters').classList.toggle('has-filter', filtered);
+    $('ctxNote').hidden = true;
+    $('searchKeys').hidden = true;
     const my = ++seq;
-    if (!p.q) { paintKinds(null); $('ctxNote').hidden = true; idle(p); return; }
-    const ctx = allCtx ? 'todo' : (window.Ctx?.active() || 'todo');
-    const query = { q: p.q, contexto: ctx, ...(p.tipo && { tipo: p.tipo }), ...(p.status && { status: p.status }), ...(p.category && { category: p.category }) };
-    const data = await api(`/api/search?${new URLSearchParams(query)}`, { quiet: true }).catch(() => null);
-    if (my !== seq) return; // llegó una respuesta más nueva
-    if (!data) {
-      $('resultInfo').textContent = '';
-      $('results').innerHTML = stateView({ kind: 'error', title: 'No se pudo buscar', text: 'Comprueba la conexión con el panel.', retry: true, compact: true });
-      $('results').querySelector('[data-state-retry]')?.addEventListener('click', run);
-      return;
+    if (!p.q || $('kindChips').querySelector('[aria-pressed="true"]')?.dataset.kind !== kind) paintKinds(null);
+    const results = $('results');
+    results.setAttribute('aria-busy', 'true');
+    const pending = setTimeout(() => {
+      if (my === seq) $('resultInfo').textContent = 'Buscando…';
+    }, 250);
+    try {
+      if (!p.q) { await idle(p); return; }
+      const ctx = p.contexto || window.Ctx?.active() || 'todo';
+      const query = new URLSearchParams(Object.entries({ ...p, contexto: ctx }).filter(([, v]) => v));
+      const data = await api(`/api/search?${query}`, { quiet: true });
+      if (my === seq) render(data, p, ctx);
+    } catch (error) {
+      if (my === seq) failed();
+    } finally {
+      clearTimeout(pending);
+      if (my === seq) {
+        results.removeAttribute('aria-busy');
+        $('searchKeys').hidden = !results.querySelector('.result-list a');
+      }
     }
+  }
+
+  function render(data, p, ctx) {
     const marks = data.marks || ['\u0002', '\u0003'];
-    paintKinds(kind ? null : data);
-    if (kind) { const c = document.querySelector(`#kindChips [data-count="${kind}"]`); if (c) c.textContent = ` ${data.total}`; }
-    const parts = Object.entries(GROUPS).filter(([k]) => data[k].length).map(([k, g]) => `${data[k].length} en ${g.title.split(',')[0].toLowerCase()}`);
-    $('resultInfo').textContent = data.total ? `${data.total} ${data.total === 1 ? 'resultado' : 'resultados'}${parts.length > 1 ? ` (${parts.join(', ')})` : ''}` : '';
+    paintKinds(data);
+    $('resultInfo').textContent = data.total === 1 ? '1 resultado' : `${data.total} resultados`;
     // Contexto activo distinto de «Todo»: se dice, y se puede ampliar sin cambiarlo en el resto del panel
     const note = $('ctxNote');
     if (ctx !== 'todo' && data.fuera) {
@@ -115,7 +170,7 @@
       $('results').innerHTML = stateView({ kind: 'no-results', title: 'Sin resultados', text: 'Prueba con menos palabras o con el principio de una palabra.', compact: true });
       return;
     }
-    const order = Object.keys(GROUPS).filter((k) => data[k]?.length);  // siempre el mismo orden: notas, tareas, Baúl, eventos
+    const order = Object.keys(GROUPS).filter((k) => data[k]?.length);
     const pintar = () => {
       $('results').innerHTML = order.map((k) => {
         const g = GROUPS[k];
@@ -133,8 +188,20 @@
     const b = e.target.closest('[data-kind]');
     if (!b || b.dataset.kind === kind) return;
     kind = b.dataset.kind;
-    if (kind && kind !== 'nota') { $('fStatus').value = ''; $('fCategory').value = ''; }
+    if (kind && kind !== 'nota') { $('fStatus').value = ''; $('fCategory').value = ''; showFilters(false); }
     run();
+  });
+  $('toggleFilters').addEventListener('click', (e) => {
+    const open = $('noteTools').hidden;
+    showFilters(open);
+    if (open && e.detail && window.Mov) {
+      Mov.stagger([$('noteTools')], [{ transform: 'translateY(-4px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+        { duration: 180, easing: getComputedStyle(document.documentElement).getPropertyValue('--ease-out') });
+    }
+  });
+  $('clearFilters').addEventListener('click', () => {
+    applyParams({ q: $('q').value });
+    $('q').focus();
   });
   $('ctxNote').addEventListener('click', (e) => {
     if (e.target.closest('[data-all-ctx]')) { allCtx = true; run(); }
@@ -144,12 +211,23 @@
 
   /* ---------- Sin texto: búsquedas recientes, áreas y notas recientes; con filtros, las notas que cumplen ---------- */
   const RECENT_KEY = 'buscar-recientes';
-  let notes = null, recientes = null, rememberTimer = null;
+  let recientes = null, rememberTimer = null;
   // Una sola petición de la lista de notas para la portada de Buscar y las sugerencias de área (V-2)
   let notesReq = null;
-  const allNotes = () => (notesReq ||= api('/api/notes', { quiet: true }).then((r) => r.notes).catch(() => { notesReq = null; return []; }));
+  const allNotes = () => (notesReq ||= api('/api/notes', { quiet: true }).then(({ notes }) => {
+    const areas = [...new Set(notes.map(area).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    $('dlAreas').innerHTML = areas.map((a) => `<option value="${escapeHtml(a)}">`).join('');
+    return notes;
+  }).catch((err) => { notesReq = null; throw err; }));
+  $('fCategory').addEventListener('focus', () => allNotes().catch(() => {}));
+  const fold = (t) => t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const area = (n) => (n.category || '').split(/\s+-\s+|->/)[0].trim();
-  function recent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } }
+  function recent() {
+    try {
+      const history = JSON.parse(localStorage.getItem(RECENT_KEY));
+      return Array.isArray(history) ? history.filter((q) => typeof q === 'string').slice(0, 8) : [];
+    } catch { return []; }
+  }
   function remember(q) {  // solo cuando se queda un rato (no cada letra)
     clearTimeout(rememberTimer);
     rememberTimer = setTimeout(() => {
@@ -163,12 +241,16 @@
           <span class="tiny subtle">${escapeHtml(n.category || '')}</span></span></span>${icon('chevron-right', 'icon-sm subtle')}</a></li>`;
   async function idle(p) {
     const my = seq;
-    if (!notes) notes = await allNotes();
+    if (p.tipo && p.tipo !== 'nota') {
+      $('resultInfo').textContent = GROUPS[BY_KIND.get(p.tipo)].title;
+      $('results').innerHTML = stateView({ kind: 'no-results', title: '¿Qué quieres encontrar?', text: 'Escribe una palabra para buscar en esta sección.', compact: true });
+      return;
+    }
+    const notes = await allNotes();
     if (my !== seq) return;
     if (p.status || p.category) {  // filtros sin texto: lista directa
-      const fold = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
       const cat = fold(p.category);
-      const list = notes.filter((n) => (!p.status || n.status === p.status) && (!cat || fold(n.category || '').includes(cat)))
+      const list = notes.filter((n) => (!p.status || n.status === p.status) && (!cat || fold(n.category || '').startsWith(cat)))
         .sort((a, b) => (a.title || '').localeCompare(b.title || '', 'es'));
       $('resultInfo').textContent = `${list.length} ${list.length === 1 ? 'nota' : 'notas'}`;
       $('results').innerHTML = list.length ? `<ul class="list result-list">${list.map(noteRow).join('')}</ul>`
@@ -179,9 +261,8 @@
     if (my !== seq) return;
     $('resultInfo').textContent = '';
     // «Física» y «Fisica» son la misma área: se agrupan sin tildes y se muestra la grafía más usada
-    const fold = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const groups = {};
-    notes.forEach((n) => { const a = area(n); if (!a) return; const g = (groups[fold(a)] ||= { n: 0, names: {} }); g.n++; g.names[a] = (g.names[a] || 0) + 1; });
+    const groups = Object.create(null);
+    notes.forEach((n) => { const a = area(n); if (!a) return; const g = (groups[fold(a)] ||= { n: 0, names: Object.create(null) }); g.n++; g.names[a] = (g.names[a] || 0) + 1; });
     const areas = Object.fromEntries(Object.values(groups).map((g) => [Object.entries(g.names).sort((x, y) => y[1] - x[1])[0][0], g.n]));
     const qs = recent();
     $('results').innerHTML = `
@@ -191,13 +272,13 @@
       <section class="idle-block" aria-labelledby="idleAreas"><h2 class="idle-h" id="idleAreas">Explorar por área</h2>
         <div class="chips">${Object.entries(areas).sort((a, b) => b[1] - a[1]).map(([a, n]) => `<button type="button" class="chip" data-area="${escapeHtml(a)}">${escapeHtml(a)} <span class="chip-count tabular">${n}</span></button>`).join('')}</div></section>
       ${recientes.length ? `<section class="idle-block" aria-labelledby="idleNotes"><h2 class="idle-h" id="idleNotes">Trabajaste hace poco en</h2>
-        <ul class="list result-list">${recientes.map((n) => noteRow({ ...n, tags: [] })).join('')}</ul></section>` : ''}`;
+        <ul class="list result-list">${recientes.map((n) => noteRow(n)).join('')}</ul></section>` : ''}`;
   }
   $('results').addEventListener('click', (e) => {
     const q = e.target.closest('[data-q]'), a = e.target.closest('[data-area]');
     if (e.target.closest('[data-clear-recent]')) { try { localStorage.removeItem(RECENT_KEY); } catch {} run(); return; }
     if (q) { $('q').value = q.dataset.q; run(); $('q').focus(); }
-    if (a) { $('fCategory').value = a.dataset.area; run(); }
+    if (a) { applyParams({ tipo: 'nota', category: a.dataset.area }); $('q').focus(); }
   });
 
   /* ---------- Búsquedas guardadas ---------- */
@@ -213,7 +294,7 @@
 
   async function saveCurrent() {
     const p = params();
-    const name = (await uiPrompt('Guardar búsqueda', { label: 'Nombre', value: p.q, confirmLabel: 'Guardar' }))?.trim();
+    const name = (await uiPrompt('Guardar búsqueda', { label: 'Nombre', value: p.q || p.category || STATUS_LABELS[p.status], confirmLabel: 'Guardar' }))?.trim();
     if (!name) return;
     await api('/api/saved-filters', { method: 'POST', body: { scope: 'buscar', name, params: p } });
     toast('Búsqueda guardada');
@@ -222,7 +303,28 @@
 
   /* ---------- Eventos ---------- */
   let timer;
-  const debounced = () => { clearTimeout(timer); timer = setTimeout(run, 160); };
+  const debounced = () => {
+    ++seq;  // Una respuesta anterior tampoco vale durante la espera entre pulsaciones.
+    clearTimeout(rememberTimer);
+    clearTimeout(timer);
+    $('results').setAttribute('aria-busy', 'true');
+    timer = setTimeout(run, 160);
+  };
+  function navigate(e) {
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const fromInput = e.target === $('q');
+    if (!fromInput && !e.target.matches('.result-list a')) return;
+    if (!fromInput && e.key === 'Escape') { e.preventDefault(); $('q').focus(); return; }
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key) || $('results').hasAttribute('aria-busy')) return;
+    const links = [...$('results').querySelectorAll('.result-list a')];
+    if (!links.length) return;
+    e.preventDefault();
+    const i = links.indexOf(e.target);
+    if (e.key === 'ArrowDown') (links[i + 1] || links[i]).focus();
+    else (fromInput ? links.at(-1) : links[i - 1] || $('q')).focus();
+  }
+  $('q').addEventListener('keydown', navigate);
+  $('results').addEventListener('keydown', navigate);
   $('q').addEventListener('input', debounced);
   $('fStatus').addEventListener('change', run);
   $('fCategory').addEventListener('input', debounced);
@@ -233,11 +335,7 @@
     const apply = e.target.closest('[data-apply]');
     if (apply) {
       const f = box._filters.find((x) => String(x.id) === apply.dataset.apply);
-      $('q').value = f.params.q || '';
-      $('fStatus').value = f.params.status || '';
-      $('fCategory').value = f.params.category || '';
-      kind = f.params.tipo || '';
-      run();
+      applyParams(f.params);
     }
     const del = e.target.closest('[data-del]');
     if (del) {
@@ -247,15 +345,6 @@
     }
   });
 
-  const init = new URLSearchParams(location.search);
-  $('q').value = init.get('q') || '';
-  $('fStatus').value = init.get('status') || '';
-  $('fCategory').value = init.get('category') || '';
-  kind = ['nota', 'item', 'recurso', 'evento'].includes(init.get('tipo')) ? init.get('tipo') : '';
-  allNotes().then((notes) => {
-    const areas = [...new Set(notes.map((n) => (n.category || '').split(/\s+-\s+|->/)[0].trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
-    $('dlAreas').innerHTML = areas.map((a) => `<option value="${escapeHtml(a)}">`).join('');
-  }).catch(() => {});
   loadSaved();
-  run();
+  applyParams(Object.fromEntries(new URLSearchParams(location.search)));
 })();

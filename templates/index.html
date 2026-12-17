@@ -3,7 +3,7 @@
 <link rel="stylesheet" href="{{ asset('/static/vendor/katex/katex.min.css') }}">
 <link rel="stylesheet" href="{{ asset('/static/vendor/highlight/github.min.css') }}" id="hljsLight">
 <link rel="stylesheet" href="{{ asset('/static/vendor/highlight/github-dark.min.css') }}" id="hljsDark">
-<link rel="stylesheet" href="{{ asset('/static/css/cerebro.css') }}">
+<link rel="stylesheet" href="{{ asset('/static/css/cerebro.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/editor-md.css') }}">
 {% endblock %}
 {% block main %}
 <header class="page-header notes-header">
@@ -16,6 +16,7 @@
     <button type="button" class="btn btn-ghost" data-call="openFlashcardsModal" title="Repaso de flashcards">
       {{ icon('layers') }}<span class="hide-mobile">Flashcards</span><span id="fcDueBadge" class="badge badge-accent" hidden></span>
     </button>
+    <button type="button" class="btn btn-ghost btn-icon hide-mobile" data-call="suggestLinks" data-args='[true]' title="Enlaces sugeridos entre notas" aria-label="Enlaces sugeridos entre notas">{{ icon('waypoints') }}</button>
     <button type="button" class="btn btn-ghost btn-icon hide-mobile" data-call="openHealthModal" title="Salud del cerebro" aria-label="Salud del cerebro">{{ icon('activity') }}</button>
     <button type="button" class="btn btn-ghost btn-icon hide-mobile" data-call="openManagerModal" title="Gestor de notas" aria-label="Gestor de notas">{{ icon('table-2') }}</button>
     <span id="streakBadge" class="streak" title="Días seguidos estudiando">{{ icon('flame', 'icon-sm') }}<span class="tabular">–</span></span>
@@ -33,14 +34,13 @@
         <input id="searchInput" class="input" type="search" placeholder="Filtrar por título o categoría…" autocomplete="off" aria-label="Filtrar notas por título o categoría" aria-describedby="filterHint">
         <span class="sr-only" id="filterHint">Para buscar dentro del texto de las notas, usa Ctrl K o la página Buscar.</span>
       </div>
-      <div class="chips chips-scroll" role="group" aria-label="Filtrar por estado" id="statusChips">
+      <div class="chips status-chips" role="group" aria-label="Filtrar por estado" id="statusChips">
         <button type="button" class="chip" data-status-filter="all" aria-pressed="true">Todas</button>
         <button type="button" class="chip" data-status-filter="por-escribir" aria-pressed="false"><span class="dot" style="color:var(--st-draft)"></span>Por escribir</button>
         <button type="button" class="chip" data-status-filter="en-desarrollo" aria-pressed="false"><span class="dot" style="color:var(--st-wip)"></span>En desarrollo</button>
         <button type="button" class="chip" data-status-filter="consolidado" aria-pressed="false"><span class="dot" style="color:var(--st-done)"></span>Consolidado</button>
         <button type="button" class="chip" data-status-filter="indice" aria-pressed="false"><span class="dot" style="color:var(--st-index)"></span>Índices</button>
       </div>
-      <div id="tagChips" class="chips chips-scroll" role="group" aria-label="Filtrar por etiqueta"></div>
     </div>
     <section class="notes-recent" id="notesRecent" aria-label="Seguir escribiendo" hidden></section>
     <div class="notes-tree" id="notesList" aria-label="Notas por categoría">
@@ -65,6 +65,7 @@
           <button type="button" id="modeBtnRead" data-call="setMode" data-args='["read"]' aria-pressed="true">{{ icon('book-open', 'icon-sm') }}<span class="hide-mobile">Lectura</span><span class="sr-only show-mobile">Lectura</span></button>
           <button type="button" id="modeBtnEdit" data-call="setMode" data-args='["edit"]' aria-pressed="false">{{ icon('pencil', 'icon-sm') }}<span class="hide-mobile">Edición</span><span class="sr-only show-mobile">Edición</span></button>
         </div>
+        <button type="button" class="btn btn-ghost btn-icon" id="formatBtn" data-call="darFormato" aria-label="Dar formato" title="Dar formato: títulos, listas, negritas… sin IA (Ctrl+Mayús+F)">{{ icon('wand-sparkles') }}</button>
         <button type="button" class="btn btn-ghost btn-icon" id="aiBtn" data-call="openAiCorrect" aria-label="Corregir con IA" title="Corregir con IA">{{ icon('sparkles') }}</button>
         <button type="button" class="btn btn-ghost btn-icon" id="aiPromptBtn" data-call="copyAiPrompt" aria-label="Copiar prompt y nota para pegar en una IA" title="Copiar prompt + nota para ChatGPT, Claude o Gemini">{{ icon('copy') }}</button>
         <button type="button" class="btn btn-ghost btn-icon" id="noteMenuBtn" aria-label="Más acciones" aria-haspopup="menu" aria-expanded="false" data-call="openNoteMenu" data-args='["$el"]'>{{ icon('ellipsis') }}</button>
@@ -78,11 +79,6 @@
           <input type="text" id="noteCategory" class="input input-quiet" placeholder="Categoría - Subcategoría" maxlength="300"
             autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="categorySuggestions">
           <div id="categorySuggestions" class="menu suggest" role="listbox" aria-label="Categorías" hidden></div>
-        </div>
-        <div class="meta-field">
-          {{ icon('hash', 'icon-sm subtle') }}
-          <label class="sr-only" for="noteTags">Etiquetas</label>
-          <input type="text" id="noteTags" class="input input-quiet" placeholder="etiquetas, separadas, por comas" maxlength="1000" autocomplete="off">
         </div>
         <button type="button" id="statusBadge" class="status-btn" data-status="por-escribir" aria-haspopup="menu" aria-expanded="false" data-call="toggleStatusMenu" data-args='["$el"]'>
           <span class="status-dot"></span><span id="statusBadgeLabel">Por escribir</span>{{ icon('chevron-down', 'icon-sm') }}
@@ -113,6 +109,7 @@
       <button type="button" class="tb-btn tb-menu" data-call="openInsertMenu" data-args='["$el"]' aria-haspopup="menu" aria-expanded="false" aria-label="Insertar">{{ icon('plus') }}<span class="tb-menu-label">Insertar</span>{{ icon('chevron-down', 'icon-sm') }}</button>
       <button type="button" class="tb-btn tb-menu" data-call="openMarkMenu" data-args='["$el"]' aria-haspopup="menu" aria-expanded="false" aria-label="Marcar el párrafo">{{ icon('highlighter') }}<span class="tb-menu-label">Marcar</span>{{ icon('chevron-down', 'icon-sm') }}</button>
       <span class="toolbar-sep"></span>
+      <button type="button" class="tb-btn show-mobile" data-call="darFormato" title="Dar formato" aria-label="Dar formato">{{ icon('wand-sparkles') }}</button>
       <button type="button" class="tb-btn" data-call="splitSelectionToNewNote" title="Mover la selección a una nota nueva" aria-label="Dividir en nota nueva">{{ icon('scissors') }}</button>
       <span class="grow"></span>
       <span id="charCount" class="tiny subtle tabular hide-mobile"></span>
@@ -245,7 +242,14 @@ $f = m \cdot a$
 <script src="{{ asset('/static/vendor/dompurify/purify.min.js') }}"></script>
 <script src="{{ asset('/static/js/calendar.js') }}"></script>
 <script src="{{ asset('/static/js/conflict.js') }}"></script>
-<script src="{{ asset('/static/js/nota-lectura.js') }}"></script><script src="{{ asset('/static/js/cerebro.js') }}"></script>
+<script src="{{ asset('/static/js/nota-lectura.js') }}"></script>
+<script src="{{ asset('/static/js/enlaces.js') }}"></script>
+<script src="{{ asset('/static/js/wiki-autocompletar.js') }}"></script>
+<script src="{{ asset('/static/js/enlaces-sugeridos.js') }}"></script>
+<script src="{{ asset('/static/js/simulacion.js') }}"></script>
+<script src="{{ asset('/static/js/formato.js') }}"></script>
+<script src="{{ asset('/static/js/dar-formato.js') }}"></script>
+<script src="{{ asset('/static/js/cerebro.js') }}"></script>
 <script src="{{ asset('/static/js/ia-notas.js') }}"></script>
 <script src="{{ asset('/static/js/ia-flashcards.js') }}"></script>
 {% endblock %}

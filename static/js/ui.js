@@ -85,7 +85,7 @@
      pestañas del panel (Inbox, Tareas, Notas…) se enteran al instante, y al volver
      el foco a una pestaña se recarga por si algo cambió fuera (otro dispositivo). */
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('panel-datos') : null;
-  const SYNC_PATHS = /^\/(api\/(items|inbox|notes|bulk\/notes|resources|prefs|contador)|comidas\/api)/;
+  const SYNC_PATHS = /^\/(api\/(items|inbox|notes|bulk\/notes|resources|rutas|prefs|contador|ia\/politica)|comidas\/api)/;
   let lastLocalChange = 0;
   // Altas que crean tareas, ideas o rutinas por otra puerta: para las demás pestañas es un cambio en /api/items
   const AS_ITEMS = /^\/api\/(capture|routines\/rapida|routines\/\d+\/pasos|routine-templates\/apply)$/;
@@ -451,20 +451,22 @@
   }
 
   /* ---------- Menú contextual ----------
-     openMenu(anchor, [{label, icon, onClick, danger, separator}]) */
+     openMenu(anchor, [{label, icon, onClick, danger, separator}], { align, onClose }) — onClose: al cerrarse (también
+     tras elegir, antes de su onClick) */
   let activeMenu = null;
   function closeMenu() {
     if (!activeMenu) return;
-    const { el, anchor, cleanup } = activeMenu;
+    const { el, anchor, cleanup, onClose } = activeMenu;
     activeMenu = null;
     cleanup();
+    onClose?.();
     // Sale con un fundido corto (ds.css: .menu.is-leaving); el foco y el estado cambian ya
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || !el.isConnected) el.remove();
     else { el.classList.add('is-leaving'); el.inert = true; el.setAttribute('aria-hidden', 'true'); setTimeout(() => el.remove(), 120); }  // el que se va ya no existe para nadie
     anchor?.setAttribute('aria-expanded', 'false');
     anchor?.focus({ preventScroll: true });
   }
-  function openMenu(anchor, items, { align = 'end' } = {}) {
+  function openMenu(anchor, items, { align = 'end', onClose = null } = {}) {
     closeMenu();
     const el = document.createElement('div');
     el.className = 'menu';
@@ -524,7 +526,7 @@
     document.addEventListener('keydown', onKey, true);
     setTimeout(() => document.addEventListener('pointerdown', onDown, true));
     window.addEventListener('resize', closeMenu, { once: true });
-    activeMenu = { el, anchor, cleanup: () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onDown, true); } };
+    activeMenu = { el, anchor, onClose, cleanup: () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onDown, true); } };
     return el;
   }
 
@@ -710,7 +712,7 @@
   (() => {
     if (!matchMedia('(pointer: coarse)').matches || !Element.prototype.animate) return;
     const MARCA = 76, TOPE = 150;
-    const EVITAR = 'dialog, input, textarea, select, [contenteditable="true"], canvas, svg.graph, [draggable="true"], .board, .board-canvas, .sortable-handle, [data-no-ptr]';
+    const EVITAR = 'dialog, input, textarea, select, [contenteditable="true"], canvas, svg.graph, [draggable="true"], .board-wrap, .sortable-handle, [data-no-ptr]';
     let ini = null, tirado = 0, armado = false, ind = null, cuerpo = null;
     const goma = (d) => TOPE * (1 - Math.exp(-Math.max(0, d) / TOPE));
     const indicador = () => {
@@ -1198,13 +1200,30 @@
     } catch {}
   }
 
-  function openCapture(prefill = '') {
+  /* Captura en la página donde se está (tanda 6): «C» (o el botón de captura) usa el campo de la propia página si lo
+     tiene —Tareas, Inbox, un proyecto, una asignatura, el calendario— y así lo nuevo cae ya en su sitio. Cada página
+     lo registra con capturaAqui(() => true si se encargó); si ninguna, sale el diálogo de siempre con el contexto que
+     diga capturaDonde() de la página («universidad», «a:3», «p:2»…) */
+  const capturas = [];
+  window.capturaAqui = (fn) => { capturas.push(fn); };
+  // modal: siempre el diálogo (lo piden la paleta, Compartir o el «+» de un grupo, que ya lo han preparado)
+  function openCapture(prefill = '', { modal = false } = {}) {
+    if (!modal && !prefill && capturas.some((fn) => { try { return fn() === true; } catch { return false; } })) return;
     const dlg = document.getElementById('captureModal');
     if (!dlg) return;
     const ta = dlg.querySelector('[data-capture-text]');
     if (prefill) ta.value = prefill;
+    const form = dlg.querySelector('[data-capture]');
+    if (!modal) { try { form?.setWhere?.(window.capturaDonde?.() || ''); } catch { /* sin contexto de página */ } }
     openModal(dlg, { focus: '[data-capture-text]' });
   }
+  // El campo de una página, a la vista y con el foco (si está escondido o no existe, no se encarga)
+  window.enfocarCaptura = (el) => {
+    if (!el || !el.offsetParent || el.disabled) return false;
+    el.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    el.focus({ preventScroll: true });
+    return true;
+  };
 
   /* ---------- Acciones declarativas (data-call) ----------
      Sustituyen a los manejadores «on…» en el HTML (la CSP ya no permite JS en línea):
@@ -1443,7 +1462,9 @@
     const paintGroups = () => {
       const folded = Prefs.get('nav-folded', {}) || {};
       groups.forEach((g) => {
-        const off = !!folded[g.dataset.navGroup] && !g.classList.contains('is-here');
+        // sin elección guardada, los grupos marcados (Sistema) empiezan plegados
+        const key = g.dataset.navGroup;
+        const off = (key in folded ? !!folded[key] : g.hasAttribute('data-nav-folded')) && !g.classList.contains('is-here');
         g.classList.toggle('is-folded', off);
         g.querySelector('.sidebar-group-label').setAttribute('aria-expanded', String(!off));
       });
@@ -1455,6 +1476,7 @@
       Prefs.set('nav-folded', folded);
       paintGroups();
     }));
+    paintGroups();
     Prefs.ready.then(paintGroups);
     document.addEventListener('prefs:changed', paintGroups);
     // lo guardado en el servidor manda (p. ej. plegado en otro navegador)

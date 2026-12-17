@@ -9,6 +9,14 @@ Contador en marcha (P-2): «empezar» una tarea, un paso, una rutina o una activ
     POST /api/contador/recuperar            tras una pausa automática (sin señal): cuenta también ese hueco
     POST /api/contador/latido               «sigo aquí» de los clientes (navegador cada minuto, Waybar)
     GET  /api/contador/tiempos?desde=&hasta=   tiempo por día y por elemento (Revisión)
+    POST /api/contador/pomodoro             {trabajo, descanso} pone la sesión activa en modo pomodoro (empieza
+                                            por «trabajo» desde ese momento); {apagar: true} lo quita
+
+Modo pomodoro: no hay un segundo reloj. La fase sale del tiempo de la propia sesión (`fase_pomodoro`): desde que se
+activa, `trabajo` minutos de trabajo, `descanso` de descanso, y vuelta a empezar; pausar el contador pausa el
+pomodoro. El descanso cuenta como tiempo de la sesión (es el bloque de estudio entero). Lo ven igual la barra del
+navegador (timer.js), Waybar (panel_contador.py) y el ESP32 (estudio/dia_bridge.py, que también lo arranca y lo para
+desde el mando).
 
 Una sola sesión activa (en marcha o en pausa): `sesiones.activa` = 1 con índice único. El tiempo son los tramos
 (`sesion_tramos`): uno abierto = en marcha. Los clientes no preguntan cada segundo: calculan
@@ -22,6 +30,7 @@ Reglas que se aplican de forma perezosa en cada lectura o escritura (`normalizar
   acción (pausar, completar…) no la aplica: quien pulsa estaba ahí.
 """
 
+import json
 import threading
 import time
 from datetime import date, datetime, timedelta
@@ -38,12 +47,35 @@ router = APIRouter(prefix="/api/contador")
 
 SIN_SENAL = 45 * 60
 _lock = threading.Lock()
+# Cuántas veces ha cambiado algo (para el puente del ESP32, que pregunta a menudo sin leer la BD si nada cambió)
+_version = 0
+
+
+def version() -> int:
+    return _version
+
+
+def _cambio() -> None:
+    global _version
+    _version += 1
+
+
+class PomodoroIn(BaseModel):
+    trabajo: int = Field(default=25, ge=1, le=180)
+    descanso: int = Field(default=5, ge=1, le=60)
+
+
+class PomodoroCambio(BaseModel):
+    trabajo: int | None = Field(default=None, ge=1, le=180)
+    descanso: int | None = Field(default=None, ge=1, le=60)
+    apagar: bool = False
 
 
 class EmpezarIn(BaseModel):
     item_id: int | None = None
     titulo: str | None = Field(default=None, max_length=200)
     prevista_min: int | None = Field(default=None, ge=1, le=1440)
+    pomodoro: PomodoroIn | None = None
 
 
 class CompletarIn(BaseModel):
@@ -104,8 +136,10 @@ def normalizar(conn, now: float, senal: bool = True) -> None:
             # sin señal: se para donde se la vio por última vez (si el corte de medianoche es antes, ya lo hará él)
             conn.execute("UPDATE sesion_tramos SET fin=? WHERE id=?", (visto, t["id"]))
             conn.execute("UPDATE sesiones SET auto_pausa=? WHERE id=?", (visto, s["id"]))
+            _cambio()
     lim = medianoche_tras(s["dia"])
     if now >= lim:
+        _cambio()
         _cerrar(conn, s, lim, "medianoche")  # el tramo abierto (si lo hay) acaba a las 00:00
 
 
@@ -129,9 +163,28 @@ def _padre(conn, item_id: int | None) -> str | None:
     return items.clean_text(r["content"]).split("\n")[0] if r else None
 
 
+def leer_pomo(s) -> dict | None:
+    try:
+        p = json.loads(s["pomo"]) if s["pomo"] else None
+    except (ValueError, TypeError, IndexError, KeyError):
+        return None
+    return p if isinstance(p, dict) and p.get("trabajo") and p.get("descanso") else None
+
+
+def fase_pomodoro(pomo: dict, total: float) -> dict:
+    """La fase del pomodoro con `total` segundos de sesión: {fase: trabajo|descanso, queda (s), vuelta (1, 2…)}."""
+    w, b = pomo["trabajo"] * 60, pomo["descanso"] * 60
+    t = max(0.0, total - (pomo.get("desde") or 0))
+    vuelta, pos = divmod(t, w + b)
+    if pos < w:
+        return {"fase": "trabajo", "queda": round(w - pos), "vuelta": int(vuelta) + 1}
+    return {"fase": "descanso", "queda": round(w + b - pos), "vuelta": int(vuelta) + 1}
+
+
 def serializar(conn, s, now: float) -> dict:
     cerrado, abierto = _segundos(conn, s["id"], now)
     total = cerrado + (now - abierto if abierto else 0)
+    pomo = leer_pomo(s)
     return {
         "id": s["id"],
         "item_id": s["item_id"],
@@ -149,6 +202,7 @@ def serializar(conn, s, now: float) -> dict:
         "auto_pausa": s["auto_pausa"],
         "cierre": s["cierre"],
         "href": f"/tareas?item={s['item_id']}" if s["item_id"] else None,
+        "pomodoro": {**pomo, **fase_pomodoro(pomo, total)} if pomo else None,
     }
 
 
@@ -212,11 +266,17 @@ def empezar(data: EmpezarIn, now: float | None = None) -> dict:
         )
         if data.prevista_min:
             nueva["prevista_min"] = data.prevista_min
+        _cambio()
         s = _activa(conn)
         if s and data.item_id and s["item_id"] == data.item_id:  # la misma: sigue (si estaba en pausa)
             if not _tramo_abierto(conn, s["id"]):
                 conn.execute("INSERT INTO sesion_tramos (sesion_id, inicio) VALUES (?, ?)", (s["id"], now))
             conn.execute("UPDATE sesiones SET latido=?, auto_pausa=NULL WHERE id=?", (now, s["id"]))
+            if data.pomodoro and not leer_pomo(s):  # pedir pomodoro sobre la que ya iba: empieza ahora
+                cerrado, abierto = _segundos(conn, s["id"], now)
+                _poner_pomo(
+                    conn, s["id"], data.pomodoro.trabajo, data.pomodoro.descanso, cerrado + (now - (abierto or now))
+                )
             return serializar(conn, _activa(conn), now)
         if s:
             _cerrar(conn, s, now, "cambio")
@@ -236,7 +296,35 @@ def empezar(data: EmpezarIn, now: float | None = None) -> dict:
             ),
         )
         conn.execute("INSERT INTO sesion_tramos (sesion_id, inicio) VALUES (?, ?)", (cur.lastrowid, now))
+        if data.pomodoro:
+            _poner_pomo(conn, cur.lastrowid, data.pomodoro.trabajo, data.pomodoro.descanso, 0)
         return serializar(conn, _activa(conn), now)
+
+
+def _poner_pomo(conn, sid: int, trabajo: int, descanso: int, desde: float) -> None:
+    conn.execute(
+        "UPDATE sesiones SET pomo=? WHERE id=?",
+        (json.dumps({"trabajo": trabajo, "descanso": descanso, "desde": round(desde, 3)}), sid),
+    )
+
+
+def pomodoro(data: PomodoroCambio, now: float | None = None) -> dict:
+    """Modo pomodoro de la sesión activa: ponerlo (empieza por «trabajo» ahora), cambiar los minutos sin reiniciar la
+    vuelta en curso, o quitarlo."""
+    now = time.time() if now is None else now
+
+    def fn(conn, s):
+        actual = leer_pomo(s)
+        if data.apagar:
+            conn.execute("UPDATE sesiones SET pomo=NULL WHERE id=?", (s["id"],))
+            return
+        cerrado, abierto = _segundos(conn, s["id"], now)
+        total = cerrado + (now - abierto if abierto else 0)
+        trabajo = data.trabajo or (actual or {}).get("trabajo") or 25
+        descanso = data.descanso or (actual or {}).get("descanso") or 5
+        _poner_pomo(conn, s["id"], trabajo, descanso, actual["desde"] if actual else total)
+
+    return _con_activa(now, fn)
 
 
 def _con_activa(now: float, fn) -> dict | None:
@@ -245,6 +333,7 @@ def _con_activa(now: float, fn) -> dict | None:
         s = _activa(conn)
         if not s:
             raise HTTPException(status_code=409, detail="No hay nada en marcha")
+        _cambio()
         out = fn(conn, s)
         s2 = conn.execute("SELECT * FROM sesiones WHERE id=?", (s["id"],)).fetchone()
         return out if out is not None else serializar(conn, s2, now)
@@ -435,6 +524,11 @@ def api_quitar():
 @router.post("/completar")
 def api_completar(data: CompletarIn | None = None):
     return {"cerrada": completar(data or CompletarIn()), "activa": None, "ahora": time.time()}
+
+
+@router.post("/pomodoro")
+def api_pomodoro(data: PomodoroCambio):
+    return {"activa": pomodoro(data), "ahora": time.time()}
 
 
 @router.post("/latido")

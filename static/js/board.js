@@ -38,16 +38,23 @@
     rect: { fill: '#89b4fa26', stroke: '#89b4fa', color: '#cdd6f4', fontSize: 16, strokeWidth: 2, w: 180, h: 90 },
     ellipse: { fill: '#cba6f726', stroke: '#cba6f7', color: '#cdd6f4', fontSize: 16, strokeWidth: 2, w: 160, h: 100 },
     diamond: { fill: '#f9e2af26', stroke: '#f9e2af', color: '#cdd6f4', fontSize: 15, strokeWidth: 2, w: 160, h: 110 },
+    triangle: { fill: '#a6e3a126', stroke: '#a6e3a1', color: '#cdd6f4', fontSize: 15, strokeWidth: 2, w: 160, h: 130 },
     sticky: { fill: '#f9e2af', stroke: '#f9e2af', color: '#1e1e2e', fontSize: 16, strokeWidth: 0, w: 180, h: 160 },
     text: { fill: 'none', stroke: 'none', color: '#cdd6f4', fontSize: 20, strokeWidth: 0, w: 200, h: 44 },
     container: { fill: '#585b7026', stroke: '#7f849c', color: '#cdd6f4', fontSize: 15, strokeWidth: 1.5, w: 380, h: 260 },
     inbox: { fill: '#313244', stroke: '#94e2d5', color: '#cdd6f4', fontSize: 14, strokeWidth: 2, w: 220, h: 96 },
+    // Hoja de ruta de un canal (rutas-lienzo.js): cabecera, bloque de una rama y vídeo
+    ruta: { fill: '#b4befe1f', stroke: '#b4befe', color: '#cdd6f4', fontSize: 16, strokeWidth: 1.5, w: 720, h: 140 },
+    rama: { fill: '#7f849c14', stroke: '#7f849c', color: '#cdd6f4', fontSize: 16, strokeWidth: 1.5, w: 480, h: 320 },
+    video: { fill: '#313244', stroke: '#7f849c', color: '#cdd6f4', fontSize: 13, strokeWidth: 1.5, w: 200, h: 200 },
   };
-  const RX = { box: 0, rect: 12, sticky: 4, text: 6, container: 10, inbox: 12 };
+  const deRuta = (n) => !!window.RutaLienzo && RutaLienzo.es(n);
+  const esCaja = (n) => n.kind === 'container' || n.kind === 'rama';  // lleva dentro otras formas y va detrás de ellas
+  const RX = { box: 0, rect: 12, sticky: 4, text: 6, container: 10, inbox: 12, ruta: 16, rama: 16, video: 10 };
   const LINE_DEFAULTS = { color: '#89b4fa', width: 2, route: 'straight', startHead: 'none', endHead: 'arrow', dash: 'solid' };
   const TYPE_COLORS = { tarea: '#94e2d5', idea: '#fab387', nota: '#fab387', rutina: '#cba6f7' }; // 'nota' = idea en tableros antiguos
   const SHAPES = [
-    ['box', 'Rectángulo'], ['rect', 'Redondeado'], ['ellipse', 'Elipse'], ['diamond', 'Rombo'], ['sticky', 'Nota adhesiva'],
+    ['box', 'Rectángulo'], ['rect', 'Redondeado'], ['ellipse', 'Elipse'], ['diamond', 'Rombo'], ['triangle', 'Triángulo'], ['sticky', 'Nota adhesiva'],
     ['text', 'Texto'], ['container', 'Contenedor'], ['line', 'Línea'], ['arrow', 'Flecha'],
   ];
   // Marco opcional de un texto suelto: la misma caja del texto dibujada con esta forma
@@ -55,6 +62,7 @@
   const shapeOf = (n) => (n.kind === 'text' && n.frame ? n.frame : n.kind);
   const HEADS = [['none', 'Ninguna'], ['arrow', 'Flecha'], ['open', 'Flecha abierta'], ['diamond', 'Rombo'], ['circle', 'Círculo']];
   const ROUTES = [['straight', 'Recto', 'slash'], ['orthogonal', 'Ortogonal', 'corner-down-right'], ['curved', 'Curvo', 'spline']];
+  const TRI_DIRS = [['n', 'Hacia arriba', 'arrow-up'], ['e', 'Hacia la derecha', 'arrow-right'], ['s', 'Hacia abajo', 'arrow-down'], ['w', 'Hacia la izquierda', 'arrow-left']];
   const DASHES = [['solid', 'Continua'], ['dashed', 'Discontinua'], ['dotted', 'Punteada']];
   const WIDTHS = [1, 2, 3, 4, 6];
   // Herramientas: letra y número (1–9 en el orden de la barra flotante)
@@ -84,7 +92,8 @@
     // Conflictos entre dispositivos (app/boards.py): revisión del lienzo con que se cargó o que devolvió el último guardado
     rev: null, conflict: null, forceNext: false, hasPrev: false,
   };
-  try { S.propsOpen = localStorage.getItem('board-props') !== 'closed'; } catch {}
+  // El panel completo empieza cerrado (tanda 6): lo de cada día está en la barra corta junto a la selección
+  try { S.propsOpen = localStorage.getItem('board-props') === 'open'; } catch { S.propsOpen = false; }
 
   // Trazo de lo nuevo (limpio o a mano): se recuerda en este navegador, como el panel de propiedades
   try { S.sketchNew = localStorage.getItem('board-sketch') === '1'; } catch { S.sketchNew = false; }
@@ -106,7 +115,7 @@
   const CARD_STEP = 26, CARD_FOOT = 26, CARD_MIN = 64;  // alto de un paso y del pie en una tarjeta del Inbox
 
   /* ---------- DOM ---------- */
-  let body, wrap, svg, defs, grid, world, layers, overlay, fx, mini, miniWorld, miniView, statusEl, zoomLabel, props;
+  let body, wrap, svg, defs, grid, world, layers, overlay, fx, mini, miniWorld, miniView, statusEl, zoomLabel, props, quick;
 
   function el(tag, attrs = {}, parent) {
     const e = document.createElementNS(NS, tag);
@@ -140,6 +149,13 @@
     props.hidden = true;
     props.setAttribute('aria-label', 'Propiedades de la selección');
     body.appendChild(props);
+    quick = document.createElement('div');
+    quick.className = 'board-float board-quick';
+    quick.hidden = true;
+    quick.setAttribute('role', 'toolbar');
+    quick.setAttribute('aria-label', 'Estilo rápido de la selección');
+    body.appendChild(quick);
+    wireQuick();
   }
 
   /* ---------- Lienzo claro u oscuro ----------
@@ -166,6 +182,24 @@
     applyCanvas();
     toast(`Lienzo ${next[1].toLowerCase()}`, { type: 'info', duration: 1200 });
   }
+  /* ---------- Cuadrícula ----------
+     Encendida: se ven los puntos y lo que se mueve, crea o estira encaja en ellos y en las guías. Apagada: sin puntos y
+     sin ningún imán, todo queda justo donde se suelta. Se recuerda (preferencia tablero.cuadricula). */
+  function applySnap() {
+    S.snap = !window.Prefs || Prefs.get('tablero.cuadricula', true) !== false;
+    if (!grid) return;
+    grid.style.opacity = !S.snap || S.view.zoom < 0.35 ? 0 : 1;
+    const b = $('#btnSnap');
+    b.setAttribute('aria-pressed', String(S.snap));
+    b.title = `Cuadrícula: ${S.snap ? 'visible y con ajuste' : 'oculta, movimiento libre'} (G)`;
+  }
+  function toggleSnap() {
+    const on = !S.snap;
+    window.Prefs?.set('tablero.cuadricula', on);
+    applySnap();
+    toast(on ? 'Cuadrícula y ajuste activados' : 'Cuadrícula desactivada: movimiento libre', { type: 'info', duration: 1400 });
+  }
+  document.addEventListener('prefs:changed', applySnap);
   document.addEventListener('themechange', () => setTimeout(applyCanvas));
   document.addEventListener('prefs:changed', applyCanvas);
 
@@ -177,8 +211,9 @@
     const g = GRID * zoom;
     pat.setAttribute('width', g); pat.setAttribute('height', g);
     pat.setAttribute('x', x % g); pat.setAttribute('y', y % g);
-    grid.style.opacity = zoom < 0.35 ? 0 : 1;
+    grid.style.opacity = !S.snap || zoom < 0.35 ? 0 : 1;
     zoomLabel.textContent = Math.round(zoom * 100) + '%';
+    placeQuick();
     renderMinimapSoon();
     saveViewSoon();
   }
@@ -246,8 +281,23 @@
 
   /* ---------- Geometría de los conectores ---------- */
   function center(n) { return { x: n.x + n.w / 2, y: n.y + n.h / 2 }; }
+  // Triángulo: `dir` es hacia dónde apunta (n por defecto) y `apex`, dónde cae la punta a lo largo de la base (0…1)
+  const triPts = (n) => Trazos.puntosTriangulo(n.w, n.h, n.dir, n.apex ?? 0.5);
+  // Del centro de la caja hacia (dx, dy), dónde se corta el contorno (en múltiplos de ese vector)
+  function triHit(n, dx, dy) {
+    const P = triPts(n).map(([x, y]) => [x - n.w / 2, y - n.h / 2]);
+    let t = 0;
+    P.forEach((a, i) => {
+      const b = P[(i + 1) % 3], ex = b[0] - a[0], ey = b[1] - a[1], den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) return;
+      const k = (a[0] * ey - a[1] * ex) / den, u = (a[0] * dy - a[1] * dx) / den;
+      if (k > t && u >= -1e-6 && u <= 1 + 1e-6) t = k;
+    });
+    return t;
+  }
   function sidePoint(n, side, gap = 0) {
     const c = center(n), [nx, ny] = SIDES[side];
+    if (n.kind === 'triangle') { const t = triHit(n, nx, ny) + gap; return { x: c.x + nx * t, y: c.y + ny * t }; }
     return { x: c.x + nx * (n.w / 2 + gap), y: c.y + ny * (n.h / 2 + gap) };
   }
   function sideToward(n, p) {
@@ -260,6 +310,7 @@
     const dx = tx - c.x, dy = ty - c.y;
     if (!dx && !dy) return c;
     const a = n.w / 2 + gap, b = n.h / 2 + gap;
+    if (n.kind === 'triangle') { const t = triHit(n, dx, dy) + gap / Math.hypot(dx, dy); return { x: c.x + dx * t, y: c.y + dy * t }; }
     let t;
     const sk = shapeOf(n);
     if (sk === 'ellipse') t = 1 / Math.sqrt((dx * dx) / (a * a) + (dy * dy) / (b * b));
@@ -416,8 +467,9 @@
     return pts;
   }
   // Contorno a mano de una forma de w×h (coordenadas locales de la forma)
-  function sketchShape(kind, w, h, r, seed, sw) {
+  function sketchShape(kind, w, h, r, seed, sw, tri = null) {
     const rand = rng(seed), amp = 0.9 + sw * 0.25;
+    if (kind === 'triangle') return roughPoly(tri, rand, amp, true);
     if (kind === 'ellipse') {
       const rx = w / 2, ry = h / 2, a = Math.min(amp * 1.4, Math.min(rx, ry) * 0.08 + 0.6);
       return roughCurve(ellipsePts(rx, ry, rx, ry, rand, a), rand, a * 0.4, true) + ' ' + roughCurve(ellipsePts(rx, ry, rx, ry, rand, a), rand, a * 0.3, true);
@@ -458,7 +510,7 @@
     }
     return `url(#${id})`;
   }
-  const canSketch = (n) => n.kind !== 'inbox';
+  const canSketch = (n) => n.kind !== 'inbox' && !deRuta(n);
 
   /* ---------- Medir texto (etiquetas y exportar) ---------- */
   let measureCtx = null, fontFamily = null;
@@ -588,10 +640,10 @@
     const it = inboxItem(n);
     const steps = it ? cardSteps(n, it) : null;
     const extra = it ? `|${it.text}|${it.done}|${it.type}|${it.parent_id ? Items.get(it.parent_id)?.text : ''}|${steps.shown.map((k) => `${k.id}${k.text}${k.done}`).join()}|${steps.hidden.length}` : '';
-    return JSON.stringify(n) + S.sel.has(n.id) + (S.editing === n.id) + extra;
+    return JSON.stringify(n) + S.sel.has(n.id) + (S.editing === n.id) + extra + (deRuta(n) ? RutaLienzo.firma(n) : '');
   }
   function sigEdge(e) {
-    const geo = (id) => { const n = id && node(id); return n ? `${n.x},${n.y},${n.w},${n.h},${n.kind}` : ''; };
+    const geo = (id) => { const n = id && node(id); return n ? `${n.x},${n.y},${n.w},${n.h},${n.kind}${n.kind === 'triangle' ? `${n.dir}${n.apex}` : ''}` : ''; };
     return JSON.stringify(e) + S.sel.has(e.id) + geo(e.from) + '|' + geo(e.to);
   }
   function sigStroke(s) { return JSON.stringify(s) + S.sel.has(s.id); }
@@ -611,12 +663,19 @@
     const shape = g.querySelector('.shape');
     if (sk === 'ellipse') attrs(shape, { cx: n.w / 2, cy: n.h / 2, rx: n.w / 2, ry: n.h / 2 });
     else if (sk === 'diamond') attrs(shape, { points: `${n.w / 2},0 ${n.w},${n.h / 2} ${n.w / 2},${n.h} 0,${n.h / 2}` });
-    const rx = Math.min(RX[sk] ?? 12, n.w / 2, n.h / 2) * (k === 'container' ? 1 : Math.min(u, 4));
-    if (sk !== 'ellipse' && sk !== 'diamond') attrs(shape, { width: n.w, height: n.h, rx });
+    else if (sk === 'triangle') shape.setAttribute('points', triPts(n).map((q) => q.join()).join(' '));
+    const rx = Math.min(RX[sk] ?? 12, n.w / 2, n.h / 2) * (esCaja(n) ? 1 : Math.min(u, 4));
+    if (sk !== 'ellipse' && sk !== 'diamond' && sk !== 'triangle') attrs(shape, { width: n.w, height: n.h, rx });
     const sketch = g.querySelector('.sketch');
-    if (sketch) sketch.setAttribute('d', sketchShape(sk, n.w, n.h, rx, seedOf(n.id), style(n, 'strokeWidth')));
+    if (sketch) sketch.setAttribute('d', sketchShape(sk, n.w, n.h, rx, seedOf(n.id), style(n, 'strokeWidth'), sk === 'triangle' ? triPts(n) : null));
     let fx = pad, fy = pad, fw = n.w - pad * 2, fh = n.h - pad * 2;
+    if (deRuta(n)) { fx = fy = 0; fw = n.w; fh = RutaLienzo.alto(n); }
     if (sk === 'diamond') { fx = n.w / 4; fy = n.h / 4; fw = n.w / 2; fh = n.h / 2; }
+    else if (sk === 'triangle') { // el rectángulo que cabe a media altura, pegado a la base
+      const t = n.apex ?? 0.5, d = n.dir || 'n', m = pad / 2;
+      if (d === 'n' || d === 's') { fx = (n.w * t) / 2 + m; fw = n.w / 2 - pad; fy = d === 'n' ? n.h / 2 : m; fh = n.h / 2 - m; }
+      else { fy = (n.h * t) / 2 + m; fh = n.h / 2 - pad; fx = d === 'w' ? n.w / 2 : m; fw = n.w / 2 - m; }
+    }
     else if (sk === 'ellipse' && k === 'text') { fx = n.w * 0.15; fy = n.h * 0.15; fw = n.w * 0.7; fh = n.h * 0.7; } // rectángulo inscrito
     if (k === 'container') {
       const hh = Math.min(n.h, HEADER * u);
@@ -640,7 +699,7 @@
     g.innerHTML = '';
     const sa = { ...shapeAttrs(n), class: 'shape' };
     const sk = shapeOf(n);
-    el(sk === 'ellipse' ? 'ellipse' : sk === 'diamond' ? 'polygon' : 'rect', sa, g);
+    el(sk === 'ellipse' ? 'ellipse' : sk === 'diamond' || sk === 'triangle' ? 'polygon' : 'rect', sa, g);
     if (isSketch(n)) {
       const sw = style(n, 'strokeWidth');
       el('path', { class: 'sketch', fill: 'none', stroke: style(n, 'stroke'), 'stroke-width': sw, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': dashArray(n.dash, sw) }, g);
@@ -660,6 +719,18 @@
     }
     const fo = el('foreignObject', { class: 'node-fo' }, g);
     const div = document.createElementNS(XHTML, 'div');
+    if (deRuta(n)) {
+      div.className = RutaLienzo.clases(n);
+      div.style.fontSize = style(n, 'fontSize') + 'px';
+      div.style.color = style(n, 'color');
+      div.innerHTML = RutaLienzo.html(n);
+      fo.appendChild(div);
+      placeParts(n, g);
+      RutaLienzo.animar(n, div);
+      g.setAttribute('aria-label', RutaLienzo.etiqueta(n) + (n.locked ? ' (bloqueada)' : ''));
+      g._sig = sigNode(n);
+      return;
+    }
     div.className = 'node-text' + ((kind === 'text' && !n.frame) || kind === 'inbox' ? ' align-start' : kind === 'container' ? ' align-title' : '');
     div.style.fontSize = style(n, 'fontSize') + 'px';
     div.style.color = style(n, 'color');
@@ -816,13 +887,14 @@
     if (miniVersion !== S.version) {
       miniVersion = S.version;
       miniWorld.innerHTML = '';
-      S.doc.nodes.forEach((n) => el('rect', { x: n.x, y: n.y, width: n.w, height: n.h, rx: 6, fill: style(n, 'stroke') === 'none' ? '#7f849c' : base(style(n, 'stroke')) }, miniWorld));
+      S.doc.nodes.forEach((n) => el('rect', { x: n.x, y: n.y, width: n.w, height: n.h, rx: 6, fill: (deRuta(n) && RutaLienzo.color(n)) || (style(n, 'stroke') === 'none' ? '#7f849c' : base(style(n, 'stroke'))), opacity: n.kind === 'rama' ? 0.25 : null }, miniWorld));
       mini._bounds = contentBounds();
     }
     const b = mini._bounds, vw = viewBounds();
     const all = b ? { x: Math.min(b.x, vw.x), y: Math.min(b.y, vw.y) } : { x: vw.x, y: vw.y };
     all.w = (b ? Math.max(b.x + b.w, vw.x + vw.w) : vw.x + vw.w) - all.x;
     all.h = (b ? Math.max(b.y + b.h, vw.y + vw.h) : vw.y + vw.h) - all.y;
+    showMinimap();
     const MW = mini.clientWidth || 180, MH = mini.clientHeight || 120;
     const k = Math.min(MW / Math.max(all.w, 1), MH / Math.max(all.h, 1));
     const ox = (MW - all.w * k) / 2 - all.x * k, oy = (MH - all.h * k) / 2 - all.y * k;
@@ -851,14 +923,17 @@
     return true;
   }
   function changed() { renderAll(); scheduleSave(); }
+  const renderSoon = () => { if (!S.editing && !S.gesture) renderAll(); };
   const alive = () => { S.sel = new Set([...S.sel].filter((id) => item(id))); };
   function undo() {
+    LapizPerfecto.olvidar();
     if (!S.past.length) return;
     S.future.push(snapshot());
     S.doc = restore(S.past.pop());
     alive(); changed();
   }
   function redo() {
+    LapizPerfecto.olvidar();
     if (!S.future.length) return;
     S.past.push(snapshot());
     S.doc = restore(S.future.pop());
@@ -917,7 +992,7 @@
     statusEl.querySelector('[data-resolve]').addEventListener('click', resolveConflict);
   }
   const docOf = (raw) => { let d; try { d = JSON.parse(raw || '{}'); } catch { d = {}; } return d.format === 2 ? d : emptyDoc(); };
-  const KIND_LABEL = { inbox: 'Tarjeta', text: 'Texto', sticky: 'Nota adhesiva', container: 'Contenedor' };
+  const KIND_LABEL = { inbox: 'Tarjeta', text: 'Texto', sticky: 'Nota adhesiva', container: 'Contenedor', ruta: 'Hoja de ruta', rama: 'Rama', video: 'Vídeo' };
   function describe(x, isEdge) {
     if (isEdge) return `Flecha${x.label ? ` «${x.label}»` : ''}`;
     if (!x.kind) return 'Trazo a mano';
@@ -978,6 +1053,8 @@
   }
   // Pone el lienzo del servidor sin volver a guardarlo
   function applyServerDoc(doc, rev) {
+    const antes = S.doc.nodes.some(deRuta) ? new Map(S.doc.nodes.map((n) => [n.id, n])) : null;
+    LapizPerfecto.olvidar();
     S.conflict = null;
     S.dirty = false;
     clearTimeout(S.saveTimer);
@@ -985,8 +1062,36 @@
     S.rev = rev;
     alive();
     renderAll();
+    if (antes) viajar(antes);
     statusEl.textContent = '';
   }
+  // Al rehacerse la hoja de ruta, cada cosa va de donde estaba a su sitio nuevo
+  function viajar(antes) {
+    if (reduceMotion()) return;
+    let movidos = 0;
+    S.doc.nodes.forEach((n) => {
+      const a = antes.get(n.id), g = nodeEls.get(n.id);
+      if (!a || !g || (a.x === n.x && a.y === n.y) || movidos > 300) return;
+      movidos++;
+      g.animate?.([{ transform: `translate(${a.x}px, ${a.y}px)` }, { transform: `translate(${n.x}px, ${n.y}px)` }], { duration: 480, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    });
+    if (movidos) layers.edges.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 260, fill: 'backwards', easing: 'ease-out' });
+  }
+  // Ventana de la hoja de ruta: lo del tablero se guarda antes, y al cerrarla se recoge lo que haya cambiado
+  async function revisarRuta() {
+    const id = window.RutaLienzo?.ruta;
+    if (!id) return;
+    await save();
+    if (S.conflict) return;
+    Rutas.revisar(id, { alDibujar: refreshFromServer });
+  }
+  document.addEventListener('rutas:listo', (e) => { if (e.detail.id === window.RutaLienzo?.ruta) refreshFromServer(); });
+  document.addEventListener('ruta:borrada', async (e) => {
+    if (e.detail.vuelve) { await loadBoards(); if (S.boards.some((b) => b.id === e.detail.board_id)) switchBoard(e.detail.board_id); return; }
+    if (e.detail.board_id !== S.boardId) return;
+    S.dirty = false; S.conflict = null; S.boardId = null;
+    await loadBoards();
+  });
   async function undoLastSave() {
     if (!S.boardId) return;
     if (S.conflict) { resolveConflict(); return; }
@@ -1030,8 +1135,9 @@
     const dy = b.h > v.h ? v.y - b.y : b.y < v.y ? v.y - b.y : b.y + b.h > v.y + v.h ? v.y + v.h - b.y - b.h : 0;
     return { dx, dy };
   }
+  const makeNode = (kind, x, y, extra = {}) => ({ id: uid('n'), kind, x, y, ...scaled(kind), text: '', ...(S.sketchNew && canSketch({ kind }) ? { sketch: 1 } : {}), ...extra });
   function addNode(kind, x, y, extra = {}, snap = S.snap) {
-    const n = { id: uid('n'), kind, x, y, ...scaled(kind), text: '', ...(S.sketchNew && canSketch({ kind }) ? { sketch: 1 } : {}), ...extra };
+    const n = makeNode(kind, x, y, extra);
     if (snap) { n.x = snapTo(n.x); n.y = snapTo(n.y); }
     const { dx, dy } = keepInView(n);
     n.x += dx; n.y += dy;
@@ -1061,9 +1167,62 @@
     return n;
   }
 
+  /* ---------- Mapa rápido (tanda 6): Tab = una forma nueva conectada a la derecha (hija), Mayús + Intro = otra debajo
+     (hermana, del mismo padre). Sale con el estilo de la de origen y ya escribiendo; mientras se escribe en una de
+     ellas, Intro hace la hermana, Tab la hija, Mayús + Intro es salto de línea y Esc termina (vacía, se quita) ---------- */
+  const MAPA_ESTILO = ['fill', 'stroke', 'color', 'fontSize', 'strokeWidth', 'dash', 'sketch', 'fillStyle', 'frame', 'dir'];
+  function libreDebajo(x, y, w, h, salvo) {  // baja hasta no pisar otra forma (las cajas no cuentan)
+    let yy = y;
+    for (let i = 0; i < 60; i++) {
+      const pisa = S.doc.nodes.find((m) => m.id !== salvo && !esCaja(m) && x < m.x + m.w + 8 && x + w + 8 > m.x && yy < m.y + m.h + 8 && yy + h + 8 > m.y);
+      if (!pisa) return yy;
+      yy = pisa.y + pisa.h + 16;
+    }
+    return yy;
+  }
+  function verNodo(n) {  // si se sale de la vista, desplaza lo justo (sin cambiar el zoom)
+    const v = viewBounds(64), z = S.view.zoom;  // con margen: abajo a la derecha está el minimapa
+    let dx = 0, dy = 0;
+    if (n.x + n.w > v.x + v.w) dx = (v.x + v.w) - (n.x + n.w); else if (n.x < v.x) dx = v.x - n.x;
+    if (n.y + n.h > v.y + v.h) dy = (v.y + v.h) - (n.y + n.h); else if (n.y < v.y) dy = v.y - n.y;
+    if (dx || dy) { S.view.x += dx * z; S.view.y += dy * z; applyView(); }
+  }
+  function crearConectado(id, modo) {
+    const orig = node(id);
+    if (!orig || !S.boardId) return null;
+    const padre = modo === 'hijo' ? orig : node(S.doc.edges.find((e) => e.to === id && node(e.from))?.from);
+    const comoBase = !esCaja(orig) && orig.kind !== 'inbox' && !deRuta(orig);
+    const kind = comoBase ? orig.kind : 'rect';
+    const size = comoBase ? { w: orig.w, h: orig.h } : scaled('rect');
+    let x, y;
+    if (modo === 'hijo') {
+      const hijos = S.doc.edges.filter((e) => e.from === id).map((e) => node(e.to)).filter(Boolean);
+      x = orig.x + orig.w + 64;
+      y = hijos.length ? Math.max(...hijos.map((h) => h.y + h.h)) + 16 : orig.y + (orig.h - size.h) / 2;
+    } else { x = orig.x; y = orig.y + orig.h + 16; }
+    y = libreDebajo(x, y, size.w, size.h, null);
+    record();
+    const n = { id: uid('n'), kind, x: r1(x), y: r1(y), ...size, text: '' };
+    if (comoBase) MAPA_ESTILO.forEach((k) => { if (orig[k] != null) n[k] = orig[k]; });
+    else Object.assign(n, scaled('rect'), { w: size.w, h: size.h }, S.sketchNew ? { sketch: 1 } : {});
+    S.doc.nodes.push(n);
+    if (padre) {
+      const ed = { id: uid('e'), ...S.lineDefaults, ...sketchNewEdge(), width: r1(S.lineDefaults.width / S.view.zoom), from: padre.id, to: n.id };
+      if (ed.endHead === 'none') ed.endHead = 'arrow';
+      S.doc.edges.push(ed);
+    }
+    S.mapaNuevo = n.id;
+    S.sel = new Set([n.id]);
+    changed();
+    verNodo(n);
+    startEdit(n.id);
+    return n;
+  }
+
   /* ---------- Editar texto ---------- */
   function startEdit(id) {
     const n = node(id);
+    if (n && deRuta(n)) { RutaLienzo.abrir(n, revisarRuta); return; }
     if (!n || n.locked) return;
     S.editing = id;
     S.sel = new Set([id]);
@@ -1080,7 +1239,7 @@
       if (n.fitText) { fitFont(div, +fo.getAttribute('width'), fh); return; }
       if (n.kind === 'container') return;
       const extra = div.scrollHeight - fh;
-      if (extra > 0.5) { n.h = Math.ceil((n.h + extra * (shapeOf(n) === 'diamond' ? 2 : shapeOf(n) === 'ellipse' && n.kind === 'text' ? 1.5 : 1)) / 4) * 4; placeParts(n, g); renderEdgesOf(new Set([id])); renderOverlay(); }
+      if (extra > 0.5) { n.h = Math.ceil((n.h + extra * (shapeOf(n) === 'diamond' || n.kind === 'triangle' ? 2 : shapeOf(n) === 'ellipse' && n.kind === 'text' ? 1.5 : 1)) / 4) * 4; placeParts(n, g); renderEdgesOf(new Set([id])); renderOverlay(); }
     };
     div.addEventListener('input', grow);
     const finish = (commit) => {
@@ -1093,8 +1252,11 @@
       S.doc = restore(before);
       const m0 = node(id), it = inboxItem(n);
       const old = it ? it.text : n.text || '';
-      if (m0?.kind === 'text' && !text.trim()) { // un texto vacío no se queda en el tablero
+      const delMapa = S.mapaNuevo === id;
+      if (delMapa) S.mapaNuevo = null;
+      if ((m0?.kind === 'text' || delMapa) && !text.trim()) { // un texto vacío (o la forma recién hecha con Tab) no se queda
         S.doc.nodes = S.doc.nodes.filter((x) => x.id !== id);
+        if (delMapa) S.doc.edges = S.doc.edges.filter((e) => e.to !== id && e.from !== id);
         S.sel.delete(id);
         changed();
       } else if (commit && m0 && (text !== old || h !== m0.h)) {
@@ -1108,10 +1270,14 @@
       svg.focus({ preventScroll: true });
     };
     const onBlur = () => finish(true);
+    const mapa = S.mapaNuevo === id;  // hecha con Tab / Mayús + Intro: Intro sigue el mapa
     const onKey = (e) => {
       e.stopPropagation();
       if (e.key === 'Escape') { e.preventDefault(); finish(true); }
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); finish(true); }
+      const lleno = div.innerText.trim() !== '';
+      if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); finish(true); if (lleno && node(id)) crearConectado(id, 'hijo'); }
+      else if (mapa && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); finish(true); if (lleno && node(id)) crearConectado(id, 'hermano'); }
     };
     div.addEventListener('blur', onBlur);
     div.addEventListener('keydown', onKey);
@@ -1212,6 +1378,8 @@
     if (check && S.tool === 'select') { S.pointers.delete(e.pointerId); toggleInboxDone(check.dataset.check); return; }
     const stepBtn = e.target.closest('[data-step-check], [data-step-hide], [data-step-show], [data-step-hide-all]');
     if (stepBtn && S.tool === 'select') { S.pointers.delete(e.pointerId); if (!stepBtn.disabled) stepAction(stepBtn); return; }
+    const rutaBtn = e.target.closest('[data-ruta-act]');
+    if (rutaBtn && S.tool === 'select') { S.pointers.delete(e.pointerId); S.lastDown = null; RutaLienzo.accion(rutaBtn, node(rutaBtn.dataset.node)); return; }
     const handle = e.target.closest('[data-handle]');
     const anchor = e.target.closest('[data-anchor]');
     const endpoint = e.target.closest('[data-endpoint]');
@@ -1227,8 +1395,13 @@
       return;
     }
 
+    if (S.pincel && S.tool === 'select' && e.button === 0 && !S.space) {
+      S.pointers.delete(e.pointerId);
+      if (hit) { S.sel = expandGroups(new Set([hit.id])); pasteStyle(); } else pincel(false);
+      return;
+    }
     if (e.button === 1 || S.tool === 'hand' || S.space) return startPan(e);
-    if (S.tool === 'pen') { S.gesture = { type: 'pen', points: [[p.x, p.y]], width: r1((S.penWidth || 3) / S.view.zoom) }; return; }
+    if (S.tool === 'pen') { S.gesture = { type: 'pen', points: [[p.x, p.y]], width: r1((S.penWidth || 3) / S.view.zoom), perfecto: LapizPerfecto.activo() }; if (S.gesture.perfecto) LapizPerfecto.empieza(); return; }
     if (S.tool === 'eraser') { S.gesture = { type: 'erase', before: snapshot() }; eraseAt(e); return; }
     if (DEFAULTS[S.tool] && !hit) { S.gesture = { type: 'create', kind: S.tool, start: p, rect: null }; return; }
     if (endpoint) {
@@ -1267,7 +1440,7 @@
     const free = (x) => S.sel.has(x.id) && !x.locked;
     S.doc.nodes.forEach((n) => { if (free(n)) orig.nodes[n.id] = { x: n.x, y: n.y }; });
     // Un contenedor arrastra lo que tiene dentro
-    S.doc.nodes.filter((c) => c.kind === 'container' && orig.nodes[c.id]).forEach((c) => {
+    S.doc.nodes.filter((c) => esCaja(c) && orig.nodes[c.id]).forEach((c) => {
       S.doc.nodes.forEach((n) => { if (!orig.nodes[n.id] && !n.locked && n.x >= c.x && n.y >= c.y && n.x + n.w <= c.x + c.w && n.y + n.h <= c.y + c.h) orig.nodes[n.id] = { x: n.x, y: n.y }; });
       S.doc.strokes.forEach((s) => { if (!s.locked && s.points.every(([x, y]) => x >= c.x && y >= c.y && x <= c.x + c.w && y <= c.y + c.h)) S.sel.has(s.id) || (orig.strokes[s.id] = clone(s.points)); });
     });
@@ -1322,6 +1495,7 @@
     if (S.pointers.has(e.pointerId)) S.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const G = S.gesture;
     const p = toWorld(e.clientX, e.clientY);
+    if (G && quick && !quick.hidden && G.type !== 'pan' && G.type !== 'pinch') { quick.hidden = true; quick._key = ''; }  // al mover o dibujar, fuera; vuelve al soltar
     if (!G) { // hover: muestra los puntos de conexión
       const n = nodeAt(p);
       const id = n?.id || null;
@@ -1350,14 +1524,12 @@
       if (!G.moved && Math.hypot(dx, dy) * S.view.zoom < 3) return;
       G.moved = true;
       G.guides = null;
-      if (!e.altKey && G.box) { // Alt: sin guías ni cuadrícula
+      if (S.snap && !e.altKey && G.box) { // con la cuadrícula apagada, o con Alt: ni guías ni cuadrícula
         const g = guideSnap(G, dx, dy);
         dx = g.dx; dy = g.dy; G.guides = g.guides;
-        if (S.snap) { // la cuadrícula se aplica a la primera forma en el eje sin guía
-          const o = G.orig.nodes[G.ids.values().next().value];
-          if (!g.gx) dx = snapTo(o.x + dx) - o.x;
-          if (!g.gy) dy = snapTo(o.y + dy) - o.y;
-        }
+        const o = G.orig.nodes[G.ids.values().next().value];  // la cuadrícula se aplica a la primera forma en el eje sin guía
+        if (!g.gx) dx = snapTo(o.x + dx) - o.x;
+        if (!g.gy) dy = snapTo(o.y + dy) - o.y;
       }
       for (const [id, o] of Object.entries(G.orig.nodes)) { const n = node(id), g = nodeEls.get(id); n.x = o.x + dx; n.y = o.y + dy; g.setAttribute('transform', `translate(${n.x} ${n.y})`); g._sig = null; }
       for (const [id, pts] of Object.entries(G.orig.strokes)) { const s = stroke(id); s.points = pts.map(([x, y]) => [x + dx, y + dy]); renderStroke(s, strokeEls.get(id)); }
@@ -1429,6 +1601,7 @@
       renderOverlay();
       return;
     }
+    if (G.type === 'pen' && G.perfecto) { LapizPerfecto.mueve(G, e); renderOverlay(); return; }
     if (G.type === 'pen') {
       const last = G.points[G.points.length - 1];
       if (Math.hypot(p.x - last[0], p.y - last[1]) * S.view.zoom > 2) {
@@ -1497,6 +1670,7 @@
       startEdit(n.id);
       return;
     }
+    if (G.type === 'pen' && G.perfecto) { LapizPerfecto.suelta(G, p); return; }
     if (G.type === 'pen') {
       clearTimeout(G.holdT);
       if (G.shape) { shapeFromStroke(G.shape); return; }
@@ -1612,7 +1786,7 @@
       const copy = { ...n, id, x: tx(n.x), y: ty(n.y), w: n.w * scale, h: n.h * scale };
       if (scale !== 1) { copy.fontSize = r1(style(n, 'fontSize') * scale); copy.strokeWidth = r1(style(n, 'strokeWidth') * scale); }
       if (n.group) copy.group = groups[n.group] ||= uid('g');
-      if (n.kind === 'container') S.doc.nodes.unshift(copy); else S.doc.nodes.push(copy);
+      if (esCaja(n)) S.doc.nodes.unshift(copy); else S.doc.nodes.push(copy);
     });
     payload.strokes.forEach((s) => { const id = uid('s'); fresh.add(id); S.doc.strokes.push({ ...s, id, width: r1((s.width || 3) * scale), points: s.points.map(([x, y]) => [tx(x), ty(y)]) }); });
     payload.edges.forEach((e) => {
@@ -1737,6 +1911,7 @@
       if (prop === 'color') n.color = value;
       if (prop === 'strokeWidth') n.strokeWidth = +value;
       if (prop === 'dash') { if (value === 'solid') delete n.dash; else n.dash = value; }
+      if (prop === 'dir' && n.kind === 'triangle') { if (value === 'n') delete n.dir; else n.dir = value; }
       if (prop === 'fontSize') n.fontSize = clamp(+value || style(n, 'fontSize'), 4, 400);
       if (prop === 'fitText') { if (value) n.fitText = true; else delete n.fitText; }
       if (prop === 'sketch' && canSketch(n)) { if (value === '1') n.sketch = 1; else delete n.sketch; }
@@ -1783,7 +1958,8 @@
     if (!n && !e) { toast('Selecciona una forma o un conector', { type: 'info' }); return; }
     S.style = n ? { kind: 'node', fill: style(n, 'fill'), stroke: style(n, 'stroke'), color: style(n, 'color'), fontSize: style(n, 'fontSize'), strokeWidth: style(n, 'strokeWidth'), dash: n.dash, sketch: n.sketch, fillStyle: n.fillStyle }
       : { kind: 'edge', stroke: e.color, width: e.width, dash: eDash(e), route: eRoute(e), startHead: eHead(e, 'start'), endHead: eHead(e, 'end'), sketch: e.sketch };
-    toast('Estilo copiado', { type: 'info', duration: 1200 });
+    pincel(true);
+    toast('Estilo copiado: haz clic en lo que quieras pintar (Esc termina)', { type: 'info', duration: 2200 });
   }
   function pasteStyle() {
     if (!S.style || !S.sel.size) return;
@@ -1820,6 +1996,7 @@
     const some = S.sel.size > 0 && !S.editing;
     const show = open && (mode === 'docked' || some); // acoplado se ve siempre; flotante y hoja, solo con selección
     $('#btnProps')?.setAttribute('aria-pressed', String(open));
+    renderQuick(some && !show);
     if (!show) { props.hidden = true; props._key = ''; return; }
     const key = some ? JSON.stringify([nodes, edges, strokes, !!S.style]) : 'vacío' + JSON.stringify(S.lineDefaults) + S.editing;
     props.hidden = false;
@@ -1830,6 +2007,78 @@
     if (focusKey) props.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus();
     placeProps();
   }
+  /* ---------- Barra corta (tanda 6): lo de cada día junto a la selección ----------
+     Color (relleno de las formas, color de las líneas), tamaño de letra S/M/L, trazo a mano, pincel (copiar estilo y
+     pintar con clic) y «Más» para el panel completo. Va encima de lo seleccionado, o debajo si no cabe */
+  const QUICK_COLORS = ['#89b4fa', '#94e2d5', '#a6e3a1', '#f9e2af', '#fab387', '#f38ba8', '#cba6f7', '#cdd6f4'];
+  const QUICK_SIZES = [['S', 'Letra pequeña', 13], ['M', 'Letra normal', 16], ['L', 'Letra grande', 24]];
+  function renderQuick(on) {
+    if (!quick) return;
+    if (!on || S.gesture || S.editing) { quick.hidden = true; quick._key = ''; return; }
+    const nodes = selectedNodes(), edges = selectedEdges(), strokes = S.doc.strokes.filter((x) => S.sel.has(x.id));
+    const formas = nodes.filter((n) => !deRuta(n));
+    if (!formas.length && !edges.length && !strokes.length) { quick.hidden = true; return; }
+    const z = S.view.zoom;
+    const colorAhora = common([...formas.map((n) => base(style(n, n.kind === 'text' ? 'color' : 'fill'))), ...edges.map((e) => e.color || LINE_DEFAULTS.color), ...strokes.map((x) => x.color || '#cdd6f4')]);
+    const fs = formas.length ? common(formas.map((n) => Math.round(style(n, 'fontSize') * z))) : undefined;
+    const sk = [...formas.filter(canSketch), ...edges];
+    const skOn = sk.length && sk.every((x) => x.sketch);
+    const key = JSON.stringify([colorAhora, fs, skOn, !!S.pincel, formas.length, sk.length]);
+    if (key !== quick._key) {
+      quick._key = key;
+      quick.innerHTML = QUICK_COLORS.map((c) => `<button type="button" class="swatch quick-swatch" data-quick-color="${c}" style="--c:${c}" aria-pressed="${colorAhora === c}" aria-label="Color ${PALETTE.find(([, h]) => h === c)?.[0] || c}" title="${PALETTE.find(([, h]) => h === c)?.[0] || c}"></button>`).join('')
+        + (formas.length ? `<span class="toolbar-sep" aria-hidden="true"></span>${QUICK_SIZES.map(([t, label, px]) => `<button type="button" class="tool-btn quick-size" data-quick-size="${px}" aria-pressed="${fs === px}" title="${label}" aria-label="${label}">${t}</button>`).join('')}` : '')
+        + `<span class="toolbar-sep" aria-hidden="true"></span>`
+        + (sk.length ? `<button type="button" class="tool-btn" data-quick="sketch" aria-pressed="${!!skOn}" title="Trazo a mano" aria-label="Trazo a mano">${icon('signature')}</button>` : '')
+        + `<button type="button" class="tool-btn" data-quick="pincel" aria-pressed="${!!S.pincel}" title="Pincel: copia este estilo y pinta con clic lo que quieras (Esc termina)" aria-label="Pincel (copiar estilo)" aria-keyshortcuts="Control+Alt+C">${icon('paintbrush')}</button>`
+        + `<button type="button" class="tool-btn" data-quick="mas" title="Todas las propiedades" aria-label="Todas las propiedades">${icon('sliders-horizontal')}</button>`;
+    }
+    quick.hidden = false;
+    placeQuick();
+  }
+  function placeQuick() {
+    if (!quick || quick.hidden) return;
+    const b = contentBounds(S.sel);
+    if (!b) { quick.hidden = true; return; }
+    const r = svg.getBoundingClientRect(), br = body.getBoundingClientRect(), z = S.view.zoom;
+    const ox = r.left - br.left, oy = r.top - br.top;
+    const cx = ox + S.view.x + (b.x + b.w / 2) * z, top = oy + S.view.y + b.y * z, bottom = oy + S.view.y + (b.y + b.h) * z;
+    const w = quick.offsetWidth, h = quick.offsetHeight;
+    let y = top - h - 12;
+    if (y < oy + 8) y = Math.min(bottom + 12, oy + r.height - h - 8);
+    const x = Math.max(ox + 8, Math.min(cx - w / 2, ox + r.width - w - 8));
+    quick.style.left = `${Math.round(x)}px`;
+    quick.style.top = `${Math.round(y)}px`;
+  }
+  function wireQuick() {
+    quick.addEventListener('pointerdown', (e) => e.stopPropagation());
+    quick.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.quickColor) {
+        const c = b.dataset.quickColor, nodes = selectedNodes().filter((n) => !deRuta(n));
+        const textos = nodes.filter((n) => n.kind === 'text'), formas = nodes.filter((n) => n.kind !== 'text');
+        record();
+        formas.forEach((n) => { n.fill = n.kind === 'sticky' || n.kind === 'inbox' ? c : c + '33'; n.stroke = c; });
+        textos.forEach((n) => { n.color = c; });
+        S.doc.edges.forEach((x) => { if (S.sel.has(x.id)) x.color = c; });
+        S.doc.strokes.forEach((x) => { if (S.sel.has(x.id)) x.color = c; });
+        changed();
+      } else if (b.dataset.quickSize) setProp('fontSize', r1(Number(b.dataset.quickSize) / S.view.zoom));
+      else if (b.dataset.quick === 'sketch') setProp('sketch', b.getAttribute('aria-pressed') === 'true' ? '0' : '1');
+      else if (b.dataset.quick === 'pincel') { if (S.pincel) pincel(false); else copyStyle(); }
+      else if (b.dataset.quick === 'mas') setPropsOpen(true);
+      svg.focus({ preventScroll: true });
+    });
+  }
+  /* Pincel: tras copiar un estilo, cada clic en una forma, conector o trazo se lo pone; Esc o un clic en vacío lo deja */
+  function pincel(on) {
+    S.pincel = !!on;
+    wrap?.classList.toggle('is-pincel', S.pincel);
+    if (quick) quick._key = '';
+    renderProps();
+  }
+
   // Flotante, el panel nunca tapa lo seleccionado: si la selección queda debajo, pasa al otro lado
   function placeProps() {
     if (!props || props.hidden || S.propsMode !== 'float') return;
@@ -1886,6 +2135,7 @@
       <div class="props-row"><span class="props-label">Grosor</span>${segRow('strokeWidth', WIDTHS.map((w) => [w, String(w)]), common(widthVals), 'Grosor')}</div>
       ${dashVals.length ? `<div class="props-row"><span class="props-label">Tipo</span>${segRow('dash', DASHES.map(([v, t]) => [v, t]), common(dashVals), 'Tipo de línea')}</div>` : ''}
       ${sk.length || edges.length ? `<div class="props-row"><span class="props-label">Trazo</span>${segRow('sketch', SKETCH, common([...sk, ...edges].map((x) => (x.sketch ? '1' : '0'))), 'Trazo')}</div>` : ''}</section>`;
+    if (nodes.length && nodes.every((n) => n.kind === 'triangle')) h += `<section class="props-sec"><div class="props-row"><span class="props-label">Apunta</span>${segRow('dir', TRI_DIRS, common(nodes.map((n) => n.dir || 'n')), 'Hacia dónde apunta')}</div></section>`;
     if (nodes.length && nodes.every((n) => n.kind === 'text')) {
       const cur = common(nodes.map((n) => n.frame || 'none'));
       h += `<section class="props-sec"><h3>Marco</h3><div class="segmented props-seg props-frames" role="group" aria-label="Marco del texto">${FRAMES.map(([v, t]) =>
@@ -1976,14 +2226,58 @@
     try { myTemplates = (await api('/api/board-templates', { quiet: true })).templates; } catch { myTemplates = []; }
     renderTemplateList();
   }
-  function templatePayload(key) {
+  /* «Mi día»: lo de hoy ya puesto. Agenda en orden de reloj (eventos y bloques de las rutinas, con su hora delante),
+     las tareas de hoy y lo atrasado como tarjetas vivas (se marcan en el tablero) y sitio libre para escribir y dibujar */
+  async function buildMiDia() {
+    await Items.ready();
+    const pad = (n) => String(n).padStart(2, '0');
+    const d0 = new Date(), hoy = `${d0.getFullYear()}-${pad(d0.getMonth() + 1)}-${pad(d0.getDate())}`;
+    let entries = [];
+    try { entries = (await api(`/api/calendar/entries?start=${hoy}&end=${hoy}&contexto=todo`, { quiet: true })).entries; } catch { /* sin agenda: solo las tareas */ }
+    const nodes = [], CARD = 64;
+    const N = (kind, x, y, w, h, text, c, extra = {}) => {
+      const n = { id: uid('n'), kind, x, y, w, h, text, ...(c ? { stroke: c, fill: kind === 'sticky' ? c : c + '33' } : {}), ...extra };
+      if (kind === 'container') nodes.unshift(n); else nodes.push(n);
+      return n;
+    };
+    const card = (it, x, y, w, extra = {}) => N('inbox', x, y, w, CARD, it.text, null, { inboxId: it.id, itemType: it.type, stroke: TYPE_COLORS[it.type] || TYPE_COLORS.tarea, ...extra });
+    const titulo = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(d0);
+    N('text', 0, 0, 760, 72, `Mi día · ${titulo}`, null, { fontSize: 28 });
+    // Agenda: lo que tiene hora, en orden
+    const agenda = entries.filter((e) => !e.all_day && e.start?.length > 10 && !e.done).sort((a, b) => a.start.localeCompare(b.start));
+    const y0 = 90, top = y0 + 50;
+    let y = top;
+    agenda.forEach((e) => {
+      N('text', 10, y + 18, 64, 28, e.start.slice(11, 16), null, { fontSize: 15, color: '#a6adc8' });
+      const it = e.item_id && Items.get(e.item_id);
+      if (it) card(it, 80, y, 290, it.parent_id ? { parentLabel: e.routine_title || Items.get(it.parent_id)?.text.split('\n')[0] } : {});
+      else N('rect', 80, y, 290, CARD, e.title, e.kind === 'event' ? '#89b4fa' : '#cba6f7');
+      y += CARD + 14;
+    });
+    if (!agenda.length) { N('text', 20, y, 340, 40, 'Nada con hora hoy', null, { fontSize: 15, color: '#a6adc8' }); y += 54; }
+    // Tareas de hoy (sin hora) y lo atrasado
+    const tareas = Items.state.items.filter((it) => !it.parent_id && !it.done && it.type !== 'rutina' && it.due_date && it.due_date <= hoy && !(it.due_date === hoy && it.due_time))
+      .sort((a, b) => a.due_date.localeCompare(b.due_date));
+    let yt = top;
+    tareas.forEach((it) => { card(it, 410, yt, 280); yt += CARD + 14; });
+    if (!tareas.length) { N('text', 420, yt, 260, 40, 'Ninguna tarea para hoy', null, { fontSize: 15, color: '#a6adc8' }); yt += 54; }
+    const H = Math.max(y, yt, top + 420) - y0 + 20;
+    N('container', 0, y0, 380, H, 'Agenda', '#89b4fa');
+    N('container', 400, y0, 300, H, 'Tareas de hoy', '#94e2d5');
+    N('container', 720, y0, 560, H, 'Escribir y dibujar', '#f9e2af');
+    N('sticky', 740, top, 240, 120, 'Lo más importante hoy…', '#f9e2af');
+    N('sticky', 1000, top, 260, 120, 'Notas sueltas…', '#cba6f7');
+    return { nodes, strokes: [], edges: [] };
+  }
+  async function templatePayload(key) {
+    if (key === 'midia') return buildMiDia();
     if (key.startsWith('c:')) { const t = CATALOGO.find((x) => x.key === key.slice(2)); return t && tpl(t.nodes, t.links, t.route); }
     if (key.startsWith('b')) return BUILTIN[+key.slice(1)]?.build();
     const t = myTemplates.find((x) => String(x.id) === key.slice(1));
     try { return t && JSON.parse(t.data); } catch { return null; }
   }
-  function insertTemplate(key, at = viewCenter()) {
-    const payload = templatePayload(key);
+  async function insertTemplate(key, at = viewCenter()) {
+    const payload = await templatePayload(key);
     if (!payload || !S.boardId) { if (!S.boardId) toast('Crea primero un tablero', { type: 'info' }); return; }
     payload.edges ||= []; payload.strokes ||= [];
     insertPayload(payload, at, { scale: 1 / S.view.zoom, inView: true });
@@ -2130,6 +2424,7 @@
       rect: `<rect x="5" y="6" width="30" height="18" rx="5" ${a}/>`,
       ellipse: `<ellipse cx="20" cy="15" rx="15" ry="9.5" ${a}/>`,
       diamond: `<path d="M20 3 L35 15 L20 27 L5 15 Z" ${a}/>`,
+      triangle: `<path d="M20 4 L35 26 H5 Z" ${a}/>`,
       sticky: `<path d="M8 5 H32 V19 L26 25 H8 Z M26 25 V19 H32" ${a}/>`,
       text: `<text x="20" y="21" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">Aa</text>`,
       container: `<rect x="4" y="4" width="32" height="22" rx="3" ${a}/><path d="M4 10 H36" ${a}/>`,
@@ -2176,6 +2471,7 @@
   }
   function openTemplates(anchor) {
     const items = [{ label: 'Galería de plantillas…', icon: 'layout-template', onClick: () => window.Plantillas?.open({ tab: 'tablero' }) }, { separator: true },
+      { label: 'Mi día (con lo de hoy)', icon: 'sun', onClick: () => insertTemplate('midia') },
       ...CATALOGO.map((t) => ({ label: t.name, icon: 'layout-grid', onClick: () => insertTemplate('c:' + t.key) })),
       ...BUILTIN.map((t, i) => ({ label: t.name, icon: 'layout-grid', onClick: () => insertTemplate('b' + i) }))];
     if (myTemplates.length) items.push({ separator: true }, ...myTemplates.map((t) => ({ label: t.name, icon: 'bookmark', onClick: () => insertTemplate('u' + t.id) })));
@@ -2216,7 +2512,7 @@
     const bg = getComputedStyle(wrap).backgroundColor;
     const out = document.createElementNS(NS, 'svg');
     attrs(out, { xmlns: NS, viewBox: `${x1} ${y1} ${x2 - x1} ${y2 - y1}`, width: Math.round(x2 - x1), height: Math.round(y2 - y1), 'font-family': getComputedStyle(document.body).fontFamily });
-    el('rect', { x: x1, y: y1, width: x2 - x1, height: y2 - y1, fill: bg }, out);
+    const fondo = el('rect', { x: x1, y: y1, width: x2 - x1, height: y2 - y1, fill: bg }, out);
     const d = el('defs', {}, out);
     defs.querySelectorAll('marker, pattern.hatch').forEach((m) => d.appendChild(m.cloneNode(true)));
     const prevSel = S.sel, prevEdit = S.editing;
@@ -2229,7 +2525,7 @@
         const o = origs[i], cls = n.getAttribute('class') || '';
         if (/edge-hit|stroke-hit|node-check-hit/.test(cls)) { n.remove(); return; }
         if (/node-parent|edge-label-bg/.test(cls)) { const cs = getComputedStyle(o); n.setAttribute('fill', cs.fill); if (cls.includes('node-parent')) n.setAttribute('font-style', cs.fontStyle); }
-        if (n.tagName === 'foreignObject') n.replaceWith(foToText(n, o.firstChild));
+        if (n.tagName === 'foreignObject') { const m = node(o.closest('[data-id]')?.dataset.id); n.replaceWith(m && deRuta(m) ? RutaLienzo.aSvg(m, el, wrapLines) : foToText(n, o.firstChild)); }
       });
       c.querySelectorAll('[data-id]').forEach((g) => { g.removeAttribute('data-id'); g.removeAttribute('class'); });
       out.appendChild(c);
@@ -2243,7 +2539,13 @@
       ['R', 'G', 'B'].forEach((c) => el('feFunc' + c, { type: 'table', tableValues: '0.93 0.07' }, ct));
       el('feColorMatrix', { type: 'hueRotate', values: '180' }, f);
       const g = el('g', { filter: 'url(#lienzoClaro)' });
-      [...out.childNodes].filter((n) => n !== d).forEach((n) => g.appendChild(n));
+      [...out.childNodes].filter((n) => n !== d && n !== fondo).forEach((n) => g.appendChild(n));
+      // Las miniaturas se invierten antes (al revés que el grupo) para salir como son
+      const inv = el('filter', { id: 'sinInvertir', 'color-interpolation-filters': 'sRGB' }, d);
+      el('feColorMatrix', { type: 'hueRotate', values: '180' }, inv);
+      const ic = el('feComponentTransfer', {}, inv);
+      ['R', 'G', 'B'].forEach((c) => el('feFunc' + c, { type: 'linear', slope: '-1.163', intercept: '1.081' }, ic));
+      g.querySelectorAll('image').forEach((i) => i.setAttribute('filter', 'url(#sinInvertir)'));
       out.appendChild(g);
     }
     return new XMLSerializer().serializeToString(out);
@@ -2277,6 +2579,7 @@
   }
   async function exportAs(kind) {
     if (kind === 'json') { download(new Blob([JSON.stringify(S.doc, null, 2)], { type: 'application/json' }), fileName('json')); return; }
+    if (S.doc.nodes.some(deRuta)) await RutaLienzo.precargar(S.doc.nodes);
     const str = exportSvg();
     if (!str) { toast('El tablero está vacío', { type: 'info' }); return; }
     if (kind === 'svg') { download(new Blob([str], { type: 'image/svg+xml' }), fileName('svg')); return; }
@@ -2337,6 +2640,7 @@
       toolPill.to(bar.querySelector(`[data-tool="${CSS.escape(t)}"]`));
     }
     wrap.dataset.tool = t;
+    LapizPerfecto.herramienta(t);
     S.hover = null;
     renderOverlay();
   }
@@ -2345,7 +2649,6 @@
     document.querySelectorAll('[data-needs-selection]').forEach((b) => { b.disabled = !n; });
     $('#btnUndo').disabled = !S.past.length;
     $('#btnRedo').disabled = !S.future.length;
-    $('#btnSnap').setAttribute('aria-pressed', String(S.snap));
     $('#btnMinimap').setAttribute('aria-pressed', String(S.minimap));
   }
 
@@ -2396,6 +2699,7 @@
       A('Herramientas', 'Conector (flecha)', ['A', '5'], 'move-right', tool('arrow')),
       A('Herramientas', 'Línea', ['L', '6'], 'minus', tool('line')),
       A('Herramientas', 'Lápiz (quieto al acabar: trazo → forma)', ['P', '7'], 'pencil', tool('pen')),
+      ...LapizPerfecto.acciones().map(([label, keys, ic, run]) => A('Herramientas', label, keys, ic, run)),
       A('Herramientas', 'Texto', ['T', '8'], 'type', tool('text')),
       A('Herramientas', 'Nota adhesiva', ['S', '9'], 'sticky-note', tool('sticky')),
       A('Herramientas', 'Borrador', ['E'], 'eraser', tool('eraser')),
@@ -2408,6 +2712,8 @@
       A('Edición', 'Pegar', ['Ctrl', 'V'], 'clipboard-paste', paste, board),
       A('Edición', 'Eliminar', ['Supr'], 'trash-2', () => removeIds(new Set(S.sel)), sel),
       A('Edición', 'Editar el texto', ['Enter'], 'pencil', () => { const id = [...S.sel][0]; if (node(id)) startEdit(id); else if (edge(id)) editLabel(id); }, S.sel.size === 1),
+      A('Edición', 'Forma conectada a la derecha (hija)', ['Tab'], 'git-branch-plus', () => crearConectado([...S.sel][0], 'hijo'), S.sel.size === 1 && node([...S.sel][0])),
+      A('Edición', 'Forma conectada debajo (hermana)', ['Shift', 'Enter'], 'list-plus', () => crearConectado([...S.sel][0], 'hermano'), S.sel.size === 1 && node([...S.sel][0])),
       A('Edición', 'Mover un poco (Shift: una casilla)', ['←', '→', '↑', '↓'], 'move', () => {}, false),
       A('Edición', 'Agrupar', ['Ctrl', 'G'], 'group', group, many),
       A('Edición', 'Desagrupar', ['Ctrl', 'Shift', 'G'], 'ungroup', ungroup, sel),
@@ -2432,10 +2738,13 @@
       A('Vista', 'Alejar', ['-'], 'zoom-out', () => zoomCenter(1 / 1.2)),
       A('Vista', 'Zoom al 100 %', ['0'], 'search', () => zoomCenter(1 / S.view.zoom)),
       A('Vista', 'Lienzo: oscuro, claro o como el panel', ['Alt', 'Shift', 'D'], 'sun-moon', cycleCanvas),
-      A('Vista', S.snap ? 'Quitar el ajuste a la cuadrícula' : 'Ajustar a la cuadrícula', ['G'], 'layout-grid', () => { S.snap = !S.snap; updateToolbarState(); }),
+      A('Vista', S.snap ? 'Quitar la cuadrícula y su ajuste' : 'Cuadrícula y ajuste', ['G'], 'grid-3x3', toggleSnap),
       A('Vista', S.minimap ? 'Ocultar el minimapa' : 'Ver el minimapa', ['M'], 'map', () => { S.minimap = !S.minimap; renderMinimap(); updateToolbarState(); }),
       A('Vista', 'Panel de propiedades', [], 'sliders-horizontal', () => setPropsOpen(!propsOpenNow())),
-      A('Vista', 'Pantalla completa', [], 'maximize-2', () => $('#btnFullscreen').click()),
+      A('Vista', isFull() ? 'Salir de pantalla completa' : 'Pantalla completa', ['F'], isFull() ? 'minimize-2' : 'maximize-2', () => toggleFullscreen()),
+      A('Tablero', 'Hoja de ruta: revisar ramas, orden y dependencias', [], 'route', revisarRuta, window.RutaLienzo?.ruta),
+      ...(window.RutaLienzo?.ruta ? Object.entries({ visto: 'Marcar como visto', quiero: 'Marcar como «Quiero verlo»', pendiente: 'Marcar como pendiente' })
+        .map(([estado, label]) => A('Tablero', `Vídeo: ${label.toLowerCase()}`, [], Rutas.ESTADOS[estado][1], () => RutaLienzo.marcar([...S.sel].map(node), estado), [...S.sel].some((id) => node(id)?.kind === 'video'))) : []),
       A('Tablero', 'Nuevo tablero', [], 'plus', newBoard),
       A('Tablero', 'Exportar como PNG', [], 'image-down', () => exportAs('png'), board),
       A('Tablero', 'Exportar como SVG', [], 'download', () => exportAs('svg'), board),
@@ -2504,6 +2813,30 @@
     openModal(dlg, { focus: '#baInput', onClose: () => dlg.remove() });
   }
 
+  /* ---------- Pantalla completa ----------
+     El lienzo ocupa la ventana y nada queda encima de él: el zoom pasa a una barra al pie, el minimapa al pie del panel de
+     propiedades (o, con el panel cerrado, aparece solo al moverse) y el resto de la página se aparta (board.css). */
+  const isFull = () => $('#boardArea').classList.contains('fullscreen');
+  const RUTA = Number(document.getElementById('inboxLayout')?.dataset.ruta) || null;  // página /ruta/<id> (tanda 6)
+  function toggleFullscreen(on = !isFull()) {
+    const area = $('#boardArea'), b = $('#btnFullscreen');
+    if (on === isFull()) return;
+    area.classList.toggle('fullscreen', on);
+    document.body.classList.toggle('tablero-completo', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.title = on ? 'Salir de pantalla completa (F o Esc)' : 'Pantalla completa (F)';
+    b.querySelector('use').setAttribute('href', b.querySelector('use').getAttribute('href').replace(/#.*/, on ? '#i-minimize-2' : '#i-maximize-2'));
+    if (!reduceMotion()) area.animate?.([{ opacity: 0.4, transform: on ? 'scale(0.985)' : 'scale(1.01)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    setTimeout(() => { applyView(); renderOverlay(); }, 50);
+  }
+  let miniTimer = 0;
+  function showMinimap() {
+    if (!isFull() || !mini) return;
+    mini.classList.add('is-on');
+    clearTimeout(miniTimer);
+    miniTimer = setTimeout(() => mini.classList.remove('is-on'), 1600);
+  }
+
   /* ---------- Teclado ---------- */
   function onKeyDown(e) {
     if (S.editing) return;
@@ -2511,11 +2844,14 @@
     if (inField || document.querySelector('dialog[open]')) return;
     const ae = document.activeElement;
     // También desde la barra de herramientas y la de zoom (tras pulsar una herramienta), salvo Enter y Espacio, que son del botón
-    const boardFocused = wrap.contains(ae) || ae === document.body || (!!ae?.closest?.('.board-float, .board-tools') && e.key !== 'Enter' && e.key !== ' ');
-    if (!boardFocused || props.contains(document.activeElement)) return;
+    const boardFocused = wrap.contains(ae) || ae === document.body || (!!ae?.closest?.('.board-float, .board-tools, .board-bar-tools') && e.key !== 'Enter' && e.key !== ' ');
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     const handled = () => { e.preventDefault(); e.stopPropagation(); };
+    if (boardFocused && !mod && !e.altKey && LapizPerfecto.tecla(e)) { handled(); return; }
+    // F entra y sale de la pantalla completa, también con el foco en sus barras o en el panel de propiedades
+    if (k === 'f' && !mod && !e.altKey && !e.shiftKey && (boardFocused || $('#boardArea').contains(ae))) { handled(); if (!e.repeat) toggleFullscreen(); return; }
+    if (!boardFocused || props.contains(ae)) return;
     if (e.key === ' ' && !S.space) { S.space = true; wrap.classList.add('is-space'); handled(); return; }
     if (mod && k === 'z') { handled(); e.shiftKey ? redo() : undo(); return; }
     if (mod && k === 'y') { handled(); redo(); return; }
@@ -2538,7 +2874,11 @@
     const num = !e.shiftKey && /^(Digit|Numpad)[1-9]$/.test(e.code) ? Number(e.code.slice(-1)) : 0;
     if (num) { handled(); setTool(NUM_TOOLS[num - 1]); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { handled(); removeIds(new Set(S.sel)); return; }
-    if (e.key === 'Escape') { handled(); setSelection(new Set()); setTool('select'); return; }
+    if (e.key === 'Escape' && S.pincel) { handled(); pincel(false); return; }
+    if (e.key === 'Escape') { handled(); if (isFull() && !S.sel.size && S.tool === 'select' && !S.gesture) { toggleFullscreen(false); return; } setSelection(new Set()); setTool('select'); return; }
+    const solo = S.sel.size === 1 ? [...S.sel][0] : null;
+    if (e.key === 'Tab' && !e.shiftKey && solo && node(solo)) { handled(); crearConectado(solo, 'hijo'); return; }
+    if (e.key === 'Enter' && e.shiftKey && solo && node(solo)) { handled(); crearConectado(solo, 'hermano'); return; }
     if (e.key === 'Enter' && S.sel.size === 1) { const id = [...S.sel][0]; handled(); if (node(id)) startEdit(id); else if (edge(id)) editLabel(id); return; }
     const step = e.shiftKey ? GRID : 2;
     const arrows = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] };
@@ -2547,11 +2887,10 @@
     if (TOOL_KEYS[k]) { handled(); setTool(TOOL_KEYS[k]); return; }
     if (k === 'l') { handled(); if (S.sel.size) setProp('locked'); else setTool('line'); return; }
     if (k === 'q') { handled(); toggleLockTool(); return; }
-    if (k === 'f') { handled(); fit(); return; }
     if (k === '0') { handled(); zoomCenter(1 / S.view.zoom); return; }
     if (k === '+' || k === '=') { handled(); zoomCenter(1.2); return; }
     if (k === '-') { handled(); zoomCenter(1 / 1.2); return; }
-    if (k === 'g') { handled(); S.snap = !S.snap; updateToolbarState(); toast(S.snap ? 'Ajuste a la cuadrícula activado' : 'Ajuste a la cuadrícula desactivado', { type: 'info', duration: 1400 }); return; }
+    if (k === 'g') { handled(); toggleSnap(); return; }
     if (k === 'm') { handled(); S.minimap = !S.minimap; renderMinimap(); updateToolbarState(); }
   }
   function onKeyUp(e) { if (e.key === ' ') { S.space = false; wrap.classList.remove('is-space'); } }
@@ -2561,6 +2900,16 @@
     const data = await api('/api/boards', { quiet: true });
     S.boards = data.boards;
     renderTabs();
+    if (RUTA) {  // /ruta/<id>: su tablero (si se borró, se vuelve a dibujar) y a pantalla completa
+      let bid = Number($('#inboxLayout').dataset.board) || null;
+      if (!bid) {
+        try { bid = (await api(`/api/rutas/${RUTA}/tablero`, { method: 'POST', body: {} })).board_id; } catch { return; }
+        S.boards = (await api('/api/boards', { quiet: true })).boards;
+      }
+      await switchBoard(bid);
+      toggleFullscreen(true);
+      return;
+    }
     let wanted = Number(new URLSearchParams(location.search).get('esquema')) || null;  // /inbox?esquema=<id> (desde un proyecto)
     if (!wanted) try { wanted = Number(localStorage.getItem('board-current')); } catch {}
     const target = S.boards.find((b) => b.id === wanted) || inContext()[0] || S.boards[0];
@@ -2624,6 +2973,7 @@
     let doc;
     try { doc = JSON.parse(data.data || '{}'); } catch { doc = {}; }
     if (doc.format !== 2) doc = emptyDoc(); // el servidor ya convierte el formato antiguo al leer
+    LapizPerfecto.olvidar();
     S.boardId = id;
     S.doc = { format: 2, nodes: doc.nodes || [], edges: doc.edges || [], strokes: doc.strokes || [] };
     S.rev = Number.isInteger(data.rev) ? data.rev : null;
@@ -2632,15 +2982,25 @@
     statusEl.textContent = '';
     paintItemLink(data.item_id);
     S.sel = new Set(); S.past = []; S.future = []; pool = new Map();
-    try { localStorage.setItem('board-current', String(id)); } catch {}
+    if (!RUTA) try { localStorage.setItem('board-current', String(id)); } catch {}
     renderTabs();
     for (const map of [nodeEls, edgeEls, strokeEls]) { map.forEach((g) => g.remove()); map.clear(); }
     S.fadeIn = false;  // al abrir un tablero todo aparece de golpe; luego, lo nuevo entra con suavidad
     renderAll();
     S.fadeIn = true;
+    if (window.RutaLienzo?.tablero(S.doc, renderSoon)) RutaLienzo.entrada(S.doc, nodeEls, layers.edges);
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem('board-view:' + id) || 'null'); } catch {}
-    if (saved && Number.isFinite(saved.zoom)) { S.view = saved; applyView(); renderOverlay(); } else fit(false);
+    if (saved && Number.isFinite(saved.zoom)) { S.view = saved; applyView(); renderOverlay(); } else { fit(false); if (window.RutaLienzo?.ruta) principioDeRuta(); }
+  }
+  // Una hoja de ruta larga no se lee entera: se abre por el principio, a un tamaño legible (el minimapa enseña el resto)
+  function principioDeRuta() {
+    const n = S.doc.nodes.find((x) => x.kind === 'ruta');
+    if (!n || S.view.zoom >= 0.5) return;
+    const zoom = isMobile() ? 0.6 : 0.5;
+    S.view = { x: 20 - n.x * zoom, y: 20 - n.y * zoom, zoom };
+    applyView();
+    renderOverlay();
   }
   // Si el tablero es de una tarea, la barra lleva a ella
   function paintItemLink(itemId) {
@@ -2654,9 +3014,9 @@
     a.querySelector('[data-item-title]').textContent = it.text.split('\n')[0];
   }
   async function newBoardFrom(key) {
-    const payload = templatePayload(key);
+    const payload = await templatePayload(key);
     if (!payload) { toast('Esa plantilla ya no existe', { type: 'info' }); return; }
-    const sugerido = key.startsWith('c:') ? CATALOGO.find((t) => t.key === key.slice(2))?.name : myTemplates.find((t) => 'u' + t.id === key)?.name;
+    const sugerido = key === 'midia' ? `Mi día · ${new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : key.startsWith('c:') ? CATALOGO.find((t) => t.key === key.slice(2))?.name : myTemplates.find((t) => 'u' + t.id === key)?.name;
     const name = (await uiPrompt('Nuevo tablero con la plantilla', { label: 'Nombre del tablero', value: sugerido || '', confirmLabel: 'Crear' }))?.trim();
     if (!name) return;
     const where = window.Ctx ? { contexto: Ctx.forNew() } : {};
@@ -2778,18 +3138,13 @@
     $('#btnZoomIn').addEventListener('click', () => zoomCenter(1.2));
     $('#btnZoomOut').addEventListener('click', () => zoomCenter(1 / 1.2));
     $('#btnZoomReset').addEventListener('click', () => zoomCenter(1 / S.view.zoom));
-    $('#btnSnap').addEventListener('click', () => { S.snap = !S.snap; updateToolbarState(); });
+    $('#btnSnap').addEventListener('click', toggleSnap);
     $('#btnMinimap').addEventListener('click', () => { S.minimap = !S.minimap; renderMinimap(); updateToolbarState(); });
     $('#btnNewBoard').addEventListener('click', newBoard);
+    $('#btnRuta')?.addEventListener('click', revisarRuta);
     $('#btnBoardMenu').addEventListener('click', (e) => boardMenu(e.currentTarget));
     $('#boardSelect').addEventListener('change', (e) => switchBoard(Number(e.target.value)));
-    $('#btnFullscreen').addEventListener('click', () => {
-      const area = $('#boardArea');
-      const on = !area.classList.contains('fullscreen');
-      area.classList.toggle('fullscreen', on);
-      $('#btnFullscreen').setAttribute('aria-pressed', String(on));
-      setTimeout(() => { applyView(); renderOverlay(); }, 50);
-    });
+    $('#btnFullscreen').addEventListener('click', () => toggleFullscreen());
     // Minimapa: clic o arrastre para mover la vista
     mini.addEventListener('pointerdown', (e) => {
       const move = (ev) => {
@@ -2826,7 +3181,10 @@
 
   buildDom();
   applyCanvas();
-  window.Prefs?.ready?.then(applyCanvas).catch(() => {});
+  applySnap();
+  window.Prefs?.ready?.then(() => { applyCanvas(); applySnap(); }).catch(() => {});
+  LapizPerfecto.montar({ S, GRID, el, wrap, fx, els: { node: nodeEls, edge: edgeEls, stroke: strokeEls }, node, edge, stroke, style, record, changed, makeNode, scaled, uid, r1, snapTo, padOf,
+    shapeOf, measure, wrapLines, edgeGeom, nodeAt, nearSide, sketchNewEdge, flashEdge, markerFor, toWorld, setTool, esCaja, deRuta });
   wire();
   setupDrop();
   renderPalette();

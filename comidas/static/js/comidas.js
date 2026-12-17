@@ -218,7 +218,7 @@ function cellHtml(dia, franja, slot) {
   const varios = platos.length > 1;
   return `<div class="meal-cell${slot.is_fixed ? ' is-fixed' : ''}" data-plan="${slot.plan_id}">
     <ul class="cell-platos${varios ? ' is-multi' : ''}">${platos.map(p => `<li><button type="button" class="cell-plato" data-act="recipe" ${platoCtx(p)}>
-      <span class="cp-name">${p.rol ? `<span class="rol-tag">${ROL_CORTO[p.rol]}</span>` : ''}${escapeHtml(p.nombre)}</span><span class="cp-meta tabular">${p.gramos} g · ${num(p.macros.kcal)} kcal${p.cocinado ? `<span class="cp-done" title="Cocinado">${icon('chef-hat', 'icon-sm')}<span class="sr-only">, cocinado</span></span>` : ''}</span></button>
+      <span class="cp-name">${p.rol ? `<span class="rol-tag">${ROL_CORTO[p.rol]}</span>` : ''}${escapeHtml(p.nombre)}</span><span class="cp-meta tabular">${p.sin_datos ? 'solo el nombre' : `${p.gramos} g · ${num(p.macros.kcal)} kcal`}${p.cocinado ? `<span class="cp-done" title="Cocinado">${icon('chef-hat', 'icon-sm')}<span class="sr-only">, cocinado</span></span>` : ''}</span></button>
       ${varios ? removeBtn(p, 'cell-plato-del') : ''}</li>`).join('')}</ul>
     <div class="cell-foot">
       <span class="tiny subtle tabular">${varios ? num(slot.total.kcal) + ' kcal' : ''}</span>
@@ -382,6 +382,102 @@ function openPlanMenu(anchor) {
     { label: 'Vaciar la semana', icon: 'trash-2', danger: true, onClick: clearWeek },
   ]);
 }
+/* ---------- Escribir la semana (tanda 6): el plan del martes en texto, de martes a lunes ----------
+   Una línea por día («Martes: lentejas / tortilla»), «/» separa comida y cena, «+» añade otro plato y «-» deja esa
+   comida como estaba. Lo que no está en el catálogo se crea solo con el nombre (comidas/plan_texto.py) */
+function martesDe(d) {
+  const x = new Date(d); x.setHours(12, 0, 0, 0);
+  const back = (x.getDay() + 5) % 7;  // días desde el último martes
+  x.setDate(x.getDate() - back);
+  return x;
+}
+function openPlanTexto() {
+  // La semana de comidas que contiene el día que se ve (si es la de hoy, la de hoy; el lunes aún es la anterior)
+  const ref = isThisWeek() ? new Date() : new Date(currentWeekMonday.getTime() + 86400000);
+  const opciones = [0, 7].map((n) => { const m = martesDe(ref); m.setDate(m.getDate() + n); return m; });
+  const rango = (m) => {  // «15 → 21 dic» o «29 dic → 4 ene»
+    const l = new Date(m); l.setDate(l.getDate() + 6);
+    const mes = (d) => d.toLocaleDateString('es-ES', { month: 'short' }).replace('.', '');
+    return m.getMonth() === l.getMonth() ? `${m.getDate()} → ${l.getDate()} ${mes(l)}` : `${m.getDate()} ${mes(m)} → ${l.getDate()} ${mes(l)}`;
+  };
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal plan-texto';
+  dlg.setAttribute('aria-labelledby', 'ptTitle');
+  dlg.innerHTML = `<form method="dialog" class="modal-form"><div class="modal-header"><div><h2 id="ptTitle">Escribir la semana</h2>
+        <p class="modal-sub">De martes a lunes, como se decide en casa. Un día por línea: comida / cena.</p></div>
+        <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
+      <div class="modal-body stack">
+        <div class="segmented pt-semana" role="group" aria-label="Semana">${opciones.map((m, i) => `<button type="button" data-i="${i}" aria-pressed="${i === 0}" aria-label="Del martes ${m.getDate()} al lunes siguiente">Mar ${rango(m)}</button>`).join('')}</div>
+        <div class="pt-cuerpo">
+          <label class="field"><span class="sr-only">El plan, un día por línea</span>
+            <textarea class="textarea pt-texto" id="ptTexto" rows="9" spellcheck="true" placeholder="Martes: lentejas / tortilla de patatas&#10;Miércoles: pasta + ensalada / pescado al horno"></textarea></label>
+          <div class="pt-previa" id="ptPrevia" aria-live="polite"></div>
+        </div>
+        <p class="small muted">«/» separa comida y cena · «+» pone otro plato · «-» deja esa comida como está. Lo que no tengas se crea solo con el nombre (sin ingredientes ni kcal).</p>
+      </div>
+      <div class="modal-footer"><span class="spacer"></span><button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="ptGo" disabled>${icon('check', 'icon-sm')}Guardar la semana</button></div></form>`;
+  document.body.appendChild(dlg);
+  const ta = dlg.querySelector('#ptTexto'), prev = dlg.querySelector('#ptPrevia'), go = dlg.querySelector('#ptGo');
+  let i = 0, t = 0, n = 0, carga = 0, tocado = false;
+  const desde = () => fmtDate(opciones[i]);
+  const usar = {};  // clave → id elegido (0 = crearlo solo con el nombre)
+  const chip = (p) => `<span class="pt-plato${p.nuevo ? ' is-nuevo' : ''}" title="${p.nuevo ? 'Nuevo: se crea solo con el nombre' : 'Del catálogo'}">${icon(p.nuevo ? 'plus' : 'check', 'icon-sm')}${escapeHtml(p.nombre)}</span>`;
+  const celda = (lista) => (lista === null ? '<span class="subtle">como está</span>' : lista.length ? lista.map(chip).join('') : '<span class="subtle">nada</span>');
+  const eleccion = (x) => `<li class="pt-nuevo"><label><span class="pt-nuevo-n">«${escapeHtml(x.nombre)}»</span>
+      <select class="select input-sm" data-clave="${escapeHtml(x.clave)}">
+        <option value="0">Nuevo, solo con el nombre</option>
+        ${x.parecidos.map((m) => `<option value="${m.id}"${usar[x.clave] === m.id ? ' selected' : ''}>Es «${escapeHtml(m.nombre)}»</option>`).join('')}
+      </select></label></li>`;
+  async function previa() {
+    const yo = ++n;
+    if (!ta.value.trim()) { prev.innerHTML = ''; go.disabled = true; return; }
+    let r;
+    try { r = await api(`${API}/weekly-plan/texto`, { method: 'POST', body: { desde: desde(), texto: ta.value, dry_run: true, usar }, quiet: true }); } catch { return; }
+    if (yo !== n) return;
+    const cambian = r.dias.filter((d) => d.comida !== null || d.cena !== null);
+    go.disabled = !cambian.length;
+    const conParecidos = r.nuevos.filter((x) => x.parecidos.length), sinParecidos = r.nuevos.filter((x) => !x.parecidos.length);
+    prev.innerHTML = (cambian.length ? `<table class="pt-tabla"><thead><tr><th scope="col">Día</th><th scope="col">Comida</th><th scope="col">Cena</th></tr></thead><tbody>${cambian.map((d) => `<tr><th scope="row">${escapeHtml(d.nombre)}</th><td>${celda(d.comida)}</td><td>${celda(d.cena)}</td></tr>`).join('')}</tbody></table>` : '')
+      + (conParecidos.length ? `<div class="pt-nuevos"><p class="small">No están tal cual. ¿Es alguno de tus platos?</p><ul>${conParecidos.map(eleccion).join('')}</ul></div>` : '')
+      + (sinParecidos.length ? `<p class="small muted">Se ${sinParecidos.length === 1 ? 'crea' : 'crean'} solo con el nombre: ${sinParecidos.map((x) => escapeHtml(x.nombre)).join(', ')}</p>` : '')
+      + r.avisos.map((a) => `<p class="small pt-aviso">${icon('triangle-alert', 'icon-sm')}${escapeHtml(a)}</p>`).join('');
+  }
+  prev.addEventListener('change', (e) => {
+    const sel = e.target.closest('select[data-clave]');
+    if (!sel) return;
+    usar[sel.dataset.clave] = Number(sel.value);
+    previa();
+  });
+  async function cargar() {
+    const yo = ++carga;
+    let texto = '';
+    try { texto = (await api(`${API}/weekly-plan/texto?desde=${desde()}`, { quiet: true })).texto; } catch { /* sin plan: vacío */ }
+    if (yo !== carga || tocado) return;  // ya se ha empezado a escribir: no se pisa
+    ta.value = texto;
+    previa();
+  }
+  dlg.querySelectorAll('.pt-semana [data-i]').forEach((b) => b.addEventListener('click', () => {
+    i = Number(b.dataset.i);
+    tocado = false;
+    dlg.querySelectorAll('.pt-semana [data-i]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    cargar();
+  }));
+  ta.addEventListener('input', () => { tocado = true; clearTimeout(t); t = setTimeout(previa, 300); });
+  dlg.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    try {
+      const r = await api(`${API}/weekly-plan/texto`, { method: 'POST', body: { desde: desde(), texto: ta.value, usar } });
+      closeModal(dlg);
+      toast(`Semana guardada${r.creados.length ? ` · ${r.creados.length === 1 ? '1 plato nuevo' : `${r.creados.length} platos nuevos`}` : ''}`);
+      loadPlan();
+    } catch { go.disabled = false; }
+  });
+  wireAllDialogs?.();
+  openModal(dlg, { focus: '#ptTexto', onClose: () => dlg.remove() });
+  cargar();
+}
 async function clearWeek() {
   const ok = await uiConfirm('¿Vaciar la semana?', 'Se quitarán todos los platos excepto las comidas fijadas.', { confirmLabel: 'Vaciar', danger: true });
   if (!ok) return;
@@ -399,7 +495,8 @@ function renderDayPanel() {
   const obj = planState.objetivo_dia;
   const falta = dia.restante;
   let resumen;
-  if (!dia.total.kcal) resumen = 'Aún no hay nada planificado.';
+  const hayPlatos = Object.values(dia.comidas || {}).some((c) => c?.platos?.length);
+  if (!dia.total.kcal) resumen = hayPlatos ? 'Platos solo con el nombre: no cuentan kcal hasta que tengan ingredientes.' : 'Aún no hay nada planificado.';
   else if (falta.kcal > 60) resumen = `Faltan <b>${num(falta.kcal)} kcal</b>${falta.proteinas > 5 ? ` y <b>${num(falta.proteinas)} g de proteína</b>` : ''}.`;
   else if (falta.kcal < -150) resumen = `Te pasas <b>${num(-falta.kcal)} kcal</b> del objetivo.`;
   else resumen = 'Día cuadrado con tu objetivo.';
@@ -421,11 +518,11 @@ function renderDayPanel() {
       ${platos.length ? `<ul class="dp-platos">${platos.map(p => `<li class="dp-plato">
         ${thumbHtml({ image_url: p.image_url, franja: f.key }, 'thumb-sm')}
         <div class="grow"><button type="button" class="dp-plato-name" data-act="recipe" ${platoCtx(p)}>${escapeHtml(p.nombre)}</button>${p.cocinado ? `<span class="tag tag-done">${icon('chef-hat', 'icon-sm')}Cocinado</span>` : ''}
-          <span class="tiny muted tabular">${num(p.macros.kcal)} kcal · P ${num(p.macros.proteinas)} · H ${num(p.macros.carbohidratos)} · G ${num(p.macros.grasas)}</span>
+          <span class="tiny muted tabular">${p.sin_datos ? 'Solo el nombre: con ingredientes contará kcal' : `${num(p.macros.kcal)} kcal · P ${num(p.macros.proteinas)} · H ${num(p.macros.carbohidratos)} · G ${num(p.macros.grasas)}`}</span>
           <label class="rol-field"><span class="sr-only">Papel de ${escapeHtml(p.nombre)}</span><select class="select input-sm rol-select" data-plan="${p.plan_id}" data-item="${p.item_id ?? ''}">
             <option value="">Sin papel</option>${ROLES.map(([k, l]) => `<option value="${k}" ${p.rol === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-        <label class="grams-input"><span class="sr-only">Gramos de ${escapeHtml(p.nombre)}</span>
-          <input type="number" class="input input-sm tabular" min="1" max="3000" step="5" value="${p.gramos}" data-kind="${p.kind}" data-plan="${p.plan_id}" data-item="${p.item_id ?? ''}" title="Ración estándar: ${p.gramos_estandar} g"><span>g</span></label>
+        ${p.sin_datos ? '' : `<label class="grams-input"><span class="sr-only">Gramos de ${escapeHtml(p.nombre)}</span>
+          <input type="number" class="input input-sm tabular" min="1" max="3000" step="5" value="${p.gramos}" data-kind="${p.kind}" data-plan="${p.plan_id}" data-item="${p.item_id ?? ''}" title="Ración estándar: ${p.gramos_estandar} g"><span>g</span></label>`}
         ${removeBtn(p)}
       </li>`).join('')}</ul>`
         : `<button type="button" class="dp-empty" data-act="add" data-dia="${selectedDia}" data-franja="${f.key}">${icon('plus', 'icon-sm')}Añadir plato</button>`}

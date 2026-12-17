@@ -11,17 +11,20 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app.atrasadas import router as atrasadas_router
+from app.autoenlace import router as autoenlace_router
 from app.backup import ensure_recent_backup
 from app.backups_api import router as backups_router
 from app.boards import api_router as boards_api_router
 from app.boards import router as boards_router
 from app.bulk import router as bulk_router
 from app.calendar import router as calendar_router
+from app.calendario_dia import router as calendario_dia_router
 from app.calendario_ics import public_router as ics_public_router
 from app.calendario_ics import router as ics_router
 from app.capture import router as capture_router
 from app.contador import router as contador_router
 from app.contextos import router as contextos_router
+from app.cuadernos import router as cuadernos_router
 from app.database import get_db, init_db
 from app.datos_compartidos import checkpoint_en_reposo
 from app.dotfiles import router as dotfiles_router
@@ -50,11 +53,14 @@ from app.rendimiento import router as rendimiento_router
 from app.rendimiento_ia import router as rendimiento_ia_router
 from app.review import router as review_router
 from app.routine_templates import router as routine_templates_router
+from app.rutas import router as rutas_router
 from app.rutina_rapida import router as rutina_rapida_router
 from app.search import router as search_router
+from app.secciones import router as secciones_router
 from app.study import router as study_router
 from app.trash import purge_if_due as purge_trash_if_due
 from app.trash import router as trash_router
+from app.uni_anotaciones import router as uni_anotaciones_router
 from app.uni_archivos import router as uni_archivos_router
 from app.uni_ejercicios import router as uni_ejercicios_router
 from app.uni_organizar import router as uni_organizar_router
@@ -160,12 +166,14 @@ for module_router in (
     pages_router,
     notes_router,
     graph_router,
+    rutas_router,  # /api/resources/youtube/{id}/estado, antes que /api/resources/{resource_id}/…
     vault_router,
     extension_router,
     study_router,
     uploads_router,
     bulk_router,
     contador_router,
+    autoenlace_router,
     atrasadas_router,  # /api/items/atrasadas, antes que las rutas /api/items/{item_id}
     item_extras_router,  # /api/items/{id}/comentarios|adjuntos|extras
     items_router,
@@ -180,6 +188,7 @@ for module_router in (
     links_router,
     ics_router,
     ics_public_router,  # /cal/<token>.ics: pública en core/auth, comprueba su token
+    calendario_dia_router,  # /api/calendar/dia/crear
     calendar_router,
     trash_router,
     reminders_router,
@@ -199,10 +208,13 @@ for module_router in (
     contextos_router,
     universidad_router,
     uni_archivos_router,
+    uni_anotaciones_router,
     uni_ejercicios_router,
     uni_organizar_router,
     abrir_router,
     proyectos_router,
+    secciones_router,
+    cuadernos_router,
     red_router,
 ):
     app.include_router(module_router)

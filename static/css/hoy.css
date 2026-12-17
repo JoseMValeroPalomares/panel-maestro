@@ -1,7 +1,122 @@
-/* Pantalla «Hoy» */
-.hoy { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* Pantalla «Hoy»: el resumen de todo (hoy.js). Ahora arriba; debajo el día (ancho) y al lado las tarjetas; lo
+   secundario en una fila final. En el móvil, todo en una columna en ese orden. */
+.hoy { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 1280px; }
 .hoy-sub { margin-top: calc(var(--sp-2) * -1); }
-.hoy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--sp-4); align-items: start; }
+.hoy-cols { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.hoy-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.hoy-mas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); align-items: start; }
+.hoy-mas > [hidden] { display: none; }
+.hoy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--sp-4); align-items: start; }  /* Revisión */
+@media (max-width: 1023px) { .hoy-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* Ahora: lo de este momento, lo siguiente y el pomodoro (con la esfera si está en marcha) */
+.hoy-ahora { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main pomo"; gap: var(--sp-3) var(--sp-6);
+  align-items: center; padding: var(--sp-5) var(--sp-6); }
+.hoy-ahora.has-esfera { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "esfera main pomo"; }
+.hoy-ahora-esfera { grid-area: esfera; --esfera: 148px; }
+.hoy-ahora-esfera[hidden] { display: none; }
+.hoy-ahora-main { grid-area: main; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hoy-ahora-pomo { grid-area: pomo; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); }
+.hoy-pomo-label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 600; }
+.hoy-eyebrow { font-size: var(--fs-13); font-weight: 600; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+.hoy-eyebrow.is-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+.hoy-ahora-title { font-size: var(--fs-22); font-weight: 700; letter-spacing: -0.015em; line-height: 1.2; text-wrap: balance; overflow-wrap: anywhere; margin: 0; }
+.hoy-ahora-title a { color: var(--text); text-decoration: none; }
+.hoy-ahora-title a:hover { color: var(--accent-text); }
+.hoy-ahora-meta { margin: 0; }
+.hoy-ahora-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.hoy-despues { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); padding-top: var(--sp-3);
+  border-top: 1px solid var(--separator); color: var(--text); text-decoration: none; font-size: var(--fs-15); }
+.hoy-despues:hover { color: var(--text); }
+.hoy-despues:hover b { color: var(--accent-text); }
+.hoy-despues .icon { color: var(--text-2); }
+.hoy-despues > span { min-width: 0; overflow-wrap: anywhere; }
+.hoy-despues > span:last-child { margin-left: auto; font-size: var(--fs-13); }
+@media (max-width: 767px) {
+  .hoy-ahora, .hoy-ahora.has-esfera { grid-template-columns: minmax(0, 1fr); grid-template-areas: "esfera" "main" "pomo"; padding: var(--sp-4); }
+  .hoy-ahora-esfera { justify-self: center; --esfera: 168px; }
+  .hoy-ahora-pomo { align-items: stretch; }
+  .hoy-ahora-pomo .segmented { display: flex; }
+  .hoy-ahora-pomo .segmented > button { flex: 1; justify-content: center; }
+}
+
+/* Tu día: tira de la semana y la línea del día */
+.hoy-semana-tira { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 0 var(--sp-4) var(--sp-2); }
+.hoy-tira-dia { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 4px; border-radius: var(--r-sm); color: var(--text-2); min-height: var(--touch); }
+.hoy-tira-dia:hover { background: var(--fill); color: var(--text); }
+.hoy-tira-dia[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
+.hoy-tira-dia.is-past:not([aria-pressed="true"]) { color: var(--text-3); }
+.hoy-tira-dow { font-size: var(--fs-12); font-weight: 600; }
+.hoy-tira-num { font-size: var(--fs-15); font-weight: 650; }
+.hoy-tira-dia.is-today .hoy-tira-num { color: var(--accent-text); }
+.hoy-tira-marca { display: flex; gap: 2px; height: 4px; }
+.hoy-tira-marca i { width: 4px; height: 4px; border-radius: 50%; background: var(--c-event); }
+.hoy-tira-marca.is-fuerte i:first-child { background: var(--danger); }
+.hoy-linea { margin-top: var(--sp-1); }
+.hoy-linea-row .hoy-time { flex-basis: 7.2em; white-space: nowrap; }
+.hoy-time-end { color: var(--text-3); }
+@media (max-width: 767px) {
+  .hoy-linea-row .hoy-time { flex-basis: 3.4em; display: flex; flex-direction: column; line-height: 1.2; }
+  .hoy-time-end { font-size: var(--fs-12); }
+  .hoy-linea-row .hoy-meta { display: none; }
+  .hoy-guia-dot { margin: 0 6px; }
+}
+/* La guía (los pasos de la rutina): tenue, para que lo del calendario destaque; se puede empezar en cualquier orden */
+.hoy-linea-row.is-guia { min-height: 36px; }
+.hoy-linea-row.is-guia .hoy-title { color: var(--text-2); }
+.hoy-linea-row.is-guia .hoy-time { color: var(--text-3); }
+.hoy-guia-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin: 0 9px; box-shadow: inset 0 0 0 1.5px var(--c-routine); }
+.hoy-linea-row.is-guia.is-done .hoy-guia-dot { background: var(--c-routine); }
+.hoy-linea-row.is-guia.is-done .hoy-title { text-decoration: none; color: var(--text-3); }
+.hoy-guia-acts { display: inline-flex; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--dur-fast); }
+.hoy-linea-row:hover .hoy-guia-acts, .hoy-guia-acts:focus-within, .hoy-linea-row.is-done .hoy-guia-acts { opacity: 1; }
+@media (hover: none) { .hoy-guia-acts { opacity: 1; } }
+.hoy-linea-row.is-running .hoy-title { color: var(--text); font-weight: 600; }
+.hoy-linea-row.is-running .hoy-guia-dot { background: var(--accent); box-shadow: none; }
+.hoy-tag-live { background: var(--accent-soft); color: var(--accent-text); }
+.hoy-guia-nota { display: flex; align-items: center; gap: 0; margin: 0 0 var(--sp-1); }
+.hoy-guia-nota .hoy-guia-dot { margin: 0 8px 0 0; }
+.hoy-ahora-linea { position: relative; display: flex; align-items: center; height: 18px; }
+.hoy-ahora-linea::after { content: ""; flex: 1; height: 2px; border-radius: 1px; background: var(--danger); margin-left: var(--sp-2); }
+.hoy-ahora-linea span { font-size: var(--fs-12); font-weight: 650; color: var(--danger-text); }
+.hoy-antes { padding: var(--sp-1) 0; border-bottom: 1px solid var(--separator); }
+.hoy-antes .link-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: var(--text-2); }
+.hoy-chips { list-style: none; padding: 0; margin: 0 0 var(--sp-2); display: flex; flex-wrap: wrap; gap: 6px; }
+.hoy-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 3px 10px 3px 4px; border-radius: var(--r-pill); background: var(--fill); font-size: var(--fs-13); }
+.hoy-chip a { color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hoy-chip a:hover { color: var(--accent-text); }
+.hoy-chip .hoy-dot, .hoy-chip .hoy-guia-dot { margin: 0 6px; }
+.hoy-chip[data-kind="task"] { padding-left: 10px; }
+.hoy-chip.is-done a { text-decoration: line-through; color: var(--text-2); }
+.hoy-chip[data-type="examen"] .hoy-dot { background: var(--danger); }
+.hoy-chip[data-type="entrega"] .hoy-dot { background: var(--warning); }
+
+/* Vence esta semana */
+.hoy-vence-ic { display: inline-grid; place-items: center; width: 26px; flex-shrink: 0; color: var(--text-2); }
+.hoy-vence-row[data-type="examen"] .hoy-vence-ic { color: var(--danger-text); }
+.hoy-vence-row[data-type="entrega"] .hoy-vence-ic { color: var(--warning-text); }
+.hoy-card .hoy-h3:first-child { margin-top: 0; }
+
+/* Proyectos en curso */
+.hoy-proy { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.hoy-proy-row { display: flex; flex-direction: column; gap: 6px; }
+.hoy-proy-top { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.hoy-proy-name { flex: 1; min-width: 0; font-weight: 600; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hoy-proy-name:hover { color: var(--accent-text); }
+.hoy-proy-pct { flex: none; }
+.hoy-proy .hoy-bar > span { background: var(--tile-proyectos); }
+.hoy-proy-next { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hoy-proy-next a { color: var(--text-2); }
+.hoy-proy-next a:hover { color: var(--accent-text); }
+
+/* Tu semana: lo hecho por día (una serie) */
+.hoy-sem-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; height: 72px; margin-top: var(--sp-3); }
+.hoy-sem-day { display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 4px; height: 100%; }
+.hoy-sem-bar { align-self: end; width: 70%; max-width: 22px; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--tile-tareas); }
+.hoy-sem-day.is-future .hoy-sem-bar { background: var(--fill-strong); }
+.hoy-sem-dow { font-size: var(--fs-12); font-weight: 600; color: var(--text-2); }
+.hoy-sem-day.is-today .hoy-sem-dow { color: var(--accent-text); }
+.hoy-sem-top { margin: var(--sp-3) 0 0; }
 .hoy-card .panel-header h2, .revision .panel-header h2 { display: flex; align-items: center; gap: 8px; }
 .hoy-card .panel-header h2 .icon, .revision .panel-header h2 .icon { color: var(--text-2); }
 .hoy-count { display: inline-flex; align-items: center; gap: 6px; }
@@ -59,18 +174,9 @@ a.hoy-title:hover { color: var(--accent-text); }
 .revision .hoy-row .icon { color: var(--text-2); flex-shrink: 0; }
 .revision ~ * .cal-nav, .page-actions .cal-nav { display: flex; align-items: center; gap: 2px; }
 
-/* Lo siguiente del día */
-.hoy-next { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
-  background: var(--accent-soft); color: var(--text); text-decoration: none; font-size: var(--fs-14); }
-.hoy-next[hidden] { display: none; }
-.hoy-next:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
-.hoy-next .icon { color: var(--accent-text); }
-.hoy-next > span { min-width: 0; overflow-wrap: anywhere; }  /* un título sin espacios no se sale de la tarjeta */
-.hoy-next > span:last-child { margin-left: auto; font-size: var(--fs-13); }
-
 /* Aviso de copias (solo si no están al día) */
 .hoy-alert { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-md); background: var(--warning-soft); color: var(--text); font-size: var(--fs-14); }
+  border-radius: var(--r-md); background: var(--warning-soft); color: var(--text); font-size: var(--fs-15); }
 .hoy-alert[hidden] { display: none; }
 .hoy-alert > .icon { color: var(--warning-text); flex: none; }
 .hoy-alert-text { flex: 1 1 14rem; min-width: 0; }

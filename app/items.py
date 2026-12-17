@@ -31,7 +31,7 @@ import frontmatter
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from app import contextos, routines
+from app import contextos, routines, secciones
 from app.database import get_db
 from app.indexer import sync_notes_to_db
 from app.links import links_by_item
@@ -121,6 +121,7 @@ class ItemIn(BaseModel):
     priority: str | None = Field(default=None, max_length=10)
     category: str | None = Field(default=None, max_length=60)
     due_date: str | None = Field(default=None, max_length=10)
+    limite: bool = False  # la fecha es un límite («antes del viernes»), no el día de hacerla
     details: str | None = Field(default=None, max_length=MAX_TEXT)
     due_time: str | None = Field(default=None, max_length=5)
     duration_min: int | None = Field(default=None, ge=0, le=1440)  # 0 = sin duración
@@ -131,6 +132,10 @@ class ItemIn(BaseModel):
     asignatura_id: int | None = Field(default=None, ge=0)
     proyecto_id: int | None = Field(default=None, ge=0)
     version_id: int | None = Field(default=None, ge=0)
+    seccion_id: int | None = Field(default=None, ge=0)  # sección del proyecto o asignatura (app/secciones.py)
+    # Dónde va en la lista: antes de este (`before_id`) o al final (`al_final`); sin nada, arriba del todo
+    before_id: int | None = None
+    al_final: bool = False
     uni_tipo: str | None = Field(default=None, max_length=10)  # entrega | examen
     peso: float | None = Field(default=None, ge=0, le=100)  # % de la nota final
     nota: float | None = Field(default=None, ge=0, le=10)  # calificación obtenida
@@ -181,6 +186,7 @@ class ItemPatch(BaseModel):
     priority: str | None = Field(default=None, max_length=10)
     category: str | None = Field(default=None, max_length=60)
     due_date: str | None = Field(default=None, max_length=10)
+    limite: bool | None = None  # la fecha es un límite; quitar la fecha lo quita
     details: str | None = Field(default=None, max_length=MAX_TEXT)
     due_time: str | None = Field(default=None, max_length=5)  # "" la quita
     duration_min: int | None = Field(default=None, ge=0, le=1440)  # 0 la quita
@@ -193,6 +199,7 @@ class ItemPatch(BaseModel):
     asignatura_id: int | None = Field(default=None, ge=0)  # 0 la quita
     proyecto_id: int | None = Field(default=None, ge=0)  # 0 lo quita
     version_id: int | None = Field(default=None, ge=0)  # 0 la quita
+    seccion_id: int | None = Field(default=None, ge=0)  # 0 la quita
     uni_tipo: str | None = Field(default=None, max_length=10)  # "" lo quita
     peso: float | None = Field(default=None, ge=-1, le=100)  # -1 lo quita
     nota: float | None = Field(default=None, ge=-1, le=10)  # -1 la quita
@@ -241,6 +248,7 @@ class MoveIn(BaseModel):
     note_id: str | None = Field(default=None, max_length=200)
     parent_id: int | None = None  # None = primer nivel
     before_id: int | None = None  # colocarlo antes de este; None = al final
+    seccion_id: int | None = Field(default=None, ge=0)  # sacado de un padre: la sección donde queda (0 = ninguna)
 
 
 class BulkIn(BaseModel):
@@ -323,6 +331,7 @@ def ctx_fields(r, conts: dict | None) -> dict:
         temas = []
     out.update(
         version_id=_col(r, "version_id"),
+        seccion_id=_col(r, "seccion_id"),
         uni_tipo=_col(r, "uni_tipo"),
         peso=_col(r, "peso"),
         nota=_col(r, "nota"),
@@ -363,6 +372,7 @@ def serialize(
         "priority": r["priority"],
         "category": r["category"],
         "due_date": r["due_date"],
+        "limite": bool(r["due_date"] and _col(r, "limite")),
         "details": r["details"],
         "created_at": r["created_at"],
         "note_id": r["note_id"],
@@ -655,10 +665,11 @@ def create(data: ItemIn) -> int:
         else:
             ctx, asig, proy = contextos.resolve(conn, data.contexto, data.asignatura_id, data.proyecto_id)
         version = _check_version(conn, data.version_id, proy)
+        seccion = secciones.check(conn, data.seccion_id, proy, asig) if parent is None else None
         cur = conn.execute(
             "INSERT INTO inbox (content, item_type, parent_id, priority, category, due_date, details, due_time, "
             "duration_min, repeat, reminder_min, contexto, asignatura_id, proyecto_id, version_id, uni_tipo, peso, "
-            "nota, temas) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "nota, temas, seccion_id, limite) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 text_in.strip(),
                 TYPE_DB[type_],
@@ -679,12 +690,14 @@ def create(data: ItemIn) -> int:
                 data.peso,
                 data.nota,
                 json.dumps(data.temas) if data.temas else None,
+                seccion,
+                int(bool(data.limite and data.due_date and type_ != "rutina")),
             ),
         )
         new_id = cur.lastrowid
         routines.log(conn, _get(conn, new_id), "created")
         # Lo nuevo arriba del todo; un paso nuevo, al final de los pasos
-        _place(conn, new_id, target, data.parent_id, None, top=parent is None)
+        _place(conn, new_id, target, data.parent_id, data.before_id, top=parent is None and not data.al_final)
     return new_id
 
 
@@ -722,6 +735,8 @@ def _update_context(item_id: int, data: "ItemPatch") -> None:
             )
             if proy != cur["proyecto_id"]:  # otra versión de otro proyecto no vale
                 conn.execute("UPDATE inbox SET version_id=NULL WHERE id=? OR parent_id=?", (item_id, item_id))
+            if proy != cur["proyecto_id"] or asig != cur["asignatura_id"]:  # ni su sección
+                conn.execute("UPDATE inbox SET seccion_id=NULL WHERE id=? OR parent_id=?", (item_id, item_id))
             if asig != cur["asignatura_id"]:
                 conn.execute("UPDATE inbox SET temas=NULL WHERE id=?", (item_id,))
             cur = _get(conn, item_id)
@@ -729,6 +744,13 @@ def _update_context(item_id: int, data: "ItemPatch") -> None:
             conn.execute(
                 "UPDATE inbox SET version_id=? WHERE id=?",
                 (_check_version(conn, data.version_id, cur["proyecto_id"]), item_id),
+            )
+        if data.seccion_id is not None:
+            if cur["parent_id"] is not None and data.seccion_id:
+                raise HTTPException(status_code=422, detail="Un paso va en la sección de su tarea")
+            conn.execute(
+                "UPDATE inbox SET seccion_id=? WHERE id=?",
+                (secciones.check(conn, data.seccion_id, cur["proyecto_id"], cur["asignatura_id"]), item_id),
             )
         if data.uni_tipo is not None:
             conn.execute("UPDATE inbox SET uni_tipo=? WHERE id=?", (data.uni_tipo or None, item_id))
@@ -779,6 +801,7 @@ CAMPOS_CONTEXTO = (
     "asignatura_id",
     "proyecto_id",
     "version_id",
+    "seccion_id",
     "uni_tipo",
     "peso",
     "nota",
@@ -848,6 +871,10 @@ def _cambiar_campos(item_id: int, data: ItemPatch) -> None:
         )
         if data.duration_min is not None:
             conn.execute("UPDATE inbox SET duration_min=? WHERE id=?", (data.duration_min or None, item_id))
+        if data.limite is not None:
+            conn.execute("UPDATE inbox SET limite=? WHERE id=?", (int(data.limite), item_id))
+        if data.due_date == "":  # sin fecha no hay límite
+            conn.execute("UPDATE inbox SET limite=0 WHERE id=?", (item_id,))
         if data.reminder_min is not None:
             conn.execute(
                 "UPDATE inbox SET reminder_min=? WHERE id=?",
@@ -1056,6 +1083,14 @@ def move(item_id: int, data: MoveIn) -> None:
             _filas_a_nota(conn, item_id, item, kids, parent, note_id)
         else:
             _filas_fuera_de_nota(conn, item_id, parent, target, new_type, src_note, data.before_id)
+        if parent is not None:  # un paso va en la sección de su tarea, no en una propia
+            conn.execute("UPDATE inbox SET seccion_id=NULL WHERE id=?", (item_id,))
+        elif data.seccion_id is not None:
+            r = _get(conn, item_id)
+            conn.execute(
+                "UPDATE inbox SET seccion_id=? WHERE id=?",
+                (secciones.check(conn, data.seccion_id, r["proyecto_id"], r["asignatura_id"]), item_id),
+            )
     if docs.docs:
         docs.save()
 

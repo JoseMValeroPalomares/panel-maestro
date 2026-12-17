@@ -8,7 +8,7 @@ def test_sin_placa_no_se_intenta_conectar(client, monkeypatch):
     monkeypatch.setattr(estudio_main, "ESP32_HOST", "")
     status = client.get("/estudio/api/esp32-status").json()
     assert status["host"] == "" and status["online"] is False and status["esp32_ws_url"] == ""
-    assert "Sin panel ESP32" in client.get("/estudio/").text
+    assert client.get("/hoy").status_code == 200  # /estudio/ lleva aquí; sin placa Hoy funciona igual
 
 
 def test_generar_la_semana_sin_platos_lo_explica(client, monkeypatch):

@@ -12,7 +12,6 @@ let linkSource = null;
 let rawData = { nodes: [], edges: [] };
 let panelNodeId = null;
 let statusFilter = 'all';
-let tagFilter = null;
 let colorMode = 'status'; // 'status' | 'stale'
 let orphanHighlight = false;
 let collapsedCats = new Set();
@@ -248,7 +247,6 @@ function renderGraph() {
     showLoading(false);
     buildLegend();
     updateStats();
-    if (tagFilter) applyTagDim();
     labelCanvas();
     renderNodeList();
   };
@@ -298,29 +296,6 @@ function wrapLabel(label) {
 }
 
 /* ============================================================
-   ETIQUETAS: atenúa en vez de ocultar para no romper la estructura
-   ============================================================ */
-function buildTagChips() {
-  const allTags = new Set();
-  rawData.nodes.filter(n => n.type === 'note').forEach(n => (n.tags || '').split(',').map(t => t.trim()).filter(Boolean).forEach(t => allTags.add(t)));
-  const box = document.getElementById('tagChips');
-  box.innerHTML = [...allTags].sort((a, b) => a.localeCompare(b, 'es')).map(tag =>
-    `<button type="button" class="chip" data-tag="${escapeHtml(tag)}" aria-pressed="${tagFilter === tag}">#${escapeHtml(tag)}</button>`).join('');
-  box.querySelectorAll('[data-tag]').forEach(b => b.addEventListener('click', () => {
-    tagFilter = tagFilter === b.dataset.tag ? null : b.dataset.tag;
-    buildTagChips();
-    applyTagDim();
-  }));
-}
-function applyTagDim() {
-  if (!nodesDS) return;
-  nodesDS.update(rawData.nodes.filter(n => n.type === 'note' && nodesDS.get(n.id)).map(n => {
-    const tags = (n.tags || '').split(',').map(t => t.trim());
-    return { id: n.id, opacity: tagFilter && !tags.includes(tagFilter) ? 0.15 : 1 };
-  }));
-}
-
-/* ============================================================
    TOOLTIP
    ============================================================ */
 function showTooltip(params) {
@@ -337,7 +312,6 @@ function showTooltip(params) {
     : collapsedCats.has(node.id) ? 'Categoría plegada · clic para desplegar' : 'Categoría · clic para plegar';
   const meta = [];
   if (node.type === 'note') {
-    if (node.tags) meta.push(node.tags.split(',').map(t => '#' + t.trim()).join(' '));
     if (node.due_flashcards > 0) meta.push(`${node.due_flashcards} flashcard${node.due_flashcards > 1 ? 's' : ''} pendiente${node.due_flashcards > 1 ? 's' : ''}`);
     if (node.last_reviewed) meta.push('Repasada ' + timeAgo(node.last_reviewed));
   }
@@ -472,8 +446,6 @@ function openPanel(node) {
   document.getElementById('panel-title').textContent = node.label;
   document.getElementById('panel-cat').textContent = node.group || '';
   document.getElementById('panel-lock').hidden = !node.encrypted;
-  const tags = (node.tags || '').split(',').map(t => t.trim()).filter(Boolean);
-  document.getElementById('panel-tags').innerHTML = tags.map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join('');
   const fc = document.getElementById('panel-fc');
   fc.hidden = !(node.due_flashcards > 0);
   fc.textContent = `${node.due_flashcards} flashcard(s) pendiente(s) de repaso`;
@@ -579,7 +551,6 @@ async function resetLayout() {
    LEYENDA Y ESTADÍSTICAS
    ============================================================ */
 function buildLegend() {
-  buildTagChips();
   const legend = document.getElementById('legend');
   const cats = [...new Set(rawData.nodes.filter(n => n.type === 'category' && n.depth === 0).map(n => n.label))];
   legend.innerHTML =
@@ -715,7 +686,7 @@ function renderNodeList() {
   const q = foldText(document.getElementById('node-list-q').value.trim());
   const shown = new Set(nodesDS ? nodesDS.getIds() : []);
   const notes = rawData.nodes.filter((n) => n.type === 'note' && shown.has(n.id)
-    && (!q || foldText(`${n.label} ${n.group || ''} ${n.tags || ''}`).includes(q)));
+    && (!q || foldText(`${n.label} ${n.group || ''}`).includes(q)));
   document.getElementById('node-list-count').textContent = `${notes.length} ${notes.length === 1 ? 'nota' : 'notas'}`;
   if (!notes.length) {
     box.innerHTML = stateView({ kind: 'no-results', title: q ? 'Ninguna nota con ese texto' : 'Ninguna nota con estos filtros', compact: true });
