@@ -60,8 +60,9 @@ def test_atras_del_navegador_vuelve_a_la_portada(page, server, api, notas):
     page.locator(PORTADA).wait_for()
     assert page.locator("#editorArea").is_hidden()
     page.go_forward()
+    # El título sigue en el formulario oculto mientras se vuelve a abrir la nota.
+    expect(page.locator("#editorArea")).to_be_visible()
     expect(page.locator("#noteTitle")).to_have_value("Portada dos")
-    assert page.locator("#editorArea").is_visible()
 
 
 def test_lo_escrito_se_guarda_al_volver(page, server, api, notas):

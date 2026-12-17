@@ -89,4 +89,19 @@ jobs:
       - name: Navegador (tests/e2e)
         env:
           PANEL_SHOTS: ${{ runner.temp }}/capturas
-        run: python -m pytest ${{ matrix.pruebas }}
+        run: python -m pytest ${{ matrix.pruebas }} --junitxml=resultado.xml
+      - name: Indicar qué pruebas fallaron sin exponer datos del navegador
+        if: failure() && hashFiles('resultado.xml') != ''
+        run: |
+          python - <<'PY'
+          import re
+          import xml.etree.ElementTree as ET
+
+          for caso in ET.parse("resultado.xml").iter("testcase"):
+              if caso.find("failure") is None and caso.find("error") is None:
+                  continue
+              modulo = caso.get("classname", "")
+              prueba = caso.get("name", "").split("[")[0]
+              if re.fullmatch(r"tests\.e2e\.test_\w+", modulo) and prueba.isidentifier():
+                  print(f"::error file={modulo.replace('.', '/')}.py::{prueba}")
+          PY
