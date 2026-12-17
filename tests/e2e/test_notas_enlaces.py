@@ -98,10 +98,11 @@ def test_mes_sin_desbordes_y_donde_va(page, server, api):
     assert piezas.evaluate("(c) => c.closest('.cal-mcell').dataset.day") == dia
     vacia = page.locator(".cal-mcell:not(.is-out):not(:has(.cal-chip))").first
     vacia.click(position={"x": 12, "y": 60})
-    page.locator("[data-more]").click()  # en el mes no abría el editor
+    page.locator("#cdTexto").fill("Reunión del proyecto 12:00")
+    page.locator("[data-cd-mas]").click()
     donde = page.locator("#calEdWhere")
     expect(donde.locator(f'option[value="p:{pid}"]')).to_have_text("Proyecto del mes")
-    page.locator("#calEdTitle").fill("Reunión del proyecto")
+    expect(page.locator("#calEdTitle")).to_have_value("Reunión del proyecto")
     donde.select_option(f"p:{pid}")
     page.get_by_role("button", name="Crear", exact=True).click()
     page.locator(".cal-chip", has_text=re.compile("Reunión")).click()

@@ -1,5 +1,5 @@
 # Integración continua (C-2) del repositorio público: scripts/publicar.sh sube la rama local «publico» como main.
-# Unitarios + lint en cada push y PR; los e2e con el Chromium de Playwright (~10 min) en un trabajo aparte.
+# Tras los unitarios, Chromium comprueba la interacción y los temas en paralelo.
 name: tests
 
 on:
@@ -60,9 +60,18 @@ jobs:
           if-no-files-found: ignore
 
   e2e:
+    name: Navegador (${{ matrix.grupo }})
     runs-on: ubuntu-latest
     needs: unitarios
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - grupo: interacción
+            pruebas: tests/e2e --ignore=tests/e2e/test_tema.py
+          - grupo: temas
+            pruebas: tests/e2e/test_tema.py
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -78,4 +87,6 @@ jobs:
           pip install -r requirements.lock -r requirements-dev.txt
           python -m playwright install --with-deps chromium
       - name: Navegador (tests/e2e)
-        run: python -m pytest tests/e2e
+        env:
+          PANEL_SHOTS: ${{ runner.temp }}/capturas
+        run: python -m pytest ${{ matrix.pruebas }}

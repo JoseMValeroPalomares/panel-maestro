@@ -162,15 +162,15 @@ def _proveedor_ia_falso(tmp: Path) -> dict:
     return {"PANEL_LLM_MODELS": str(f), "E2E_IA_KEY": "x", "_srv": srv}
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def server_dir():
-    """Carpeta de datos del servidor de pruebas (para sembrar lo que en la app sale de la red)."""
+    """Cada módulo arranca con sus propias notas, tareas y preferencias de prueba."""
     tmp = Path(tempfile.mkdtemp(prefix="panel-e2e-"))
     yield tmp
     shutil.rmtree(tmp, ignore_errors=True)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def server(dotfiles_env, proyecto_env, server_dir):
     tmp = server_dir
     ia = _proveedor_ia_falso(tmp)

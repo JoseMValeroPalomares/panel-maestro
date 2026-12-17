@@ -271,16 +271,24 @@
         <button type="button" class="btn btn-ghost btn-sm" data-ocultar>No, gracias</button></div>`;
       av.querySelector('[data-ocultar]').addEventListener('click', () => { Prefs.set(`cuaderno.bitacora-vista.${clave}`, true); av.hidden = true; });
       av.querySelector('[data-traer]').addEventListener('click', async (e) => {
-        await guardar();
-        e.currentTarget.disabled = true;
+        const boton = e.currentTarget;
+        boton.disabled = true;
         try {
+          await guardar();
+          if (!vivo || pendiente() || conflicto) return;
+          // La respuesta incluye el cuaderno entero. Evita que una edición se pierda mientras llega.
+          el.inert = true;
           const r = await api(`/api/cuadernos/${tipo}/${id}/bitacora`, { method: 'POST' });
           ta.value = r.contenido; guardado = r.contenido; version = r.version;
           Prefs.set(`cuaderno.bitacora-vista.${clave}`, true);
           av.hidden = true;
           autoAlto(); pintar();
           toast('Bitácora traída al cuaderno', { type: 'success' });
-        } catch { e.currentTarget.disabled = false; }
+        } catch { /* api muestra el error y se puede reintentar */ }
+        finally {
+          el.inert = false;
+          boton.disabled = false;
+        }
       });
     }
 

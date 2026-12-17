@@ -14,7 +14,7 @@ tu propio equipo, funciona sin nube ni cuentas externas y lo usas desde el naveg
 | **Rutinas** | Tu día en bloques, con horas, días de la semana y seguimiento paso a paso. |
 | **Tareas e Inbox** | Una sola lista de tareas e ideas, en lista o en cuadrícula con tarjetas que cambian de tamaño como ventanas, con prioridades, fechas y tableros para organizar proyectos. Arriba eliges el contexto: **Puntual**, **Universidad**, **Proyectos** o **Todo** (el mismo filtro en Calendario, Hoy, paleta, Waybar y extensión). |
 | **Universidad** | Como el Baúl, una sección por asignatura con sus temas sacados de su carpeta (solo lectura), estado de cada tema, apuntes con plantilla, entregas y exámenes con cuenta atrás y media, horario de clases y sus tareas ([docs/contextos.md](docs/contextos.md)). |
-| **Proyectos** | Tarjetas con progreso; dentro, tareas en lista o columnas, versiones con registro de cambios, ideas, esquemas, bitácora y Git de solo lectura. |
+| **Proyectos** | Tarjetas con progreso, tareas en varias vistas, versiones, ideas, esquemas y Git de solo lectura. El cuaderno permite traer la bitácora anterior y conservar la nota original. |
 | **Notas** | Archivos Markdown con LaTeX, código, enlaces entre notas, flashcards y repaso. |
 | **Grafo** | El mapa de cómo se relacionan tus notas. |
 | **Baúl** | Enlaces y vídeos guardados, con su miniatura y por categorías. Cada canal de YouTube se convierte en una hoja de ruta: sus vídeos en ramas, en orden y con lo que llevas visto ([docs/hojas-de-ruta.md](docs/hojas-de-ruta.md)). |
@@ -271,7 +271,7 @@ scripts/instalar_ganchos.sh                   # antes de cada commit: ruff, mypy
 venv/bin/ruff check . && venv/bin/ruff format .   # lint y formato (configuración en pyproject.toml)
 venv/bin/mypy && npx eslint .                 # tipos (de momento solo core/) y errores del JavaScript
 venv/bin/python -m pytest --ignore=tests/e2e --cov --cov-report=term   # unitarios con cobertura
-venv/bin/python -m pytest tests/e2e           # navegador (~10 min); nunca tocan tus datos: directorio temporal
+venv/bin/python -m pytest tests/e2e           # navegador con datos temporales
 npm test                                      # lógica pura del JavaScript con node --test (sin navegador)
 scripts/revisar_dependencias.sh               # una vez al mes: vulnerabilidades y versiones nuevas (solo informa)
 venv/bin/uvicorn main:app --reload            # con recarga automática
@@ -279,7 +279,8 @@ venv/bin/python -m scripts.demo --capturas    # rehace las capturas de este READ
 ```
 
 Los tests de navegador necesitan Chromium: `venv/bin/playwright install chromium`; sin él, se saltan. En GitHub, cada
-subida pasa lint, unitarios y e2e (`.github/workflows/tests.yml`). `git commit --no-verify` salta el gancho.
+subida pasa lint, unitarios y e2e (`.github/workflows/tests.yml`). Las pruebas de interacción y de temas
+se ejecutan en paralelo con datos independientes. `git commit --no-verify` salta el gancho.
 
 Está hecho con FastAPI, SQLite y JavaScript sin frameworks ni CDNs. La arquitectura se explica en [CLAUDE.md](CLAUDE.md) y el
 sistema de diseño, en [DESIGN.md](DESIGN.md).

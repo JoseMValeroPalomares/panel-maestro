@@ -29,7 +29,8 @@ def test_proyecto_r_recorre_los_modos(page, server, api, proyecto):
     cards.first.wait_for()
     assert cards.count() == 3
     assert page.locator("#pjTasks .il-group h2").all_inner_texts() == ["Tareas"]  # sin notas, rutinas ni eventos
-    a, b = cards.nth(0).bounding_box(), cards.nth(1).bounding_box()
+    # Mide las dos tarjetas en el mismo fotograma durante la transición de vista.
+    a, b = cards.evaluate_all("els => els.slice(0, 2).map(el => el.getBoundingClientRect().toJSON())")
     assert a["y"] == b["y"] and b["x"] > a["x"]  # una al lado de la otra
 
     # La búsqueda del proyecto también filtra la cuadrícula
