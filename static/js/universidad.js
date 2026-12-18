@@ -1042,20 +1042,13 @@
   // (false = no cerrar, p. ej. tras reportValidity)
   function formDialog(title, body, okLabel, { danger, onOpen, size = 'modal-sm', collect } = {}) {
     return new Promise((resolve) => {
-      const dlg = document.createElement('dialog');
-      dlg.className = `modal ${size} uni-dialog`;
-      const id = 'ud' + Math.random().toString(36).slice(2, 7);
-      dlg.setAttribute('aria-labelledby', id);
-      dlg.innerHTML = `<div class="modal-header"><h2 id="${id}">${esc(title)}</h2>
-          <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
-        <form class="modal-body stack" id="${id}f" autocomplete="off">${body}</form>
-        <div class="modal-footer">${danger ? `<button type="button" class="btn btn-danger" data-danger>${esc(danger)}</button><span class="spacer"></span>` : ''}
-          <button type="button" class="btn" data-close>${okLabel ? 'Cancelar' : 'Cerrar'}</button>
-          ${okLabel ? `<button type="submit" form="${id}f" class="btn btn-primary">${esc(okLabel)}</button>` : ''}</div>`;
-      document.body.appendChild(dlg);
-      wireAllDialogs?.();
+      const dlg = crearModalFormulario(title, body, {
+        clase: `${size} uni-dialog`, guardar: okLabel || '',
+        accionesHtml: danger ? `<button type="button" class="btn btn-danger" data-danger>${esc(danger)}</button>` : '',
+      });
       let result = null;
       const f = dlg.querySelector('form');
+      f.autocomplete = 'off';
       f.addEventListener('submit', (e) => {
         e.preventDefault();
         if (!f.reportValidity()) return;

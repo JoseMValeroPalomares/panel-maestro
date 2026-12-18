@@ -137,7 +137,11 @@
 .node-steps-foot button { padding: 0.2em 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; pointer-events: auto; }
 .node-steps-foot button:hover { color: var(--accent); }
 .node-inbox.is-done .node-text { text-decoration: line-through; opacity: 0.6; }
-.node-check { cursor: pointer; }
+.node-check, .node-lista [data-fila][tabindex] { cursor: pointer; }
+.node-lista [data-fila][tabindex]:hover > rect:first-child { fill: currentColor; fill-opacity: 0.08; }
+.node-lista [data-fila]:focus-visible > rect:first-child { stroke: currentColor; stroke-width: 2; }
+#formaTablero .row > .grow { min-width: 0; }
+#formaTablero .row > .checkbox { flex-shrink: 0; }
 .node-check-hit { fill: transparent; }
 .node-check:hover .node-check-ring { stroke: var(--accent); }
 .board-wrap[data-tool="select"] .node.is-locked { cursor: default; }

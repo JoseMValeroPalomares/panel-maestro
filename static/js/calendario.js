@@ -268,10 +268,7 @@
     const h = Calendar.hours();
     const opts = (from, to, sel) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
       .map((v) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${String(v).padStart(2, '0')}:00</option>`).join('');
-    const dlg = document.createElement('dialog');
-    dlg.className = 'modal modal-sm';
-    dlg.innerHTML = `<div class="modal-header"><h2>Horario visible</h2><button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
-      <form class="modal-body stack" id="calHoursForm">
+    const dlg = crearModalFormulario('Horario visible', `
         <p class="small muted">Las horas que se ven en Día, 3 días y Semana. Lo que quede fuera se avisa arriba o abajo de cada día.</p>
         <div class="rt-form-grid">
           <label class="field"><span class="field-label">Desde</span><select name="start" class="select">${opts(0, 23, h.start)}</select></label>
@@ -282,10 +279,7 @@
         <div class="field"><span class="field-label">Altura de cada hora</span>
           <div class="choice-chips" role="radiogroup" aria-label="Altura de cada hora">${[['normal', 'Normal'], ['tall', 'Alta'], ['fit', 'Que quepa todo']]
             .map(([v, l]) => `<label class="choice-chip"><input type="radio" name="size" value="${v}" ${Calendar.hourSize === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
-      </form>
-      <div class="modal-footer"><span class="spacer"></span><button type="button" class="btn" data-close>Cancelar</button><button type="submit" form="calHoursForm" class="btn btn-primary">Guardar</button></div>`;
-    document.body.appendChild(dlg);
-    wireAllDialogs();
+      `, { id: 'calHoursForm' });
     const f = dlg.querySelector('form');
     dlg.addEventListener('click', (e) => {
       const q = e.target.closest('[data-hours]');

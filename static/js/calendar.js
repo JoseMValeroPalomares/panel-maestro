@@ -3,7 +3,7 @@
      Calendar.mount(el, { view: 'week' | '3d' | 'day' | 'month' | 'agenda', date, compact, days, hide: ['routine'],
                           noCreate, hours: { start, end }, routinesBg, checks, onGoto(dia) })
      (hide: tipos de entrada que no se pintan: 'event', 'task' o 'routine'; noCreate: arrastrar en vacío no crea nada;
-      hours: horario fijo en vez del de la preferencia; routinesBg: false = las rutinas como un bloque más; checks: false = bloques sin casilla)
+      hours: horario fijo o función de las entradas; swipe: false para una rejilla con desplazamiento horizontal; routinesBg: false = las rutinas como un bloque más; checks: false = bloques sin casilla)
    Las rutinas son la guía del día (Uso real): en Día, 3 días y Semana van de fondo tenue, a lo ancho de la columna y
    por debajo de eventos y tareas, que dejan a la vista una franja a la izquierda con el color de la rutina.
 
@@ -119,7 +119,7 @@
       this.noCreate = !!opts.noCreate;
       this.hoursOpt = opts.hours || null;
       this.routinesBg = opts.routinesBg !== false;
-      this.checks = opts.checks !== false;  // false: sin casilla en los bloques (la semana tipo de Rutinas es una guía)
+      this.checks = opts.checks !== false;
       this.onGoto = opts.onGoto || null;  // pulsar la cabecera de un día: por defecto, la vista de ese día
       // Contexto: la página del calendario sigue al activo (Ctx); los bloques de las notas lo ven todo
       this.followCtx = opts.contexto === undefined && !this.compact && !!window.Ctx;
@@ -141,7 +141,7 @@
       el.addEventListener('focusin', lit);
       el.addEventListener('pointerleave', () => this.litSpan(null));
       el.addEventListener('focusout', (e) => { if (!el.contains(e.relatedTarget)) this.litSpan(null); });
-      if (!this.compact) this.swipe();
+      if (!this.compact && opts.swipe !== false) this.swipe();
       instances.add(this);
       if (this.followCtx && Prefs.ready) {
         const fresh = () => { if (this.ctx !== Ctx.active() || !this.requested) { this.ctx = Ctx.active(); this.load(); } };
@@ -210,16 +210,19 @@
     }
 
     async load() {
+      const solicitud = this.solicitud = Symbol();
       this.requested = true;
       const [a, b] = this.range();
       try {
         const data = await fetchEntries(a, b, this.ctx);
+        if (solicitud !== this.solicitud) return;
         const noRoutines = this.followCtx && window.Prefs?.get(ROUTINES_KEY, true) === false;  // el botón «Rutinas» es del calendario
         this.entries = data.entries.filter((e) => !this.hide.has(e.kind) && !(noRoutines && e.kind === 'routine'));
         // un pintado anterior (al llegar las preferencias) no sabía aún qué hay: la primera vez se coloca con los datos
         if (!this.placed) { this.placed = true; this.keepScroll = null; }
         this.loads = (this.loads || 0) + 1;  // datos nuevos (calendario.js refresca entonces los puntos del minicalendario)
       } catch {
+        if (solicitud !== this.solicitud) return;
         showState(this.el.querySelector('.cal-body'), loadFailed('No se pudo cargar el calendario', true), () => this.load());
         return;
       }
@@ -227,8 +230,9 @@
     }
 
     /* ---------- Pintado ---------- */
-    render() {
+    render(focoAnterior) {
       const body = this.el.querySelector('.cal-body') || this.el;
+      const foco = focoAnterior || (body.contains(document.activeElement) && document.activeElement.dataset.key);
       const scroller = body.querySelector('.cal-scroll');
       const keep = this.keepScroll !== undefined ? this.keepScroll : scroller ? scroller.scrollTop : null;
       this.keepScroll = undefined;
@@ -242,7 +246,7 @@
           this.keepScroll = keep === null ? null : keep * next / this.hour;  // misma hora a la vista
           this.hour = next;
           this.refitting = true;
-          this.render();
+          this.render(foco);
           this.refitting = false;
           return;
         }
@@ -257,6 +261,9 @@
       this.renderedKey = clave;
       this.liveNow(body);
       this.onChange?.(this);
+      // La respuesta del servidor puede reemplazar el SVG antes de que acabe el trazo.
+      if (this.marcada) body.querySelector('.tick-draw.is-drawing')?.style.setProperty('--tick-delay', `-${performance.now() - this.marcada.inicio}ms`);
+      if (foco) body.querySelector(`button[data-key="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
       this.el.dispatchEvent(new CustomEvent('cal:rendered', { bubbles: true }));
     }
 
@@ -355,12 +362,19 @@
       return Math.max(0, this.y(m));
     }
 
+    iconoCasilla(e) {
+      if (e.done && e.kind === 'routine' && !this.routinesBg) {
+        return Mov.tick(this.marcada?.key === e.key && performance.now() - this.marcada.inicio < 340 && !Mov.reduce() ? 'is-drawing' : '');
+      }
+      return icon(e.done ? 'circle-check' : 'circle', 'icon-sm');
+    }
+
     chip(e, extra = '', cls = '') {
       const n = /is-span-n(\d+)/.exec(cls)?.[1];  // primera pieza de una fila: el título se extiende por sus N días
       const done = (e.done ? ' is-done' : '') + cls;
       const t = e.all_day ? '' : `<span class="cal-time tabular">${e.start.slice(11, 16)}${this.view === 'agenda' && e.end ? `–${e.end.slice(11, 16)}` : ''}</span>`;
       const loc = this.view === 'agenda' && e.location ? `<span class="cal-loc">${icon('map-pin', 'icon-sm')}${esc(e.location)}</span>` : '';
-      const check = e.kind !== 'event' ? `<span class="cal-check" data-cal-check="${esc(e.key)}" role="checkbox" aria-checked="${e.done}" aria-label="${e.done ? 'Desmarcar' : 'Marcar'}: ${esc(e.title)}" tabindex="-1">${icon(e.done ? 'circle-check' : 'circle', 'icon-sm')}</span>` : '';
+      const check = this.checks && e.kind !== 'event' ? `<span class="cal-check" data-cal-check="${esc(e.key)}" role="checkbox" aria-checked="${e.done}" aria-label="${e.done ? 'Desmarcar' : 'Marcar'}: ${esc(e.title)}" tabindex="-1">${this.iconoCasilla(e)}</span>` : '';
       return `<button type="button" class="cal-chip${done}" data-key="${esc(e.key)}" data-kind="${e.kind}" data-type="${esc(e.type)}" ${extra} style="${tint(e)}${n ? `--span-n:${n};` : ''}"
         aria-label="${esc(this.describe(e))}">${check}${t}<span class="cal-title">${esc(e.title)}</span>${loc}</button>`;
     }
@@ -382,7 +396,7 @@
     }
 
     gridHTML() {
-      const { start: h0, end: h1 } = this.hoursOpt || hoursPref();
+      const { start: h0, end: h1 } = typeof this.hoursOpt === 'function' ? this.hoursOpt(this.entries) : this.hoursOpt || hoursPref();
       this.h0 = h0; this.h1 = h1;
       this.hour = this.hour || HOUR;
       const lo = h0 * 60, hi = h1 * 60;
@@ -404,7 +418,8 @@
         const visible = timed[d].filter((e) => !before.includes(e) && !after.includes(e));
         // Rutinas de fondo: fuera del reparto en columnas (no quitan ancho a los eventos)
         const fondo = this.routinesBg ? visible.filter((e) => e.kind === 'routine') : [];
-        const laid = layout(visible.filter((e) => !fondo.includes(e)));
+        // Los pasos muy cortos también ocupan los 18 px mínimos de su casilla.
+        const laid = layout(visible.filter((e) => !fondo.includes(e)), this.routinesBg ? 0 : Math.ceil(20 * 60 / this.hour));
         const inset = fondo.length ? 10 : 0;  // franja de la rutina que queda a la vista junto a un evento
         const out = (list, where) => list.length ? `<button type="button" class="cal-out cal-out-${where}" data-key="${esc(list[0].key)}" title="${esc(list.map((e) => `${e.start.slice(11, 16)} ${e.title}`).join('\n'))}"
           aria-label="${list.length} fuera del horario visible (${where === 'top' ? 'antes' : 'después'}): ${esc(list.map((e) => e.title).join(', '))}">${icon(where === 'top' ? 'chevron-up' : 'chevron-down', 'icon-sm')}${list.length}</button>` : '';
@@ -427,7 +442,7 @@
             return `<div class="cal-ev${e.done ? ' is-done' : ''}${h < 40 ? ' is-short' : ''}${h < 26 ? ' is-tiny' : ''}${e.step ? ' is-step' : ''}" data-key="${esc(e.key)}" data-kind="${e.kind}" data-type="${esc(e.type)}"
               style="${tint(e)}top:${top}px;height:${h}px;left:calc(${col / n} * (100% - ${inset}px) + ${inset + 2}px);width:calc((100% - ${inset}px) / ${n} - 4px)">
               <button type="button" class="cal-ev-main" data-key="${esc(e.key)}" aria-label="${esc(this.describe(e))}">
-                ${e.kind !== 'event' && this.checks ? `<span class="cal-check" data-cal-check="${esc(e.key)}" role="checkbox" aria-checked="${e.done}" aria-label="${e.done ? 'Desmarcar' : 'Marcar'}" tabindex="-1">${icon(e.done ? 'circle-check' : 'circle', 'icon-sm')}</span>` : ''}
+                ${e.kind !== 'event' && this.checks ? `<span class="cal-check" data-cal-check="${esc(e.key)}" role="checkbox" aria-checked="${e.done}" aria-label="${e.done ? 'Desmarcar' : 'Marcar'}" tabindex="-1">${this.iconoCasilla(e)}</span>` : ''}
                 <span class="cal-title">${esc(e.title)}</span>
                 <span class="cal-time tabular">${e.start.slice(11, 16)}–${(e.end || '').slice(11, 16)}</span>
                 ${e.location ? `<span class="cal-loc">${esc(e.location)}</span>` : ''}</button>
@@ -543,12 +558,13 @@
 
     async toggle(e) {
       e.done = !e.done;
+      this.marcada = e.done && e.kind === 'routine' && !this.routinesBg ? { key: e.key, inicio: performance.now() } : null;
       this.render();
       try {
         if (e.kind === 'routine') await api(`/api/routines/${e.item_id}/check`, { method: 'POST', body: { day: e.day, done: e.done } });
         else await api(`/api/items/${e.item_id}`, { method: 'PATCH', body: { done: e.done } });
         if (e.done && e.kind === 'routine') toast('Hecha · suma a la racha', { type: 'info', duration: 1600 });
-      } catch { e.done = !e.done; }
+      } catch { e.done = !e.done; this.render(); }
       refreshAll();
     }
 
@@ -863,7 +879,7 @@
   function isWeekend(day) { const g = parse(day).getDay(); return g === 0 || g === 6; }
 
   // Columnas para entradas que se solapan en un día
-  function layout(list) {
+  function layout(list, minutosMinimos) {
     const items = [...list].sort((a, b) => a.start.localeCompare(b.start) || (b.end || '').localeCompare(a.end || ''));
     const out = [];
     let group = [], groupEnd = '';
@@ -872,7 +888,7 @@
       group.forEach((g) => {
         let c = cols.findIndex((endAt) => endAt <= g.e.start);
         if (c < 0) { c = cols.length; cols.push(''); }
-        cols[c] = g.e.end || g.e.start;
+        cols[c] = g.fin;
         g.col = c;
       });
       group.forEach((g) => { g.cols = cols.length; out.push(g); });
@@ -880,8 +896,10 @@
     };
     items.forEach((e) => {
       if (group.length && e.start >= groupEnd) flush();
-      group.push({ e });
-      groupEnd = [groupEnd, e.end || e.start].sort().pop();
+      const minimo = minutosMinimos ? at(e.day, minutes(e.start) + minutosMinimos) : e.start;
+      const fin = e.end > minimo ? e.end : minimo;
+      group.push({ e, fin });
+      if (fin > groupEnd) groupEnd = fin;
     });
     if (group.length) flush();
     return out;
@@ -916,16 +934,12 @@
 
   /* ---------- Editor (diálogo) ---------- */
   function openEditor(e, cal) {
-    const dlg = document.createElement('dialog');
-    dlg.className = 'modal modal-sm cal-editor';
     const isEvent = e.kind === 'event';
     const day = e.start.slice(0, 10), t0 = e.all_day ? '09:00' : e.start.slice(11, 16), t1 = e.all_day ? '10:00' : (e.end || '').slice(11, 16) || '10:00';
     // Todo el día: el fin guardado es exclusivo; en el formulario se muestra el último día
     const lastDay = e.all_day && e.end && e.end.length === 10 && e.end > day ? iso(addDays(parse(e.end), -1)) : day;
     const what = isEvent ? (e.isNew ? 'Nuevo evento' : 'Evento') : e.kind === 'routine' ? 'Rutina' : e.type === 'idea' ? 'Idea' : 'Tarea';
-    dlg.innerHTML = `<div class="modal-header"><h2>${what}</h2>
-        <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
-      <form class="modal-body stack form-pro" id="calEdForm">
+    const dlg = crearModalFormulario(what, `
         ${isEvent ? `<label class="sr-only" for="calEdTitle">Título</label><input id="calEdTitle" name="title" class="input form-title" maxlength="300" required placeholder="Título" value="${esc(e.title || '')}">
           <div class="choice-chips" role="radiogroup" aria-label="Tipo">${Object.entries(KIND_LABEL).map(([k, l]) => `<label class="choice-chip" data-kind="event" data-type="${k}">
             <input type="radio" name="kind" value="${k}" ${(e.type || 'evento') === k ? 'checked' : ''}><span><i class="choice-dot" aria-hidden="true"></i>${l}</span></label>`).join('')}</div>`
@@ -962,18 +976,14 @@
         ${isEvent ? `<details class="form-details" ${e.notes ? 'open' : ''}><summary>${icon('file-text', 'icon-sm')}Notas</summary>
           <label class="sr-only" for="calEdNotes">Notas</label><textarea id="calEdNotes" name="notes" class="textarea" rows="3" maxlength="20000">${esc(e.notes || '')}</textarea></details>` : ''}
         ${e.source && e.source !== 'panel' ? `<p class="tiny muted">${icon('refresh-cw', 'icon-sm')} Llegó desde ${e.source === 'icloud' ? 'iCloud' : 'el ESP32'}; los cambios se sincronizan.</p>` : ''}
-      </form>
-      <div class="modal-footer">
+      `, {
+      id: 'calEdForm', clase: 'modal-sm cal-editor', claseFormulario: 'form-pro', guardar: e.isNew ? 'Crear' : 'Guardar',
+      accionesHtml: `
         ${!e.isNew && isEvent ? `<button type="button" class="btn btn-danger" data-del>${icon('trash-2', 'icon-sm')}${e.recurring ? 'Borrar la serie' : 'Borrar'}</button>
           <button type="button" class="btn btn-ghost btn-icon" data-dup aria-label="Duplicar" title="Duplicar (crea una copia; puedes cambiarle el día)">${icon('copy', 'icon-sm')}</button>` : ''}
         ${!isEvent ? `<a class="btn" href="${e.step ? `/rutinas?dia=${e.day}` : `/tareas?item=${e.item_id}`}">${icon('external-link', 'icon-sm')}Abrir</a>
-          <button type="button" class="btn" data-check>${icon(e.done ? 'rotate-ccw' : 'check', 'icon-sm')}${e.done ? 'Desmarcar' : 'Hecha'}</button>` : ''}
-        <span class="spacer"></span>
-        <button type="button" class="btn" data-close>Cancelar</button>
-        <button type="submit" form="calEdForm" class="btn btn-primary">${e.isNew ? 'Crear' : 'Guardar'}</button>
-      </div>`;
-    document.body.appendChild(dlg);
-    wireAllDialogs?.();
+          <button type="button" class="btn" data-check>${icon(e.done ? 'rotate-ccw' : 'check', 'icon-sm')}${e.done ? 'Desmarcar' : 'Hecha'}</button>` : ''}`,
+    });
     const f = dlg.querySelector('form');
     if (f.where) Ctx.fillWhere(f.where, e.isNew && !e.contexto ? { contexto: Ctx.forNew() } : e);
     const syncTimed = () => {

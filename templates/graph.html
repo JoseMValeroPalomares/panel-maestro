@@ -9,15 +9,20 @@
   </div>
   <div class="page-actions">
     <button type="button" id="btnList" data-call="toggleNodeList" class="btn btn-ghost" aria-expanded="false" aria-controls="node-list">{{ icon('list-tree') }}<span class="hide-mobile">Lista</span><span class="sr-only show-mobile">Lista de notas</span></button>
-    <button type="button" id="btnEdit" data-call="toggleEditMode" class="btn btn-ghost" aria-pressed="false">{{ icon('pencil') }}<span class="hide-mobile">Editar</span></button>
+    <button type="button" aria-label="Editar conexiones" id="btnEdit" data-call="toggleEditMode" class="btn btn-ghost" aria-pressed="false">{{ icon('pencil') }}<span class="hide-mobile">Editar</span></button>
     <button type="button" id="btnAutoUndo" data-call="undoAutoLayout" class="btn btn-ghost" hidden title="Deshacer recolocado: vuelve a las posiciones anteriores" aria-label="Deshacer recolocado">{{ icon('undo-2') }}</button>
-    <button type="button" id="btnAuto" data-call="openAutoLayout" class="btn btn-tinted" title="Recoloca todos los nodos en anillos por categoría">{{ icon('sparkles') }}<span class="hide-mobile">Generar automático</span><span class="sr-only show-mobile">Generar grafo automático</span></button>
-    <button type="button" data-call="resetLayout" class="btn btn-ghost btn-icon hide-mobile" title="Recolocar con la física" aria-label="Recolocar con la física">{{ icon('refresh-cw') }}</button>
-    <button type="button" id="btnSave" data-call="saveLayout" class="btn btn-primary">{{ icon('save') }}<span class="hide-mobile">Guardar posiciones</span><span class="sr-only show-mobile">Guardar posiciones</span></button>
+    <button type="button" data-plano id="btnAuto" data-call="openAutoLayout" class="btn btn-tinted" title="Recoloca todos los nodos en anillos por categoría">{{ icon('sparkles') }}<span class="hide-mobile">Generar automático</span><span class="sr-only show-mobile">Generar grafo automático</span></button>
+    <button type="button" data-plano data-call="resetLayout" class="btn btn-ghost btn-icon hide-mobile" title="Recolocar con la física" aria-label="Recolocar con la física">{{ icon('refresh-cw') }}</button>
+    <button type="button" data-plano id="btnSave" data-call="saveLayout" class="btn btn-primary">{{ icon('save') }}<span class="hide-mobile">Guardar posiciones</span><span class="sr-only show-mobile">Guardar posiciones</span></button>
   </div>
 </header>
 
 <div class="graph-controls">
+  <div class="segmented graph-modes" role="group" aria-label="Vista del grafo">
+    <button type="button" data-modo-grafo="normal" aria-pressed="true">Normal</button>
+    <button type="button" data-modo-grafo="galaxia" aria-pressed="false">Galaxia</button>
+    <button type="button" data-modo-grafo="cerebro" aria-pressed="false">Cerebro</button>
+  </div>
   <div class="chips chips-scroll" role="group" aria-label="Filtrar por estado">
     <button type="button" class="chip" data-status="all" aria-pressed="true">Todas</button>
     <button type="button" class="chip" data-status="por-escribir" aria-pressed="false"><span class="dot" style="color:var(--st-draft)"></span>Por escribir</button>
@@ -73,7 +78,7 @@
       <ul id="panel-links-list" class="panel-links-list"></ul>
     </div>
     <a id="panel-link" href="#" class="btn btn-primary btn-block">{{ icon('book-open', 'icon-sm') }}Abrir nota</a>
-    <button type="button" id="panel-pin-btn" data-call="togglePin" class="btn btn-block" aria-pressed="false">{{ icon('pin', 'icon-sm') }}<span id="panel-pin-label">Fijar posición</span></button>
+    <button type="button" data-plano id="panel-pin-btn" data-call="togglePin" class="btn btn-block" aria-pressed="false">{{ icon('pin', 'icon-sm') }}<span id="panel-pin-label">Fijar posición</span></button>
     <button type="button" id="panel-connect-btn" data-call="startConnectFrom" class="btn btn-tinted btn-block" hidden>{{ icon('link', 'icon-sm') }}Conectar con otra nota</button>
   </aside>
 
@@ -88,5 +93,7 @@
 {% block fab %}{% endblock %}
 {% block scripts %}
 <script src="{{ asset('/static/vendor/vis-network/vis-network.min.js') }}"></script>
+<script src="{{ asset('/static/vendor/gl-matrix/gl-matrix-min.js') }}"></script>
+<script src="{{ asset('/static/js/grafo-3d.js') }}"></script>
 <script src="{{ asset('/static/js/graph.js') }}"></script>
 {% endblock %}

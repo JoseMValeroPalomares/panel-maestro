@@ -39,6 +39,10 @@
     ellipse: { fill: '#cba6f726', stroke: '#cba6f7', color: '#cdd6f4', fontSize: 16, strokeWidth: 2, w: 160, h: 100 },
     diamond: { fill: '#f9e2af26', stroke: '#f9e2af', color: '#cdd6f4', fontSize: 15, strokeWidth: 2, w: 160, h: 110 },
     triangle: { fill: '#a6e3a126', stroke: '#a6e3a1', color: '#cdd6f4', fontSize: 15, strokeWidth: 2, w: 160, h: 130 },
+    hexagono: { fill: '#94e2d526', stroke: '#94e2d5', color: '#cdd6f4', fontSize: 16, strokeWidth: 2, w: 180, h: 110 },
+    concepto: { fill: '#313244', stroke: '#b4befe', color: '#cdd6f4', fontSize: 15, strokeWidth: 1.5, w: 166, h: 94 },
+    lista: { fill: '#313244', stroke: '#89b4fa', color: '#cdd6f4', fontSize: 15, strokeWidth: 1.5, w: 240, h: 90 },
+    progreso: { fill: '#313244', stroke: '#94e2d5', color: '#cdd6f4', fontSize: 15, strokeWidth: 1.5, w: 230, h: 76 },
     sticky: { fill: '#f9e2af', stroke: '#f9e2af', color: '#1e1e2e', fontSize: 16, strokeWidth: 0, w: 180, h: 160 },
     text: { fill: 'none', stroke: 'none', color: '#cdd6f4', fontSize: 20, strokeWidth: 0, w: 200, h: 44 },
     container: { fill: '#585b7026', stroke: '#7f849c', color: '#cdd6f4', fontSize: 15, strokeWidth: 1.5, w: 380, h: 260 },
@@ -53,9 +57,13 @@
   const RX = { box: 0, rect: 12, sticky: 4, text: 6, container: 10, inbox: 12, ruta: 16, rama: 16, video: 10 };
   const LINE_DEFAULTS = { color: '#89b4fa', width: 2, route: 'straight', startHead: 'none', endHead: 'arrow', dash: 'solid' };
   const TYPE_COLORS = { tarea: '#94e2d5', idea: '#fab387', nota: '#fab387', rutina: '#cba6f7' }; // 'nota' = idea en tableros antiguos
+  const NUEVAS_FORMAS = [
+    ['lista', 'Lista con casillas', 'list-checks'], ['progreso', 'Progreso', 'chart-column'],
+    ['concepto', 'Concepto', 'waypoints'], ['hexagono', 'Hexágono', 'shapes'],
+  ];
   const SHAPES = [
     ['box', 'Rectángulo'], ['rect', 'Redondeado'], ['ellipse', 'Elipse'], ['diamond', 'Rombo'], ['triangle', 'Triángulo'], ['sticky', 'Nota adhesiva'],
-    ['text', 'Texto'], ['container', 'Contenedor'], ['line', 'Línea'], ['arrow', 'Flecha'],
+    ['text', 'Texto'], ['container', 'Contenedor'], ['line', 'Línea'], ['arrow', 'Flecha'], ...NUEVAS_FORMAS,
   ];
   // Marco opcional de un texto suelto: la misma caja del texto dibujada con esta forma
   const FRAMES = [['none', 'Sin marco'], ['box', 'Rectángulo'], ['rect', 'Redondeado'], ['ellipse', 'Elipse'], ['diamond', 'Rombo']];
@@ -282,13 +290,16 @@
   /* ---------- Geometría de los conectores ---------- */
   function center(n) { return { x: n.x + n.w / 2, y: n.y + n.h / 2 }; }
   // Triángulo: `dir` es hacia dónde apunta (n por defecto) y `apex`, dónde cae la punta a lo largo de la base (0…1)
-  const triPts = (n) => Trazos.puntosTriangulo(n.w, n.h, n.dir, n.apex ?? 0.5);
+  const poligono = n => n.kind === 'hexagono' || n.kind === 'triangle';
+  const vertices = n => n.kind === 'hexagono'
+    ? [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]].map(([x, y]) => [x * n.w, y * n.h])
+    : Trazos.puntosTriangulo(n.w, n.h, n.dir, n.apex ?? 0.5);
   // Del centro de la caja hacia (dx, dy), dónde se corta el contorno (en múltiplos de ese vector)
-  function triHit(n, dx, dy) {
-    const P = triPts(n).map(([x, y]) => [x - n.w / 2, y - n.h / 2]);
+  function cortePoligono(n, dx, dy) {
+    const P = vertices(n).map(([x, y]) => [x - n.w / 2, y - n.h / 2]);
     let t = 0;
     P.forEach((a, i) => {
-      const b = P[(i + 1) % 3], ex = b[0] - a[0], ey = b[1] - a[1], den = dx * ey - dy * ex;
+      const b = P[(i + 1) % P.length], ex = b[0] - a[0], ey = b[1] - a[1], den = dx * ey - dy * ex;
       if (Math.abs(den) < 1e-9) return;
       const k = (a[0] * ey - a[1] * ex) / den, u = (a[0] * dy - a[1] * dx) / den;
       if (k > t && u >= -1e-6 && u <= 1 + 1e-6) t = k;
@@ -297,7 +308,7 @@
   }
   function sidePoint(n, side, gap = 0) {
     const c = center(n), [nx, ny] = SIDES[side];
-    if (n.kind === 'triangle') { const t = triHit(n, nx, ny) + gap; return { x: c.x + nx * t, y: c.y + ny * t }; }
+    if (poligono(n)) { const t = cortePoligono(n, nx, ny) + gap; return { x: c.x + nx * t, y: c.y + ny * t }; }
     return { x: c.x + nx * (n.w / 2 + gap), y: c.y + ny * (n.h / 2 + gap) };
   }
   function sideToward(n, p) {
@@ -310,7 +321,7 @@
     const dx = tx - c.x, dy = ty - c.y;
     if (!dx && !dy) return c;
     const a = n.w / 2 + gap, b = n.h / 2 + gap;
-    if (n.kind === 'triangle') { const t = triHit(n, dx, dy) + gap / Math.hypot(dx, dy); return { x: c.x + dx * t, y: c.y + dy * t }; }
+    if (poligono(n)) { const t = cortePoligono(n, dx, dy) + gap / Math.hypot(dx, dy); return { x: c.x + dx * t, y: c.y + dy * t }; }
     let t;
     const sk = shapeOf(n);
     if (sk === 'ellipse') t = 1 / Math.sqrt((dx * dx) / (a * a) + (dy * dy) / (b * b));
@@ -469,7 +480,7 @@
   // Contorno a mano de una forma de w×h (coordenadas locales de la forma)
   function sketchShape(kind, w, h, r, seed, sw, tri = null) {
     const rand = rng(seed), amp = 0.9 + sw * 0.25;
-    if (kind === 'triangle') return roughPoly(tri, rand, amp, true);
+    if (tri) return roughPoly(tri, rand, amp, true);
     if (kind === 'ellipse') {
       const rx = w / 2, ry = h / 2, a = Math.min(amp * 1.4, Math.min(rx, ry) * 0.08 + 0.6);
       return roughCurve(ellipsePts(rx, ry, rx, ry, rand, a), rand, a * 0.4, true) + ' ' + roughCurve(ellipsePts(rx, ry, rx, ry, rand, a), rand, a * 0.3, true);
@@ -554,8 +565,155 @@
     const lines = wrapLines(it.text, n.w - pad * 2 - 24 * u, fs, 600).length;
     return Math.ceil(pad * 2 + lines * fs * 1.3 + (shown.length * CARD_STEP + CARD_FOOT + 10) * u);
   }
+  // Figuras autónomas del tablero. Los puntos de una lista viven en el documento,
+  // a diferencia de los pasos de una tarjeta vinculada a Items.
+  const esFicha = n => n.kind === 'lista' || n.kind === 'progreso';
+  const filasLista = n => Array.isArray(n.filas) ? n.filas.filter(f => typeof f?.texto === 'string') : [];
+  function editarFicha(n, aplicar) {
+    const lista = n.kind === 'lista';
+    const titulo = lista ? 'Lista con casillas' : 'Progreso';
+    const campos = lista ? `
+      <div class="stack" data-filas></div>
+      <button type="button" class="btn btn-tinted" data-agregar>${icon('plus', 'icon-sm')}Añadir fila</button>` : `
+      <div class="row">
+        <label class="field grow"><span class="field-label">Hecho</span><input class="input" type="number" name="hecho" min="0" required></label>
+        <label class="field grow"><span class="field-label">Objetivo</span><input class="input" type="number" name="objetivo" min="1" required></label>
+      </div>
+      <label class="field"><span class="field-label">Indicador</span><select class="select" name="indicador"><option value="anillo">Anillo</option><option value="barra">Barra</option></select></label>`;
+    const dlg = crearModalFormulario(titulo, `<label class="field"><span class="field-label">${lista ? 'Día o título' : 'Título'}</span><input class="input" name="titulo" required></label>${campos}`,
+      { id: 'formaTablero', clase: lista ? '' : 'modal-sm' });
+    const form = dlg.querySelector('form'), camposForm = form.elements;
+    camposForm.titulo.value = n.text;
+    const filas = dlg.querySelector('[data-filas]');
+    if (lista) {
+      function agregar(fila) {
+        const div = document.createElement('div');
+        div.className = 'row';
+        div.innerHTML = `<input type="checkbox" class="checkbox" aria-label="Hecha">
+          <input class="input grow" aria-label="Texto de la fila" type="text" placeholder="Escribe una tarea">
+          <button type="button" class="btn btn-icon btn-ghost" aria-label="Quitar fila">${icon('x')}</button>`;
+        filas.appendChild(div);
+        const texto = div.querySelector('[type=text]');
+        texto.value = fila?.texto || '';
+        div.querySelector('[type=checkbox]').checked = !!fila?.hecha;
+        div.querySelector('button').onclick = () => {
+          const siguiente = div.nextElementSibling || div.previousElementSibling;
+          div.remove();
+          (siguiente?.querySelector('[type=text]') || dlg.querySelector('[data-agregar]')).focus();
+        };
+        texto.onkeydown = e => {
+          if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); agregar().focus(); }
+        };
+        return texto;
+      }
+      filasLista(n).forEach(agregar);
+      if (!filas.children.length) agregar();
+      dlg.querySelector('[data-agregar]').onclick = () => agregar().focus();
+    } else {
+      camposForm.hecho.value = n.hecho ?? 0;
+      camposForm.objetivo.value = n.objetivo ?? 1;
+      camposForm.indicador.value = n.indicador === 'barra' ? 'barra' : 'anillo';
+      const limitar = () => { camposForm.hecho.max = camposForm.objetivo.value; };
+      camposForm.objetivo.oninput = limitar;
+      limitar();
+    }
+    form.onsubmit = e => {
+      e.preventDefault();
+      const datos = { text: camposForm.titulo.value.trim() };
+      if (!datos.text) { camposForm.titulo.focus(); return; }
+      if (lista) {
+        datos.filas = [...filas.children].map(div => ({
+          texto: div.querySelector('[type=text]').value.trim(), hecha: div.querySelector('[type=checkbox]').checked,
+        })).filter(f => f.texto);
+        if (!datos.filas.length) {
+          if (!filas.children.length) dlg.querySelector('[data-agregar]').click();
+          filas.querySelector('[type=text]').focus();
+          toast('Escribe al menos una fila', { type: 'info' });
+          return;
+        }
+      } else {
+        datos.hecho = camposForm.hecho.valueAsNumber;
+        datos.objetivo = camposForm.objetivo.valueAsNumber;
+        datos.indicador = camposForm.indicador.value;
+      }
+      closeModal(dlg);
+      aplicar(datos);
+    };
+    openModal(dlg, { onClose: () => { dlg.remove(); svg.focus({ preventScroll: true }); } });
+  }
+
+  // El mismo trazado SVG sirve para la pantalla, la exportación y la medida mínima.
+  function fichaSvg(n, g) {
+    const fs = style(n, 'fontSize'), u = fs / 15, w = n.w / u;
+    const color = style(n, 'color'), tono = style(n, 'stroke') === 'none' ? color : style(n, 'stroke');
+    const grupo = g && el('g', { transform: `scale(${u})`, fill: color, 'font-size': 15 }, g);
+    function rotulo(texto, x, y, ancho, peso, padre = grupo) {
+      for (const linea of wrapLines(texto, ancho, 15, peso)) {
+        if (padre) el('text', { x, y: y + 15, 'font-weight': peso }, padre).textContent = linea;
+        y += 20;
+      }
+      return y;
+    }
+    let y = 12;
+    if (n.kind === 'lista') {
+      const filas = filasLista(n);
+      y = rotulo(n.text, 14, y, w - 28, 650) + 6;
+      filas.forEach((f, i) => {
+        const fin = rotulo(f.texto, 44, y, w - 58, 400, null);
+        const alto = Math.max(44, fin - y + 10);
+        if (grupo) {
+          const fila = el('g', { 'data-fila': i, role: 'checkbox', 'aria-checked': String(!!f.hecha),
+            'aria-label': f.texto, 'aria-disabled': String(!!n.locked), tabindex: n.locked ? null : 0 }, grupo);
+          el('rect', { x: 4, y, width: w - 8, height: alto, fill: 'transparent', rx: 6 }, fila);
+          const cy = y + alto / 2;
+          el('rect', { x: 14, y: cy - 9, width: 18, height: 18, rx: 5, stroke: tono, 'stroke-width': 1.5, fill: f.hecha ? tono : 'none' }, fila);
+          if (f.hecha) el('path', { d: `M18 ${cy} l3 3 7 -7`, fill: 'none', stroke: '#1e1e2e', 'stroke-width': 2, 'stroke-linecap': 'round' }, fila);
+          const texto = el('g', { opacity: f.hecha ? 0.72 : 1, 'text-decoration': f.hecha ? 'line-through' : null }, fila);
+          rotulo(f.texto, 44, cy - (fin - y) / 2, w - 58, 400, texto);
+        }
+        y += alto;
+      });
+      if (g) g.setAttribute('aria-label', `${n.text}, ${filas.filter(f => f.hecha).length} de ${filas.length} hechas`);
+    } else {
+      const barra = n.indicador === 'barra', x = barra ? 14 : 74;
+      const cifra = `${n.hecho} / ${n.objetivo}`;
+      const avance = clamp(n.hecho / n.objetivo || 0, 0, 1);
+      y = rotulo(cifra, x, y, w - x - 14, 700);
+      y = rotulo(n.text, x, y + 4, w - x - 14, 400);
+      if (grupo) {
+        if (barra) {
+          el('rect', { x, y: y + 8, width: w - 28, height: 7, rx: 3.5, fill: tono, opacity: 0.22 }, grupo);
+          el('rect', { x, y: y + 8, width: (w - 28) * avance, height: 7, rx: 3.5, fill: tono }, grupo);
+        } else {
+          const arco = { cx: 38, cy: 36, r: 21, fill: 'none', stroke: tono, 'stroke-width': 5 };
+          el('circle', { ...arco, opacity: 0.22 }, grupo);
+          el('circle', { ...arco, pathLength: 1, 'stroke-dasharray': `${avance} 1`, transform: 'rotate(-90 38 36)' }, grupo);
+        }
+        g.setAttribute('aria-label', `${n.text}, ${cifra}`);
+      }
+      y += barra ? 16 : 4;
+    }
+    return Math.ceil((y + 10) * u);
+  }
+
+  function marcarFila(fila, teclado = false) {
+    const n = node(fila.closest('[data-id]').dataset.id);
+    const i = Number(fila.dataset.fila);
+    const dato = n && filasLista(n)[i];
+    if (!dato || n.locked) return;
+    record();
+    dato.hecha = !dato.hecha;
+    changed();
+    if (teclado) nodeEls.get(n.id).querySelector(`[data-fila="${i}"]`)?.focus({ preventScroll: true });
+  }
+
   function fitCards() {  // una tarjeta nunca es más baja que lo que lleva dentro (también si la tarea gana pasos)
     S.doc.nodes.forEach((n) => {
+      if (esFicha(n)) {
+        n.w = Math.max(n.w, 150 * unit(n));
+        n.h = Math.max(n.h, fichaSvg(n));
+        return;
+      }
       const it = inboxItem(n), h = it && cardHeight(n, it);
       if (h && n.h < h) n.h = h;
     });
@@ -663,13 +821,20 @@
     const shape = g.querySelector('.shape');
     if (sk === 'ellipse') attrs(shape, { cx: n.w / 2, cy: n.h / 2, rx: n.w / 2, ry: n.h / 2 });
     else if (sk === 'diamond') attrs(shape, { points: `${n.w / 2},0 ${n.w},${n.h / 2} ${n.w / 2},${n.h} 0,${n.h / 2}` });
-    else if (sk === 'triangle') shape.setAttribute('points', triPts(n).map((q) => q.join()).join(' '));
+    else if (poligono(n)) shape.setAttribute('points', vertices(n).map((q) => q.join()).join(' '));
     const rx = Math.min(RX[sk] ?? 12, n.w / 2, n.h / 2) * (esCaja(n) ? 1 : Math.min(u, 4));
-    if (sk !== 'ellipse' && sk !== 'diamond' && sk !== 'triangle') attrs(shape, { width: n.w, height: n.h, rx });
+    if (sk !== 'ellipse' && sk !== 'diamond' && !poligono(n)) attrs(shape, { width: n.w, height: n.h, rx });
     const sketch = g.querySelector('.sketch');
-    if (sketch) sketch.setAttribute('d', sketchShape(sk, n.w, n.h, rx, seedOf(n.id), style(n, 'strokeWidth'), sk === 'triangle' ? triPts(n) : null));
+    if (sketch) sketch.setAttribute('d', sketchShape(sk, n.w, n.h, rx, seedOf(n.id), style(n, 'strokeWidth'), poligono(n) ? vertices(n) : null));
+    if (esFicha(n)) return;
     let fx = pad, fy = pad, fw = n.w - pad * 2, fh = n.h - pad * 2;
     if (deRuta(n)) { fx = fy = 0; fw = n.w; fh = RutaLienzo.alto(n); }
+    if (sk === 'hexagono') { fx = n.w / 4; fw = n.w / 2; }
+    if (sk === 'concepto') {
+      const escala = Math.min(u, n.h / 58, n.w / 48);
+      g.querySelector('.concepto-marca').setAttribute('transform', `translate(${n.w / 2} ${pad + 13 * escala}) scale(${escala})`);
+      fy += 30 * escala; fh -= 30 * escala;
+    }
     if (sk === 'diamond') { fx = n.w / 4; fy = n.h / 4; fw = n.w / 2; fh = n.h / 2; }
     else if (sk === 'triangle') { // el rectángulo que cabe a media altura, pegado a la base
       const t = n.apex ?? 0.5, d = n.dir || 'n', m = pad / 2;
@@ -699,10 +864,22 @@
     g.innerHTML = '';
     const sa = { ...shapeAttrs(n), class: 'shape' };
     const sk = shapeOf(n);
-    el(sk === 'ellipse' ? 'ellipse' : sk === 'diamond' || sk === 'triangle' ? 'polygon' : 'rect', sa, g);
+    el(sk === 'ellipse' ? 'ellipse' : sk === 'diamond' || poligono(n) ? 'polygon' : 'rect', sa, g);
     if (isSketch(n)) {
       const sw = style(n, 'strokeWidth');
       el('path', { class: 'sketch', fill: 'none', stroke: style(n, 'stroke'), 'stroke-width': sw, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': dashArray(n.dash, sw) }, g);
+    }
+    if (esFicha(n)) {
+      placeParts(n, g);
+      fichaSvg(n, g);
+      g._sig = sigNode(n);
+      return;
+    }
+    if (kind === 'concepto') {
+      const tono = sa.stroke === 'none' ? style(n, 'color') : sa.stroke;
+      const marca = el('g', { class: 'concepto-marca', fill: tono, 'aria-hidden': 'true' }, g);
+      el('path', { d: 'M-12 7 L0 -7 L12 7', stroke: tono, 'stroke-width': 2, fill: 'none' }, marca);
+      for (const [cx, cy] of [[-12, 7], [0, -7], [12, 7]]) el('circle', { cx, cy, r: 4 }, marca);
     }
     if (kind === 'container') el('line', { class: 'container-sep', stroke: sa.stroke, 'stroke-width': sa['stroke-width'] }, g);
     if (kind === 'inbox') {
@@ -992,7 +1169,7 @@
     statusEl.querySelector('[data-resolve]').addEventListener('click', resolveConflict);
   }
   const docOf = (raw) => { let d; try { d = JSON.parse(raw || '{}'); } catch { d = {}; } return d.format === 2 ? d : emptyDoc(); };
-  const KIND_LABEL = { inbox: 'Tarjeta', text: 'Texto', sticky: 'Nota adhesiva', container: 'Contenedor', ruta: 'Hoja de ruta', rama: 'Rama', video: 'Vídeo' };
+  const KIND_LABEL = { ...Object.fromEntries(NUEVAS_FORMAS), inbox: 'Tarjeta', text: 'Texto', sticky: 'Nota adhesiva', container: 'Contenedor', ruta: 'Hoja de ruta', rama: 'Rama', video: 'Vídeo' };
   function describe(x, isEdge) {
     if (isEdge) return `Flecha${x.label ? ` «${x.label}»` : ''}`;
     if (!x.kind) return 'Trazo a mano';
@@ -1147,6 +1324,20 @@
   // Con clic va al centro de la vista; soltada (exact) queda centrada donde se suelta, sin saltos
   function insertShape(shape, at = viewCenter(), exact = false) {
     if (!S.boardId) { toast('Crea primero un tablero', { type: 'info' }); return; }
+    if (esFicha({ kind: shape })) {
+      const tablero = S.boardId;
+      editarFicha({ kind: shape, text: '' }, datos => {
+        if (S.boardId !== tablero) return;
+        record();
+        const d = scaled(shape);
+        const h = Math.max(d.h, fichaSvg({ ...d, ...datos, kind: shape }));
+        const n = addNode(shape, at.x - d.w / 2, at.y - h / 2, { ...datos, h }, S.snap && !exact);
+        S.sel = new Set([n.id]);
+        changed();
+        document.dispatchEvent(new CustomEvent('board:inserted'));
+      });
+      return;
+    }
     record();
     if (shape === 'line' || shape === 'arrow') {
       const L = 160 / S.view.zoom;
@@ -1162,7 +1353,7 @@
     const n = addNode(shape, at.x - d.w / 2, at.y - d.h / 2, shape === 'text' ? { text: 'Texto' } : shape === 'container' ? { text: 'Contenedor' } : {}, S.snap && !exact);
     S.sel = new Set([n.id]);
     changed();
-    if (shape === 'text') startEdit(n.id);
+    if (shape === 'text' || shape === 'concepto') startEdit(n.id);
     document.dispatchEvent(new CustomEvent('board:inserted'));
     return n;
   }
@@ -1191,7 +1382,7 @@
     const orig = node(id);
     if (!orig || !S.boardId) return null;
     const padre = modo === 'hijo' ? orig : node(S.doc.edges.find((e) => e.to === id && node(e.from))?.from);
-    const comoBase = !esCaja(orig) && orig.kind !== 'inbox' && !deRuta(orig);
+    const comoBase = !esCaja(orig) && !esFicha(orig) && orig.kind !== 'inbox' && !deRuta(orig);
     const kind = comoBase ? orig.kind : 'rect';
     const size = comoBase ? { w: orig.w, h: orig.h } : scaled('rect');
     let x, y;
@@ -1224,6 +1415,17 @@
     const n = node(id);
     if (n && deRuta(n)) { RutaLienzo.abrir(n, revisarRuta); return; }
     if (!n || n.locked) return;
+    if (esFicha(n)) {
+      editarFicha(n, datos => {
+        if (node(id) !== n) return;
+        record();
+        const ajustar = n.h <= fichaSvg(n) + 1;
+        Object.assign(n, datos);
+        if (ajustar) n.h = fichaSvg(n);
+        changed();
+      });
+      return;
+    }
     S.editing = id;
     S.sel = new Set([id]);
     renderAll();
@@ -1374,6 +1576,13 @@
     if (S.pointers.size === 2) { startPinch(); return; }
     if (S.pointers.size > 2) return;
     const p = toWorld(e.clientX, e.clientY);
+    const fila = e.target.closest('[data-fila]');
+    if (fila && S.tool === 'select') {
+      S.pointers.delete(e.pointerId);
+      S.lastDown = null;
+      marcarFila(fila);
+      return;
+    }
     const check = e.target.closest('[data-check]');
     if (check && S.tool === 'select') { S.pointers.delete(e.pointerId); toggleInboxDone(check.dataset.check); return; }
     const stepBtn = e.target.closest('[data-step-check], [data-step-hide], [data-step-show], [data-step-hide-all]');
@@ -2149,7 +2358,7 @@
           <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="font-dec" aria-label="Letra más pequeña" ${fit ? 'disabled' : ''}>${icon('minus', 'icon-sm')}</button>
           <input type="number" class="input input-sm tabular" min="4" max="400" step="1" data-prop="fontSize" data-focus-key="fontSize" aria-label="Tamaño de letra" value="${fs !== undefined ? Math.round(fs * 10) / 10 : ''}" placeholder="—" ${fit ? 'disabled' : ''}>
           <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="font-inc" aria-label="Letra más grande" ${fit ? 'disabled' : ''}>${icon('plus', 'icon-sm')}</button></div></div>
-        <label class="props-check"><input type="checkbox" data-prop="fitText" data-focus-key="fitText" ${fit ? 'checked' : ''}> Ajustar texto a la caja</label></section>`;
+        ${nodes.some(esFicha) ? '' : `<label class="props-check"><input type="checkbox" data-prop="fitText" data-focus-key="fitText" ${fit ? 'checked' : ''}> Ajustar texto a la caja</label>`}</section>`;
     }
     if (edges.length) {
       const one = edges.length === 1 ? edges[0] : null;
@@ -2425,6 +2634,10 @@
       ellipse: `<ellipse cx="20" cy="15" rx="15" ry="9.5" ${a}/>`,
       diamond: `<path d="M20 3 L35 15 L20 27 L5 15 Z" ${a}/>`,
       triangle: `<path d="M20 4 L35 26 H5 Z" ${a}/>`,
+      lista: `<path d="M5 9 l3 3 5 -6 M17 9 H35 M17 21 H35" ${a}/><rect x="5" y="17" width="8" height="8" rx="2" ${a}/>`,
+      progreso: `<circle cx="20" cy="15" r="10" opacity=".3" ${a}/><path d="M20 5 a10 10 0 1 1 -10 10" ${a}/>`,
+      concepto: `<path d="M8 22 L20 8 L32 22" ${a}/><g fill="currentColor"><circle cx="8" cy="22" r="4"/><circle cx="20" cy="8" r="4"/><circle cx="32" cy="22" r="4"/></g>`,
+      hexagono: `<path d="M4 15 L12 4 H28 L36 15 L28 26 H12 Z" ${a}/>`,
       sticky: `<path d="M8 5 H32 V19 L26 25 H8 Z M26 25 V19 H32" ${a}/>`,
       text: `<text x="20" y="21" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">Aa</text>`,
       container: `<rect x="4" y="4" width="32" height="22" rx="3" ${a}/><path d="M4 10 H36" ${a}/>`,
@@ -2527,6 +2740,7 @@
         if (/node-parent|edge-label-bg/.test(cls)) { const cs = getComputedStyle(o); n.setAttribute('fill', cs.fill); if (cls.includes('node-parent')) n.setAttribute('font-style', cs.fontStyle); }
         if (n.tagName === 'foreignObject') { const m = node(o.closest('[data-id]')?.dataset.id); n.replaceWith(m && deRuta(m) ? RutaLienzo.aSvg(m, el, wrapLines) : foToText(n, o.firstChild)); }
       });
+      c.querySelectorAll('[data-fila]').forEach(fila => { fila.removeAttribute('tabindex'); fila.removeAttribute('data-fila'); });
       c.querySelectorAll('[data-id]').forEach((g) => { g.removeAttribute('data-id'); g.removeAttribute('class'); });
       out.appendChild(c);
     }
@@ -2704,6 +2918,7 @@
       A('Herramientas', 'Nota adhesiva', ['S', '9'], 'sticky-note', tool('sticky')),
       A('Herramientas', 'Borrador', ['E'], 'eraser', tool('eraser')),
       A('Herramientas', S.lockTool ? 'Soltar la herramienta tras dibujar' : 'Mantener la herramienta tras dibujar', ['Q'], S.lockTool ? 'lock-open' : 'lock', toggleLockTool),
+      ...NUEVAS_FORMAS.map(([kind, label, ic]) => A('Formas', 'Añadir ' + label.toLowerCase(), [], ic, () => insertShape(kind), board)),
       A('Edición', 'Deshacer', ['Ctrl', 'Z'], 'undo-2', undo, S.past.length),
       A('Edición', 'Rehacer', ['Ctrl', 'Shift', 'Z'], 'redo-2', redo, S.future.length),
       A('Edición', 'Seleccionar todo', ['Ctrl', 'A'], 'scan', () => setSelection(new Set([...S.doc.nodes, ...S.doc.edges, ...S.doc.strokes].map((x) => x.id))), board),
@@ -2711,7 +2926,7 @@
       A('Edición', 'Copiar', ['Ctrl', 'C'], 'copy', copy, sel),
       A('Edición', 'Pegar', ['Ctrl', 'V'], 'clipboard-paste', paste, board),
       A('Edición', 'Eliminar', ['Supr'], 'trash-2', () => removeIds(new Set(S.sel)), sel),
-      A('Edición', 'Editar el texto', ['Enter'], 'pencil', () => { const id = [...S.sel][0]; if (node(id)) startEdit(id); else if (edge(id)) editLabel(id); }, S.sel.size === 1),
+      A('Edición', esFicha(node([...S.sel][0]) || {}) ? 'Editar la ficha' : 'Editar el texto', ['Enter'], 'pencil', () => { const id = [...S.sel][0]; if (node(id)) startEdit(id); else if (edge(id)) editLabel(id); }, S.sel.size === 1),
       A('Edición', 'Forma conectada a la derecha (hija)', ['Tab'], 'git-branch-plus', () => crearConectado([...S.sel][0], 'hijo'), S.sel.size === 1 && node([...S.sel][0])),
       A('Edición', 'Forma conectada debajo (hermana)', ['Shift', 'Enter'], 'list-plus', () => crearConectado([...S.sel][0], 'hermano'), S.sel.size === 1 && node([...S.sel][0])),
       A('Edición', 'Mover un poco (Shift: una casilla)', ['←', '→', '↑', '↓'], 'move', () => {}, false),
@@ -2848,6 +3063,10 @@
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     const handled = () => { e.preventDefault(); e.stopPropagation(); };
+    if (e.target.closest?.('[data-fila]')) {
+      if (e.key === 'Enter' || e.key === ' ') { handled(); marcarFila(e.target.closest('[data-fila]'), true); }
+      return;
+    }
     if (boardFocused && !mod && !e.altKey && LapizPerfecto.tecla(e)) { handled(); return; }
     // F entra y sale de la pantalla completa, también con el foco en sus barras o en el panel de propiedades
     if (k === 'f' && !mod && !e.altKey && !e.shiftKey && (boardFocused || $('#boardArea').contains(ae))) { handled(); if (!e.repeat) toggleFullscreen(); return; }
@@ -2944,15 +3163,9 @@
     const b = S.boards.find((x) => x.id === S.boardId);
     if (!b || !window.Ctx) return;
     await Ctx.load();
-    const dlg = document.createElement('dialog');
-    dlg.className = 'modal modal-sm';
-    dlg.innerHTML = `<div class="modal-header"><h2>¿De qué es «${escapeHtml(b.name)}»?</h2>
-        <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
-      <form class="modal-body stack" id="bcForm"><label class="field"><span class="field-label">Contexto, asignatura o proyecto</span>
-        <select class="select" name="where">${Ctx.whereOptions(b)}</select></label></form>
-      <div class="modal-footer"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" form="bcForm" class="btn btn-primary">Guardar</button></div>`;
-    document.body.appendChild(dlg);
-    wireAllDialogs?.();
+    const dlg = crearModalFormulario(`¿De qué es «${b.name}»?`, `
+      <label class="field"><span class="field-label">Contexto, asignatura o proyecto</span>
+        <select class="select" name="where">${Ctx.whereOptions(b)}</select></label>`, { id: 'bcForm' });
     dlg.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const w = Ctx.whereToPatch(e.target.where.value);
@@ -3184,7 +3397,7 @@
   applySnap();
   window.Prefs?.ready?.then(() => { applyCanvas(); applySnap(); }).catch(() => {});
   LapizPerfecto.montar({ S, GRID, el, wrap, fx, els: { node: nodeEls, edge: edgeEls, stroke: strokeEls }, node, edge, stroke, style, record, changed, makeNode, scaled, uid, r1, snapTo, padOf,
-    shapeOf, measure, wrapLines, edgeGeom, nodeAt, nearSide, sketchNewEdge, flashEdge, markerFor, toWorld, setTool, esCaja, deRuta });
+    shapeOf, measure, wrapLines, edgeGeom, nodeAt, nearSide, sketchNewEdge, flashEdge, markerFor, toWorld, setTool, esCaja, deRuta, esFicha });
   wire();
   setupDrop();
   renderPalette();

@@ -72,8 +72,8 @@
 
 @media (max-width: 767px) {
   .page-rutinas .page-header { flex-wrap: wrap; row-gap: var(--sp-2); }
-  .page-rutinas .page-actions { flex: 1 1 100%; margin-left: 0; flex-wrap: nowrap; justify-content: flex-start; }
-  .page-rutinas .rp-days { flex: 1; min-width: 0; }
+  .page-rutinas .page-actions { gap: var(--sp-1); }
+
   .rp-days > button { flex: 1; min-width: 0; }
   .rp-card { padding: var(--sp-3) var(--sp-3) var(--sp-2); }
   .rp-step, .rp-gap { grid-template-columns: 54px 18px minmax(0, 1fr); column-gap: 6px; }
@@ -131,12 +131,58 @@
   transition: background 900ms var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .rp-rail::after, .rp-step.is-live .rp-row { transition: none; } }
 
-/* Semana tipo (rutinas.js: loadSemana): el calendario de la semana solo con las rutinas */
-.rt-semana { padding: 0; overflow: hidden; }
-.rt-semana-btn { gap: 6px; }
-@media (max-width: 767px) {
-  .rp-days > .rt-semana-btn { flex: 0 0 auto; min-width: 40px; padding-inline: 10px; }
-  .rt-semana-btn span { display: none; }
-  .rt-semana .cal-ev .cal-time { display: none; }  /* en 7 columnas estrechas, solo el nombre */
+/* El horario se desplaza dentro de su panel. En Día, el editor de pasos
+   permanece junto a la columna cuando hay espacio y debajo en móvil. */
+.rt-cabecera, .rt-disposicion { max-width: 1440px; margin-inline: auto; }
+.rt-cabecera { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.rt-disposicion { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--sp-4); }
+.rt-disposicion > * { min-width: 0; }
+.rt-semana { padding: 0; overflow-x: auto; }
+.rt-semana .cal-grid { position: relative; }
+.rt-semana .cal-grid[data-days="7"] { min-width: 652px; }
+.rt-semana .cal-col, .rt-semana .cal-ev, .rt-semana .cal-chip { touch-action: pan-x pan-y; }
+.rt-semana .cal-dayhead { gap: var(--sp-1); }
+.rt-semana .cal-dow { text-transform: capitalize; }
+.rt-semana .is-today.cal-dayhead { background: var(--accent-soft); }
+.rt-semana .cal-ev.is-done, .rt-semana .cal-chip.is-done { --c: var(--success); background: var(--success-soft); opacity: 1; }
+.rt-semana .cal-check { align-items: center; justify-content: center; width: 22px; height: 22px; position: relative; z-index: 1; }
+.rt-semana .cal-check .icon { width: 17px; height: 17px; }
+.rt-semana .cal-check[aria-checked="true"] { color: var(--success-text); }
+.rt-semana .cal-ev-main, .rt-semana .cal-chip { align-items: center; padding-inline: 2px; gap: 0 1px; }
+.rt-semana .cal-ev-main .cal-title { flex-basis: 0; }
+.rt-semana .cal-ev { container-type: size; }
+.rt-semana .cal-ev .cal-time { display: block; width: 100%; padding-left: 24px; }
+.rt-semana .cal-ev.is-short .cal-time { display: none; }
+.rt-semana .cal-grid[data-days="1"] .cal-ev.is-short .cal-time { display: block; width: auto; padding: 0; }
+.rt-semana .cal-grid[data-days="7"] .cal-time { padding-left: 2px; white-space: nowrap; }
+.rt-semana .cal-grid[data-days="7"] .cal-title { white-space: nowrap; text-overflow: ellipsis; }
+@container (height >= 55px) {
+  .rt-semana .cal-grid[data-days="7"] .cal-ev .cal-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 }
-.rt-is-semana .rp-page { max-width: 1180px; }
+@container (width < 71px) {
+  .rt-semana .cal-grid .cal-ev .cal-time { display: none; }
+}
+.rt-semana .cal-ev .cal-check { top: 0; }
+.rt-semana .cal-ev.is-tiny .cal-check { height: 18px; }
+.rt-semana .cal-resize { left: 28px; }
+.rt-semana .cal-title { overflow-wrap: anywhere; }
+.rt-libre { position: absolute; left: 0; right: 0; text-align: center; pointer-events: none; transform: translateY(-50%); }
+.rt-recuento { color: var(--text-2); }
+.rt-disposicion .rp-quick { margin: 0; }
+@media (min-width: 1120px) {
+  .rt-disposicion:has(.rp-quick:not([hidden])) { grid-template-columns: minmax(0, 1fr) 320px; }
+  .rt-disposicion .rp-quick { grid-column: 2; grid-row: 1 / span 2; }
+  .rt-disposicion .qf-keys { display: none; }
+  .rt-disposicion .qf-more-body { grid-template-columns: minmax(0, 1fr); }
+  .page-rutinas:not(.rt-is-semana) .rt-disposicion:has(.rp-quick[hidden]):has(.rt-semana:not([hidden])) {
+    grid-template-columns: minmax(260px, 1fr) minmax(550px, 1.65fr);
+  }
+  .rt-disposicion .rp-add { margin-left: 0; flex-wrap: wrap; }
+}
+@media (max-width: 767px) {
+  .page-rutinas .rp-days { flex: 1 1 100%; order: 1; }
+  .page-rutinas .page-header { column-gap: var(--sp-1); }
+  #rtVista .icon { display: none; }
+  .rt-semana .cal-scroll { max-height: 55vh !important; }
+}

@@ -266,7 +266,11 @@
       dlg.showModal();
     }
     const target = focus ? dlg.querySelector(focus) : dlg.querySelector('[autofocus], input:not([type=hidden]):not([disabled]), textarea, select');
-    if (target) setTimeout(() => target.focus({ preventScroll: true }), 30);
+    // Si ya se ha pasado a otra fila o campo, conservar el foco que ha elegido el usuario.
+    const inicial = document.activeElement;
+    if (target) setTimeout(() => {
+      if (dlg.open && document.activeElement === inicial) target.focus({ preventScroll: true });
+    }, 30);
     return dlg;
   }
 
@@ -276,12 +280,13 @@
     dlg.close(result ?? '');
   }
 
+  let secuenciaModal = 0;
   function wireDialog(dlg) {
     if (dlg.__wired) return;
     dlg.__wired = true;
     if (!dlg.hasAttribute('aria-labelledby')) {
       const h = dlg.querySelector('h2');
-      if (h) { h.id = h.id || dlg.id + '-title'; dlg.setAttribute('aria-labelledby', h.id); }
+      if (h) { h.id ||= dlg.id ? dlg.id + '-title' : `modal-titulo-${++secuenciaModal}`; dlg.setAttribute('aria-labelledby', h.id); }
     }
     // Clic en el fondo (fuera de la caja) cierra; no si el gesto empezó dentro (selección de texto).
     let downInside = false;
@@ -312,6 +317,29 @@
 
   function wireAllDialogs(root = document) {
     root.querySelectorAll('dialog.modal').forEach(wireDialog);
+  }
+
+  // Formularios dinámicos. Los fragmentos HTML proceden de las plantillas de la aplicación.
+  // Cada pantalla controla la validación y el guardado antes de cerrar con closeModal.
+  function crearModalFormulario(titulo, camposHtml, {
+    id = `formulario-${++secuenciaModal}`, clase = 'modal-sm', claseFormulario = '',
+    idTitulo = id + 'T', cerrar = 'Cerrar', subtituloHtml = '', accionesHtml = '', secundariaHtml = '', guardar = 'Guardar',
+  } = {}) {
+    const dlg = document.createElement('dialog');
+    dlg.className = `modal modal-formulario ${clase}`;
+    const encabezado = `<h2 id="${escapeHtml(idTitulo)}">${escapeHtml(titulo)}</h2>`;
+    dlg.innerHTML = `<div class="modal-header">
+        ${subtituloHtml ? `<div>${encabezado}${subtituloHtml}</div>` : encabezado}
+        <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="${escapeHtml(cerrar)}">${icon('x')}</button></div>
+      <form class="modal-body stack ${claseFormulario}" id="${escapeHtml(id)}">${camposHtml}</form>
+      <div class="modal-footer">
+        ${accionesHtml.trim() ? `${accionesHtml}<span class="spacer"></span>` : ''}
+        ${secundariaHtml || `<button type="button" class="btn" data-close>${guardar ? 'Cancelar' : 'Cerrar'}</button>`}
+        ${guardar ? `<button type="submit" form="${escapeHtml(id)}" class="btn btn-primary">${escapeHtml(guardar)}</button>` : ''}
+      </div>`;
+    document.body.appendChild(dlg);
+    wireDialog(dlg);
+    return dlg;
   }
 
   /* Diálogo genérico creado al vuelo (confirmar / pedir texto) */
@@ -1648,7 +1676,7 @@
   Object.assign(window, {
   dayPicker, readDays, repeatFromDays, everyNote,
     CATEGORY_COLORS, categoryIndex, categoryColor,
-    icon, escapeHtml, renderMarkdown, sanitizeHtml, timeAgo, api, parseTime, plural, scrollFade, copyText, copied, toast, undoToast, openModal, closeModal, uiConfirm, uiAlert, uiPrompt,
+    icon, escapeHtml, renderMarkdown, sanitizeHtml, timeAgo, api, parseTime, plural, scrollFade, copyText, copied, toast, undoToast, openModal, closeModal, crearModalFormulario, uiConfirm, uiAlert, uiPrompt,
     openMenu, closeMenu, closeAllSessions, topSlot, skeletonRows, emptyState, stateView, showState, loadFailed, setTheme, openCapture, refreshInboxBadge, wireAllDialogs, onDataChange, Prefs, uiPick, fuzzyScore,
   });
 

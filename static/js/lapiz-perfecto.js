@@ -202,7 +202,7 @@
   function dentroDe(b) {
     for (let i = S.doc.nodes.length - 1; i >= 0; i--) {
       const n = S.doc.nodes[i];
-      if (n.locked || esTexto(n) || n.kind === 'inbox' || E.deRuta(n) || E.esCaja(n)) continue;
+      if (n.locked || esTexto(n) || n.kind === 'inbox' || E.esFicha(n) || E.deRuta(n) || E.esCaja(n)) continue;
       if (contiene(n, b, 4 / px())) return n;
     }
     return null;

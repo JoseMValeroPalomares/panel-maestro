@@ -151,15 +151,10 @@
 
   /* ---------- Formularios ---------- */
   function dialog(title, body, { del = false } = {}) {
-    const dlg = document.createElement('dialog');
-    dlg.className = 'modal modal-sm ec-dialog';
-    dlg.innerHTML = `<div class="modal-header"><h2>${title}</h2><button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
-      <form class="modal-body stack" id="ecForm">${body}</form>
-      <div class="modal-footer">${del ? `<button type="button" class="btn btn-danger" data-del>${icon('trash-2', 'icon-sm')}Borrar</button>` : ''}<span class="spacer"></span>
-        <button type="button" class="btn" data-close>Cancelar</button><button type="submit" form="ecForm" class="btn btn-primary">Guardar</button></div>`;
-    document.body.appendChild(dlg);
-    wireAllDialogs();
-    return dlg;
+    return crearModalFormulario(title, body, {
+      id: 'ecForm', clase: 'modal-sm ec-dialog',
+      accionesHtml: del ? `<button type="button" class="btn btn-danger" data-del>${icon('trash-2', 'icon-sm')}Borrar</button>` : '',
+    });
   }
   const field = (label, html) => `<label class="field"><span class="field-label">${label}</span>${html}</label>`;
   const accountOptions = (sel, empty = 'Ninguna') => `<option value="">${empty}</option>${S.cuentas.filter((c) => !c.archivada || c.id === sel)

@@ -66,11 +66,8 @@
     let conf;
     try { conf = (await api('/api/reminders/settings', { quiet: true })).settings; } catch { return; }
     const perm = supported ? Notification.permission : 'unsupported';
-    const dlg = document.createElement('dialog');
-    dlg.className = 'modal modal-sm';
     const minOpts = [[0, 'A la hora'], [5, '5 min antes'], [10, '10 min antes'], [15, '15 min antes'], [30, '30 min antes'], [60, '1 hora antes']];
-    dlg.innerHTML = `<div class="modal-header"><h2>Avisos</h2><button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
-      <form class="modal-body stack" id="remForm">
+    const dlg = crearModalFormulario('Avisos', `
         ${TYPES.map(([k, l, ic]) => `<div class="rem-row"><label class="switch-row grow"><input type="checkbox" class="switch" name="${k}" ${conf[k].on ? 'checked' : ''}>${icon(ic, 'icon-sm')}<span>${l}</span></label>
           ${AT_HOUR[k] ? `<label><span class="sr-only">Hora de: ${l}</span><input type="time" class="input input-sm" name="${k}_hora" value="${conf[k].hora || AT_HOUR[k]}"></label>`
             : `<label><span class="sr-only">Antelación de ${l}</span><select class="select input-sm" name="${k}_min">${minOpts.map(([v, t]) => `<option value="${v}" ${Number(conf[k].min) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}</div>`).join('')}
@@ -86,10 +83,7 @@
         ${perm === 'default' ? `<button type="button" class="btn btn-tinted btn-sm" data-perm>${icon('bell-ring', 'icon-sm')}Permitir notificaciones</button>` : ''}
         <label class="switch-row"><input type="checkbox" class="switch" name="escritorio" ${conf.escritorio.on ? 'checked' : ''}><span>En el escritorio del portátil (notify-send)</span></label>
         <p class="tiny muted">El navegador avisa mientras haya una pestaña del Panel abierta. Con el navegador cerrado avisa el portátil (módulo de la Waybar). Cada aviso sale en un solo sitio: el primero que lo enseña. El resumen de la mañana es una línea con lo de hoy («3 tareas, 2 clases · 1 atrasada»). Cada evento puede tener su propia antelación en su editor.</p>
-      </form>
-      <div class="modal-footer"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" form="remForm" class="btn btn-primary">Guardar</button></div>`;
-    document.body.appendChild(dlg);
-    wireAllDialogs();
+      `, { id: 'remForm' });
     dlg.querySelector('[data-perm]')?.addEventListener('click', async (e) => {
       const p = await Notification.requestPermission();
       e.target.closest('button').replaceWith(Object.assign(document.createElement('p'), { className: 'small', textContent: p === 'granted' ? 'Permitido.' : 'No se ha permitido.' }));

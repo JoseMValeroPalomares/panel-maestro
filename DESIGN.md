@@ -237,9 +237,17 @@ modales 22 px; chips en píldora; azulejos 7 px (9 px el grande). Iconos Lucide 
   `.num`. En Gestión, la tabla pasa a tarjetas en móvil y la selección muestra una barra flotante.
 - **Control segmentado** y **chips** (`.segmented`, `.chip` con `aria-pressed`) para filtros; el chip activo se
   invierte (texto sobre fondo de texto).
-- **Modal único** (`dialog.modal`, `-sm`, `-lg`) con `ui.js:openModal`; centrado en escritorio (el reset global
-  anula el `margin: auto` nativo, por eso `dialog.modal` lo vuelve a poner). Confirmaciones con `uiConfirm`; las
-  destructivas usan `danger: true`. Restaurar una copia pide escribir RESTAURAR.
+- **Modal único** (`dialog.modal`) con `ui.js:openModal`. Centrado en escritorio con `margin: auto` y como hoja
+  inferior en móvil. Anchos máximos de 400 px en `modal-sm`, 560 px por defecto, 880 px en `modal-lg` y
+  1180 px en `modal-xl`. Confirmaciones con `uiConfirm`. Las destructivas usan `danger: true`.
+  Restaurar una copia pide escribir RESTAURAR.
+- **Formularios en diálogos**. `crearModalFormulario(titulo, camposHtml, opciones)` de `ui.js` crea la
+  cabecera, el formulario desplazable y el pie con las acciones. Admite subtítulo, acciones adicionales,
+  botón secundario y etiqueta de envío. Con `guardar: ''` solo se ofrece cerrar junto a las acciones extra.
+  Los fragmentos HTML se construyen en la aplicación con los valores externos escapados. Cada pantalla
+  conecta sus controles, valida y guarda. Después de conectar los controles, se abre con `openModal`,
+  indicando el foco inicial y la retirada del diálogo en `onClose`. Los nombres largos se parten y las
+  acciones pueden ocupar varias líneas. El desplazamiento vertical queda dentro del cuerpo del diálogo.
 - **Toast** con acción opcional («Deshacer» tras borrar en lote, 12 s). Es un HUD oscuro igual en todos los temas
   (`#313244`, filo `#45475a`) con texto claro fijo (`#e6e9f5`) y la acción en el acento aclarado con blanco: así se lee
   también en los temas claros. Un error puede sonar (`sonido.js`, apagado de serie).

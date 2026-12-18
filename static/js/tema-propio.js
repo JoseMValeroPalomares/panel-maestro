@@ -168,12 +168,7 @@
     const before = document.documentElement.getAttribute('data-theme') || 'mocha';
     const prevCss = document.getElementById('themePropia')?.textContent || '';
     let draft = saved();
-    const dlg = document.createElement('dialog');
-    dlg.className = 'modal modal-sm tema-propio';
-    dlg.setAttribute('aria-labelledby', 'tpTitle');
-    dlg.innerHTML = `<div class="modal-header"><div><h2 id="tpTitle">Mi paleta</h2><p class="modal-sub">Se ve al momento en toda la página.</p></div>
-        <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar sin guardar">${icon('x')}</button></div>
-      <form class="modal-body stack" id="tpForm">
+    const dlg = crearModalFormulario('Mi paleta', `
         <div class="tp-grid">${FIELDS.map(([k, label]) => `<div class="tp-field">
           <label class="tp-label" for="tp-${k}">${label}</label>
           <div class="tp-inputs"><input type="color" id="tp-${k}-pick" data-tp-pick="${k}" value="${draft[k]}" aria-label="${label}: elegir">
@@ -186,11 +181,11 @@
               ${['hoy', 'calendario', 'rutinas', 'tareas', 'notas', 'comidas'].map((t) => `<span class="tile" data-section="${t}"></span>`).join('')}</div></div>
         </div>
         <div class="tp-checks" id="tpChecks" aria-live="polite"></div>
-      </form>
-      <div class="modal-footer"><button type="button" class="btn btn-ghost" data-tp-reset>Restablecer</button><span class="spacer"></span>
-        <button type="button" class="btn" data-close>Cancelar</button><button type="submit" form="tpForm" class="btn btn-primary">Guardar</button></div>`;
-    document.body.appendChild(dlg);
-    wireAllDialogs();
+      `, {
+      id: 'tpForm', clase: 'modal-sm tema-propio', idTitulo: 'tpTitle', cerrar: 'Cerrar sin guardar',
+      subtituloHtml: '<p class="modal-sub">Se ve al momento en toda la página.</p>',
+      accionesHtml: '<button type="button" class="btn btn-ghost" data-tp-reset>Restablecer</button>',
+    });
     let saved_ = false;
     const preview = () => {
       apply(draft, { persist: false });

@@ -10,6 +10,12 @@ pedir datos que el panel ya conoce.
 1. Ejecuta `git status --short --branch` y revisa los cambios relevantes. Conserva el trabajo local.
    Para recuperar el contexto, mira `git log -5 --oneline` y el final de `PLAN.md` y `PROGRESS.md`
    si están disponibles. Las tareas históricas y las aparcadas no son encargos activos.
+   Si el usuario dice «sigue» sin dar otro encargo y existe el apartado «Plan activo · Referencias»
+   de `PLAN.md`, léelo completo y busca la última entrada «Referencias» de `PROGRESS.md`.
+   Contrasta el siguiente paso con el diff, las pruebas y las imágenes de la fase. Continúa desde la
+   primera tarea pendiente, sin repetir lo ya validado. Si falta una referencia, avanza en lo independiente.
+   Al cerrar una fase o interrumpirla, actualiza las casillas y el siguiente paso en el plan y deja en
+   el progreso los archivos, decisiones, pruebas, fallos y bloqueos. Si el plan está cerrado, no lo reinicies.
 2. Lee el `AGENTS.md` de cada área afectada, incluso si empiezas desde la raíz. Para una función
    concreta busca su nombre en el `CLAUDE.md` raíz y en el de su carpeta. Contienen el inventario
    detallado de decisiones. Contrasta los detalles con las implementaciones y las pruebas actuales.

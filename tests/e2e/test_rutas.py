@@ -215,3 +215,26 @@ def test_importar_con_progreso_sin_bloquear(page, server, server_dir, api):
         "(id) => document.querySelector(`[data-ruta-canal='${id}']`).textContent === 'Hoja de ruta'", arg=c["recurso"]
     )
     api.delete(f"/api/resources/{c['recurso']}")
+
+
+def test_lista_propia_en_hoja_de_ruta(page, server, api, canal):
+    bid = api.post(f"/api/rutas/{canal['ruta']}/tablero", json={}).json()["board_id"]
+    page.goto(f"{server}/ruta/{canal['ruta']}")
+    page.wait_for_selector(".rl-video .rl-b")
+    page.locator(".board-svg").focus()
+    page.keyboard.press("/")
+    page.locator("#baInput").fill("Lista con casillas")
+    page.locator("#baInput").press("Enter")
+    page.locator("#formaTablero").wait_for()
+    wait_still(page, "#formaTablero")
+    page.fill("#formaTablero [name=titulo]", "Viernes")
+    page.get_by_label("Texto de la fila").fill("Anotar las dudas")
+    page.locator('button[form="formaTablero"]').click()
+    page.locator("#formaTablero").wait_for(state="detached", timeout=3000)
+    page.locator(".node-lista").wait_for()
+    page.evaluate("__board.save()")
+    assert any(n["kind"] == "lista" for n in saved(api, bid)["nodes"])
+    page.reload()
+    page.locator(".node-lista").wait_for()
+    assert page.locator(".rl-video").count() == 5
+    assert "Anotar las dudas" in page.evaluate("__board.exportSvg()")

@@ -13,6 +13,7 @@ const files = [
   ['node_modules/@highlightjs/cdn-assets/highlight.min.js', 'highlight/highlight.min.js'],
   ['node_modules/@highlightjs/cdn-assets/styles/github.min.css', 'highlight/github.min.css'],
   ['node_modules/@highlightjs/cdn-assets/styles/github-dark.min.css', 'highlight/github-dark.min.css'],
+  ['node_modules/gl-matrix/gl-matrix-min.js', 'gl-matrix/gl-matrix-min.js'],
   ['node_modules/vis-network/standalone/umd/vis-network.min.js', 'vis-network/vis-network.min.js'],
   // Lector de PDF de Universidad (static/js/pdf-visor.js): módulo + worker, mapas de caracteres, fuentes estándar,
   // perfil ICC y los decodificadores en JS (useWasm: false, así la CSP no necesita 'wasm-unsafe-eval').

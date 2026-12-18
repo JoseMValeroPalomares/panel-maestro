@@ -102,12 +102,7 @@
     let movs = [];
     try { movs = month ? (await api(`/api/finance/movements?month=${month}`, { quiet: true })).movements.filter((m) => m.tipo === 'gasto') : []; } catch { /* sin lista */ }
     if (f.movimiento && !movs.some((m) => m.id === f.movimiento_id)) movs.unshift({ ...f.movimiento, tipo: 'gasto' });
-    const dlg = document.createElement('dialog');
-    dlg.className = 'modal modal-sm ec-dialog';
-    dlg.setAttribute('aria-labelledby', 'ecFacFormT');
-    dlg.innerHTML = `<div class="modal-header"><div><h2 id="ecFacFormT">${nueva ? 'Factura guardada' : 'Factura'}</h2><p class="modal-sub ec-fac-sub">${icon(fileIcon(f), 'icon-sm')}<span>${esc(f.nombre)} · ${size(f.bytes || 0)}</span></p></div>
-        <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
-      <form class="modal-body stack" id="ecFacForm">
+    const dlg = crearModalFormulario(nueva ? 'Factura guardada' : 'Factura', `
         <label class="field"><span class="field-label">Título</span><input name="titulo" class="input" maxlength="200" required value="${esc(f.titulo)}"></label>
         <div class="rt-form-grid">
           <label class="field"><span class="field-label">Proveedor</span><input name="proveedor" class="input" maxlength="120" placeholder="Endesa, Movistar…" value="${esc(f.proveedor || '')}"></label>
@@ -120,12 +115,12 @@
         <label class="field"><span class="field-label">Gasto al que corresponde <span class="small muted">(del mes de la factura)</span></span>
           <select name="movimiento_id" class="select"><option value="0">Ninguno</option>${movs.map((m) => `<option value="${m.id}" ${m.id === f.movimiento_id ? 'selected' : ''}>${esc(m.concepto || 'Gasto')} · ${money(m.importe)} · ${esc(fmtDay(m.fecha))}</option>`).join('')}</select></label>
         <label class="field"><span class="field-label">Notas</span><textarea name="notas" class="textarea" rows="2" maxlength="5000" placeholder="Garantía hasta…, nº de cliente…">${esc(f.notas || '')}</textarea></label>
-      </form>
-      <div class="modal-footer"><button type="button" class="btn btn-danger" data-fac-del>${icon('trash-2', 'icon-sm')}Borrar</button><span class="spacer"></span>
-        <button type="button" class="btn" data-fac-ver>${icon('eye', 'icon-sm')}Ver</button>
-        <button type="submit" form="ecFacForm" class="btn btn-primary">Guardar</button></div>`;
-    document.body.appendChild(dlg);
-    wireAllDialogs?.();
+      `, {
+      id: 'ecFacForm', clase: 'modal-sm ec-dialog',
+      subtituloHtml: `<p class="modal-sub ec-fac-sub">${icon(fileIcon(f), 'icon-sm')}<span>${esc(f.nombre)} · ${size(f.bytes || 0)}</span></p>`,
+      accionesHtml: `<button type="button" class="btn btn-danger" data-fac-del>${icon('trash-2', 'icon-sm')}Borrar</button>`,
+      secundariaHtml: `<button type="button" class="btn" data-fac-ver>${icon('eye', 'icon-sm')}Ver</button>`,
+    });
     const fm = dlg.querySelector('form');
     fm.addEventListener('submit', async (e) => {
       e.preventDefault();

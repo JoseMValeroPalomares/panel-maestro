@@ -1,5 +1,5 @@
 /* ==========================================================================
-   rutinas.js — página /rutinas: la semana tipo en cuadrícula y cada día como su línea (bloques en orden)
+   rutinas.js — horario de uno o siete días y edición de los bloques del día
    Semana (por defecto, `rutinas.vista` en Prefs): el calendario de la semana solo con las rutinas (calendar.js con
    hide evento/tarea, sin crear al arrastrar en vacío y con el horario de las propias rutinas); arrastrar un bloque le
    cambia la hora y pulsar un día abre su línea. Las rutinas son una guía: se siguen en el orden que se quiera y
@@ -31,14 +31,16 @@
   // la semana que se ve: de lunes a domingo de la semana del día elegido
   let day = params.get('dia') ? parse(params.get('dia')) : today;
   // Semana tipo o un día: lo que pida la URL; si no, lo último que se usó (de entrada, la semana)
-  let vista = params.get('dia') ? 'dia' : params.get('vista') === 'dia' ? 'dia' : null;
-  let data = null, semanaCal = null;
+  let vista = params.get('vista') === 'semana' ? 'semana' : params.get('dia') || params.get('vista') === 'dia' ? 'dia' : null;
+  let data = null, calHorario = null;
 
   /* ---------- Selector: la semana entera o un día ---------- */
   function paintDays() {
     const monday = new Date(day); monday.setDate(day.getDate() - ((day.getDay() + 6) % 7));
-    $('rtDays').innerHTML = `<button type="button" data-semana aria-pressed="${vista === 'semana'}" class="rt-semana-btn" aria-label="Semana tipo" title="Semana tipo">${icon('calendar-range', 'icon-sm')}<span aria-hidden="true">Semana</span></button>`
-      + DOW.map((l, i) => {
+    $('rtVista').querySelector('[data-actual]').setAttribute('aria-pressed', String(vista === 'dia'));
+    $('rtVista').querySelector('[data-semana]').setAttribute('aria-pressed', String(vista === 'semana'));
+    $('rtDays').hidden = vista === 'semana';
+    $('rtDays').innerHTML = DOW.map((l, i) => {
         const d = new Date(monday); d.setDate(monday.getDate() + i);
         const k = iso(d);
         return `<button type="button" data-day="${k}" aria-pressed="${vista === 'dia' && k === iso(day)}" title="${DOW_LONG[i]} ${d.getDate()}"
@@ -52,61 +54,129 @@
     history.replaceState(null, '', iso(day) === iso(today) ? `${location.pathname}?vista=dia` : `?dia=${iso(day)}`);
     load();
   }
-  $('rtDays').addEventListener('click', (e) => {
+  document.querySelectorAll('[data-periodo]').forEach(btn => btn.addEventListener('click', () => {
+    const salto = Number(btn.dataset.periodo);
+    day = new Date(salto ? day : today);
+    day.setDate(day.getDate() + salto * (vista === 'semana' ? 7 : 1));
+    history.replaceState(null, '', `?vista=${vista}&dia=${iso(day)}`);
+    load();
+  }));
+  $('rtVista').addEventListener('click', (e) => {
+    if (e.target.closest('[data-actual]')) { verDia(iso(day)); return; }
     if (e.target.closest('[data-semana]')) {
       vista = 'semana';
       window.Prefs?.set?.('rutinas.vista', 'semana');
-      history.replaceState(null, '', location.pathname);
+      history.replaceState(null, '', `?vista=semana&dia=${iso(day)}`);
       load();
       return;
     }
+  });
+  $('rtDays').addEventListener('click', (e) => {
     const b = e.target.closest('[data-day]');
     if (b) verDia(b.dataset.day);
   });
 
-  /* ---------- Semana tipo ---------- */
-  async function loadSemana() {
-    const monday = new Date(day); monday.setDate(day.getDate() - ((day.getDay() + 6) % 7));
-    const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
-    let entries;
-    try { entries = (await api(`/api/calendar/entries?start=${iso(monday)}&end=${iso(sunday)}&contexto=todo`, { quiet: true })).entries.filter((e) => e.kind === 'routine'); } catch {
-      showState($('rtPage'), loadFailed('No se pudo cargar la semana', true), load);
-      return;
+  /* El calendario es el mismo en Día y Semana. La columna de edición por pasos se
+     mantiene en Día para cambiar la repetición, las clases y las tareas vinculadas. */
+  function horario(entries) {
+    const conHora = entries.filter(e => !e.all_day);
+    if (!conHora.length) return { start: 7, end: 22 };
+    const inicio = Math.min(...conHora.map(e => toMin(e.start.slice(11, 16))));
+    const fin = Math.max(...conHora.map(e => e.end.slice(0, 10) !== e.day ? 1440 : toMin(e.end.slice(11, 16))));
+    return { start: Math.max(0, Math.floor((inicio - 30) / 60)), end: Math.min(24, Math.ceil((fin + 30) / 60)) };
+  }
+
+  function pintarHorario(cal) {
+    if (!cal.el.isConnected) return;
+    const semana = cal.view === 'week';
+    const entradas = cal.entries;
+    const cuenta = lista => ({ total: lista.length, done: lista.filter(e => e.done).length });
+    progreso((semana ? 'Semana del ' : '') + cal.title(), entradas.length ? cuenta(entradas) : null,
+      cal.view + iso(cal.range()[0]));
+    $('rtHorario').hidden = !entradas.length;
+    const rejilla = cal.el.querySelector('.cal-grid');
+    const hoy = rejilla.querySelector('.cal-dayhead.is-today');
+    if (semana && hoy && cal.el.dataset.inicio !== iso(cal.range()[0])) {
+      cal.el.scrollLeft = hoy.offsetLeft - (cal.el.clientWidth - hoy.offsetWidth) / 2;
     }
-    const timed = entries.filter((e) => !e.all_day);
-    $('rtSub').textContent = timed.length ? 'Tu semana tipo. Arrastra un bloque para cambiarle la hora; pulsa un día para editarlo.' : '';
-    if (!entries.length) {
-      semanaCal = null;
-      $('rtPage').innerHTML = `<section class="panel rp-empty">${emptyState({ iconName: 'calendar-range', title: 'Tu semana tipo, de un vistazo',
-        text: 'Crea una rutina por día («Lunes», «Martes»…) o una que se repita: aquí verás toda la semana en una cuadrícula.', compact: true })}
+    cal.el.dataset.inicio = semana ? iso(cal.range()[0]) : '';
+    if (semana) {
+      $('rtPage').hidden = !!entradas.length;
+      $('rtPage').innerHTML = entradas.length ? '' : `<section class="panel rp-empty">${emptyState({ iconName: 'calendar-range', title: 'Tu semana tipo, de un vistazo',
+        text: 'Crea una rutina por día o una que se repita para verla en el horario.', compact: true })}
         <div class="rp-empty-actions"><button type="button" class="btn btn-primary" data-act="templates">${icon('layout-template', 'icon-sm')}Empezar con «Mi día»</button>
         <button type="button" class="btn" data-act="new">${icon('plus', 'icon-sm')}Crear una vacía</button></div></section>`;
-      return;
     }
-    // El horario de la cuadrícula es el de las propias rutinas (con media hora de aire)
-    const mins = timed.map((e) => toMin(e.start.slice(11, 16)));
-    const ends = timed.map((e) => (e.end ? toMin(e.end.slice(11, 16)) || 1440 : toMin(e.start.slice(11, 16)) + 15));
-    const hours = timed.length ? { start: Math.max(0, Math.floor((Math.min(...mins) - 30) / 60)), end: Math.min(24, Math.ceil((Math.max(...ends) + 30) / 60)) } : { start: 7, end: 22 };
-    if (!semanaCal || !semanaCal.isConnected) {
-      $('rtPage').innerHTML = '<section class="panel rt-semana" aria-label="Semana tipo"><div class="rt-semana-cal"></div></section>';
-      semanaCal = $('rtPage').querySelector('.rt-semana-cal');
-      Calendar.mount(semanaCal, { view: 'week', date: iso(day), hide: ['event', 'task'], contexto: 'todo', noCreate: true, routinesBg: false, checks: false, hours, onGoto: verDia });
+    cal.el.querySelectorAll('.cal-dayhead').forEach(b => {
+      const fecha = b.dataset.goto;
+      const lista = entradas.filter(e => e.day === fecha);
+      const { total, done } = cuenta(lista);
+      b.querySelector('.cal-dow').textContent = DOW_LONG[(parse(fecha).getDay() + 6) % 7];
+      const resumen = total ? `${done}/${total} · ${Math.round(done / total * 100)} %` : 'Sin rutinas';
+      b.insertAdjacentHTML('beforeend', `<span class="rt-recuento tiny tabular">${resumen}</span>`);
+      b.setAttribute('aria-label', b.getAttribute('aria-label') + ', ' + resumen);
+      const col = cal.el.querySelector(`.cal-col[data-day="${fecha}"]`);
+      let fin = null;
+      for (const e of lista.filter(x => !x.all_day).sort((a, b) => a.start.localeCompare(b.start))) {
+        const inicio = toMin(e.start.slice(11, 16));
+        const hasta = e.end.slice(0, 10) === fecha ? toMin(e.end.slice(11, 16)) : 1440;
+        const bloque = col.querySelector(`.cal-ev[data-key="${CSS.escape(e.key)}"]`);
+        if (bloque) {
+          const hora = bloque.querySelector('.cal-time');
+          const duracion = semana ? `${hasta - inicio}′` : fmtMin(hasta - inicio);
+          hora.textContent = e.start.slice(11, 16) + ' · ' + duracion;
+          bloque.title = cal.describe(e) + ' · ' + fmtMin(hasta - inicio);
+        }
+        if (fin !== null && inicio - fin >= MIN_GAP && cal.y(inicio) - cal.y(fin) >= 18) {
+          col.insertAdjacentHTML('beforeend', `<span class="rt-libre tiny muted" style="top:${cal.y((inicio + fin) / 2)}px">Libre ${fmtMin(inicio - fin)}</span>`);
+        }
+        fin = Math.max(fin || 0, hasta);
+      }
+    });
+  }
+
+  function cargarHorario() {
+    const view = vista === 'semana' ? 'week' : 'day';
+    if (!calHorario) {
+      calHorario = Calendar.mount($('rtHorario'), {
+        view, date: iso(day), hide: ['event', 'task'], contexto: 'todo', noCreate: true,
+        routinesBg: false, checks: true, hours: horario, swipe: false, onChange: pintarHorario, onGoto: verDia,
+      });
+    } else {
+      calHorario.view = view;
+      if (iso(calHorario.date) !== iso(day)) calHorario.keepScroll = null;
+      calHorario.date = new Date(day);
+      calHorario.load();
     }
   }
 
-  /* ---------- Carga y pintado ---------- */
   async function load() {
-    if (!vista) vista = (await window.Prefs?.ready?.catch(() => {}), window.Prefs?.get?.('rutinas.vista', 'semana')) || 'semana';
+    if (!vista) {
+      await Prefs.ready;
+      vista ||= Prefs.get('rutinas.vista', 'semana') || 'semana';
+    }
     paintDays();
     document.body.classList.toggle('rt-is-semana', vista === 'semana');
-    if (vista === 'semana') { await loadSemana(); return; }
-    semanaCal = null;
-    try { data = await api(`/api/routines/day?date=${iso(day)}`, { quiet: true }); } catch {
-      showState($('rtPage'), loadFailed('No se pudieron cargar las rutinas', true), load);
-      return;
-    }
-    render();
+    $('rtPage').hidden = vista === 'semana';
+    $('rtHorario').hidden = false;
+    cargarHorario();
+    if (vista === 'dia') await cargarDetalle();
+    else data = null;
   }
+
+  let peticionDia = 0;
+  async function cargarDetalle() {
+    const peticion = ++peticionDia;
+    try {
+      const detalle = await api(`/api/routines/day?date=${iso(day)}`, { quiet: true });
+      if (vista !== 'dia' || peticion !== peticionDia) return;
+      data = detalle;
+      render();
+    } catch {
+      if (vista === 'dia' && peticion === peticionDia) showState($('rtPage'), loadFailed('No se pudieron cargar las rutinas', true), load);
+    }
+  }
+  document.addEventListener('calendar:refresh', () => { if (vista === 'dia') cargarDetalle(); });
 
   /* Anillo del día junto a la fecha: al marcar un bloque avanza contando el porcentaje (sin pasarse y volver); al
      completar el día se dibuja un ✓ y pasa a verde. Al cambiar de día se pone en su sitio sin animar. */
@@ -130,14 +200,6 @@
     const isToday = data.date === data.today;
     const past = data.date < data.today;
     const nowMin = toMin(data.now);
-    const steps = data.rutinas.flatMap((r) => r.steps);
-    const done = steps.filter((s) => s.done).length;
-    const d = parse(data.date);
-    const label = isToday ? 'Hoy' : `${DOW_LONG[data.weekday].charAt(0).toUpperCase()}${DOW_LONG[data.weekday].slice(1)}`;
-    const fecha = `${label}, ${d.getDate()} de ${d.toLocaleDateString('es-ES', { month: 'long' })}`;
-    // Marcar es opcional: sin nada marcado no hay anillo ni «0 de 12», solo la fecha
-    progreso(steps.length && !done ? `${fecha} · tu guía: sigue el orden que quieras` : fecha, steps.length && done ? { done, total: steps.length } : null, data.date);
-
     if (!data.rutinas.length && !data.otras.length) {
       $('rtPage').innerHTML = `<section class="panel rp-empty">${emptyState({ iconName: 'repeat', title: 'Organiza tu día en bloques',
         text: 'Una rutina es lo que haces siempre: levantarte, desayunar, la universidad… Pon cada bloque a la hora que quieras, deja huecos libres entre ellos y haz que toque solo algunos días.', compact: true })}
@@ -516,13 +578,8 @@
   }
 
   /* ---------- Diálogos ---------- */
-  function dialog(title, body, footer) {
-    const dlg = document.createElement('dialog');
-    dlg.className = 'modal modal-sm';
-    dlg.innerHTML = `<div class="modal-header"><h2>${title}</h2><button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
-      <form class="modal-body stack form-pro" id="rtDlgForm">${body}</form><div class="modal-footer">${footer}</div>`;
-    document.body.appendChild(dlg);
-    wireAllDialogs();
+  function dialog(title, body) {
+    const dlg = crearModalFormulario(title, body, { id: 'rtDlgForm', claseFormulario: 'form-pro' });
     // Ctrl+Intro guarda desde cualquier campo
     dlg.querySelector('form').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.requestSubmit(); } });
     return dlg;
@@ -541,8 +598,7 @@
       ${row('timer', `<div class="form-line"><label class="sr-only" for="rpStepDur">Duración en minutos</label>
           <input id="rpStepDur" name="dur" type="number" class="input input-sm tabular" style="width:6em" min="0" max="1440" step="5" value="${s.duration_min || ''}" placeholder="—"><span class="tiny muted">min</span></div>
         <div class="chips" role="group" aria-label="Duración">${DURS.map(([m, l]) => `<button type="button" class="chip chip-sm" data-dur="${m}" aria-pressed="${s.duration_min === m}">${l}</button>`).join('')}</div>`)}
-      ${row('calendar', `${dayPicker({ days: s.days, legend: 'Días en que toca' })}<p class="tiny muted">Con todos marcados, los mismos días que la rutina.</p>`)}`,
-      `<span class="spacer"></span><button type="button" class="btn" data-close>Cancelar</button><button type="submit" form="rtDlgForm" class="btn btn-primary">Guardar</button>`);
+      ${row('calendar', `${dayPicker({ days: s.days, legend: 'Días en que toca' })}<p class="tiny muted">Con todos marcados, los mismos días que la rutina.</p>`)}`);
     const f = dlg.querySelector('form');
     dlg.querySelector('[data-clear-at]').addEventListener('click', () => { f.at.value = ''; f.end.value = ''; f.at.focus(); });
     // Inicio, fin y duración van juntos: el fin sale de los otros dos, y escribir el fin da la duración
@@ -575,8 +631,7 @@
       <input id="rpRtTitle" name="title" class="input form-title" maxlength="300" required placeholder="Nombre de la rutina" value="${esc(r.title)}">
       ${row('clock', `<div class="form-line"><label class="tiny muted" for="rpRtAt">Hora de la rutina</label><input id="rpRtAt" name="at" type="time" class="input input-sm" value="${esc(r.due_time || '')}"></div>
         <p class="tiny muted">Para el calendario y los avisos si sus bloques no tienen hora. No mueve los que sí la tienen.</p>`)}
-      ${row('repeat', dayPicker({ rule: r.repeat, legend: 'Se repite', note: everyNote(r.repeat, r.repeat_text) }))}`,
-      `<span class="spacer"></span><button type="button" class="btn" data-close>Cancelar</button><button type="submit" form="rtDlgForm" class="btn btn-primary">Guardar</button>`);
+      ${row('repeat', dayPicker({ rule: r.repeat, legend: 'Se repite', note: everyNote(r.repeat, r.repeat_text) }))}`);
     const f = dlg.querySelector('form');
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -660,11 +715,12 @@
   function openQuick() {
     setupQuick();
     $('rtQuick').hidden = false;
+    calHorario?.render();
     $('rtqLine').focus();
     $('rtQuick').scrollIntoView({ block: 'nearest' });
   }
   // Cerrar no borra lo escrito: al volver a abrir sigue ahí hasta que se crea
-  function closeQuick() { $('rtQuick').hidden = true; $('rtNew').focus(); }
+  function closeQuick() { $('rtQuick').hidden = true; calHorario?.render(); $('rtNew').focus(); }
   let saving = false;
   async function saveQuick(again) {
     if (saving) return;

@@ -697,6 +697,11 @@ dialog.modal.modal-pick { width: min(560px, calc(100vw - 32px)); }
 }
 .modal-footer .spacer { flex: 1; }
 .modal-close { margin-right: -8px; color: var(--text-2); }
+/* Los nombres de archivos y proyectos pueden ser largos. Las acciones deben quedar al alcance
+   incluso con un teclado abierto o si no caben todas en una línea. */
+.modal-formulario .modal-header { overflow-wrap: anywhere; }
+.modal-formulario .modal-footer { flex-wrap: wrap; }
+.modal-formulario .modal-body { min-width: 0; }
 @media (max-width: 767px) {
   /* En móvil el modal es una hoja inferior que respeta el teclado (visualViewport) */
   dialog.modal, dialog.modal.modal-sm, dialog.modal.modal-lg, dialog.modal.modal-xl, dialog.modal.modal-pick {
@@ -724,6 +729,8 @@ dialog.modal.modal-pick { width: min(560px, calc(100vw - 32px)); }
   .modal-body { padding: var(--sp-2) var(--sp-4) var(--sp-4); }
   .modal-footer { padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom)); }
   .modal-footer .btn { flex: 1; min-height: var(--touch); }
+  .modal-formulario .modal-footer .spacer { display: none; }
+  .modal-formulario .modal-footer .btn { flex: 1 1 auto; }
 }
 @keyframes modal-in { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
@@ -1270,7 +1277,7 @@ dialog.modal.palette { width: min(640px, calc(100vw - 32px)); margin: 12vh auto 
 .rt-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .rt-card-title { font-weight: 600; }
 .rt-card-steps { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rt-form-grid { display: grid; grid-template-columns: 1fr 1.6fr; gap: var(--sp-3); }
+.rt-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: var(--sp-3); }
 .rt-steps { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .rt-step-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .rt-step-row { display: grid; grid-template-columns: 4.5em minmax(0, 1fr) 72px auto; align-items: center; gap: 6px; }
@@ -1310,7 +1317,7 @@ dialog.modal.palette { width: min(640px, calc(100vw - 32px)); margin: 12vh auto 
 .rt-run-step.is-done .rt-run-dot { background: var(--success); color: var(--bg); box-shadow: none; }
 .rt-run-done { text-align: center; padding: var(--sp-5) 0; display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
 .rt-run-done-icon .icon { width: 48px; height: 48px; color: var(--success); }
-@media (max-width: 767px) { .rt-form-grid { grid-template-columns: 1fr; } }
+@media (max-width: 767px) { .rt-form-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Enlace con forma de texto dentro de una frase (botón que parece un enlace) */
 .link-btn { color: var(--accent-text); text-decoration: underline; font-size: inherit; padding: 0; min-height: 0; }

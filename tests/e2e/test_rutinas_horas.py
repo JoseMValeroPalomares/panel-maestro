@@ -196,7 +196,8 @@ def test_si_no_cabe_pregunta_antes_de_mover_los_siguientes(page, server, api):
     dlg.get_by_role("button", name="Cancelar").click()
     expect(page.locator(_hora(page, c))).to_have_value("")
     assert _items(api)[b]["due_time"] == "08:20"
-    page.wait_for_load_state("networkidle")
+    # Al cancelar se repone el orden del servidor. Esperar a que vuelva antes de medir las filas.
+    expect(page.locator(".rp-step").nth(1)).to_have_attribute("data-step", str(b))
     _arrastrar_a(page, c, b)
     page.locator("dialog[open]", has_text="no cabe ahí").get_by_role("button", name="Mover").click()
     expect(page.locator(_hora(page, c))).to_have_value("08:20")

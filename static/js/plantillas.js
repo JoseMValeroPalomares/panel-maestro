@@ -58,6 +58,15 @@
     const shape = (n) => {
       const c = n.stroke || '#89b4fa', fill = n.kind === 'sticky' ? c : n.kind === 'text' ? 'none' : (n.fill || c + '33');
       const a = `fill="${esc(fill)}" stroke="${n.kind === 'text' ? 'none' : esc(c)}" stroke-width="${Math.max(w, h) / 120}"`;
+      if (['lista', 'progreso', 'concepto', 'hexagono'].includes(n.kind)) {
+        const detalle = {
+          lista: '<path d="M14 25 H20 M30 25 H86 M14 50 H20 M30 50 H86 M14 75 H20 M30 75 H86"/>',
+          progreso: n.indicador === 'barra' ? '<path d="M14 40 H74 M14 68 H88"/>' : '<ellipse cx="22" cy="50" rx="12" ry="27"/><path d="M42 50 H86"/>',
+          concepto: '<path d="M35 44 L50 20 L65 44 M25 72 H75"/>',
+        };
+        const forma = n.kind === 'hexagono' ? '<polygon points="25,0 75,0 100,50 75,100 25,100 0,50"/>' : '<rect width="100" height="100" rx="7"/>';
+        return `<g transform="translate(${Number(n.x)} ${Number(n.y)}) scale(${n.w / 100} ${n.h / 100})" fill="${esc(fill)}" stroke="${esc(c)}" stroke-width="2">${forma}<g fill="none" stroke-width="5">${detalle[n.kind] || ''}</g></g>`;
+      }
       if (n.kind === 'ellipse') return `<ellipse cx="${n.x + n.w / 2}" cy="${n.y + n.h / 2}" rx="${n.w / 2}" ry="${n.h / 2}" ${a}/>`;
       if (n.kind === 'triangle') return `<polygon points="${(window.Trazos ? Trazos.puntosTriangulo(n.w, n.h, n.dir, n.apex) : [[n.w / 2, 0], [n.w, n.h], [0, n.h]]).map(([x, y]) => `${n.x + x},${n.y + y}`).join(' ')}" ${a}/>`;
       if (n.kind === 'diamond') return `<polygon points="${n.x + n.w / 2},${n.y} ${n.x + n.w},${n.y + n.h / 2} ${n.x + n.w / 2},${n.y + n.h} ${n.x},${n.y + n.h / 2}" ${a}/>`;

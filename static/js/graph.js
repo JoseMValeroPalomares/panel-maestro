@@ -1,9 +1,17 @@
 /* ============================================================
-   Grafo de notas (vis-network)
+   Grafo de notas (vis-network y Grafo3D)
    Los colores salen de los tokens del tema y se recalculan al cambiarlo.
    Depende de ui.js (icon, api, toast, uiConfirm…)
    ============================================================ */
 let network = null;
+let espacio = null;
+let modoGrafo = 'normal';
+const posicionesPlanas = new Map();
+// Durante un plegado o recolocado, recordar el destino real aunque cambie la vista a mitad del gesto.
+let posicionesEnTransito = null;
+let haloActivo = null;
+let cancelarHalo = null;
+let sobreNodo = null;
 let nodesDS = null;
 let edgesDS = null;
 let editMode = false;
@@ -57,7 +65,9 @@ async function initGraph() {
     document.getElementById('loadingOverlay').innerHTML = emptyState({ iconName: 'waypoints', title: 'Aún no hay notas', text: 'Crea notas y enlázalas con [[Nombre]] para ver tu mapa de conceptos.' });
     return;
   }
-  renderGraph();
+  await Prefs.ready;
+  const modo = Prefs.get(claveModo(), 'normal');
+  mostrarModo(modo === 'galaxia' || modo === 'cerebro' ? modo : 'normal');
 }
 
 /* Quita las categorías sin nada visible dentro (p. ej. con el filtro de estado). Las plegadas se quedan siempre:
@@ -107,18 +117,49 @@ const applyView = (v) => network.moveTo({ position: { x: v.x, y: v.y }, scale: v
 function userMovedView() { pinnedView = null; saveView(); }
 function saveView() {
   clearTimeout(viewTimer);
-  viewTimer = setTimeout(() => { if (network) Prefs.set(viewKey(), currentView()); }, 400);
+  viewTimer = setTimeout(() => { viewTimer = null; if (network) Prefs.set(viewKey(), currentView()); }, 400);
 }
 
 /* Botón «Encuadrar todo»: vuelve a ver el grafo entero (y esa pasa a ser la vista guardada) */
 function fitAll() {
+  if (espacio) return espacio.encuadrar();
   if (!network) return;
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = Mov.reduce();
   network.fit({ animation: still ? false : { duration: 400, easingFunction: 'easeInOutQuad' }, minZoomLevel: isPhone() ? 0.12 : 0.15, maxZoomLevel: 1.2 });
   if (still) saveView();
 }
 
+const claveModo = () => isPhone() ? 'grafo-modo-movil' : 'grafo-modo';
+function mostrarModo(modo) {
+  modoGrafo = modo;
+  document.querySelectorAll('[data-modo-grafo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modoGrafo === modo)));
+  document.querySelectorAll('[data-plano]').forEach(b => { b.hidden = modo !== 'normal'; });
+  document.getElementById('btnAutoUndo').hidden = modo !== 'normal' || !rawData.hay_deshacer;
+  refreshEditBanner();
+  renderGraph();
+}
+document.querySelectorAll('[data-modo-grafo]').forEach(b => b.addEventListener('click', () => {
+  if (!nodesDS || modoGrafo === b.dataset.modoGrafo) return;
+  Prefs.set(claveModo(), b.dataset.modoGrafo);
+  mostrarModo(b.dataset.modoGrafo);
+}));
+
 function renderGraph() {
+  const recuperarFoco = document.getElementById('graph-container').contains(document.activeElement);
+  hideTooltip();
+  cancelarHalo?.();
+  haloActivo = null;
+  plegando = false;
+  espacio?.destruir();
+  espacio = null;
+  if (network) {
+    keepView = currentView();
+    if (viewTimer) { clearTimeout(viewTimer); viewTimer = null; Prefs.set(viewKey(), keepView); }
+    Object.entries(network.getPositions()).forEach(([id, p]) => posicionesPlanas.set(id, posicionesEnTransito?.[id] || p));
+    posicionesEnTransito = null;
+    network.destroy();
+    network = null;
+  }
   const P = themePalette();
   const hidden = new Set();
   collapsedCats.forEach(catId => getDescendantIds(catId).forEach(id => hidden.add(id)));
@@ -149,21 +190,21 @@ function renderGraph() {
   const font = { color: P.text, face: getComputedStyle(document.body).fontFamily, strokeWidth: 3, strokeColor: P.bg };
 
   // Al repintar (plegar, filtros, tema) cada nodo sigue donde estaba en pantalla: solo los nuevos usan la física
-  const onScreen = network ? network.getPositions() : {};
+  const colores = catPalette();
   const place = (node, n) => {
-    const at = onScreen[n.id] || (n.x != null && n.y != null ? n : null);  // lo de pantalla manda: lo arrastrado sin guardar no vuelve atrás
+    const at = posicionesPlanas.get(n.id) || (n.x != null && n.y != null ? n : null);  // lo de pantalla manda: lo arrastrado sin guardar no vuelve atrás
     if (at) Object.assign(node, { x: at.x, y: at.y, physics: false }); else node.physics = true;
     return node;
   };
   const visNodes = nodes.map(n => {
-    const c = categoryColor(n.group || 'Sin categoría');
+    const c = colores[categoryIndex(n.group || 'Sin categoría')];
     if (n.type === 'category') {
       const isCollapsed = collapsedCats.has(n.id);
       const node = {
         id: n.id, label: isCollapsed ? `${n.label} ＋` : n.label, title: undefined, type: 'category',
         shape: 'box', margin: { top: 6, bottom: 6, left: 10, right: 10 },
         color: { background: c, border: c, highlight: { background: c, border: P.text }, hover: { background: c, border: P.text } },
-        font: { color: '#11111b', size: n.depth === 0 ? 20 : 15, face: font.face, bold: { color: '#11111b' } },
+        font: { color: P.bg, size: n.depth === 0 ? 20 : 15, face: font.face, bold: { color: P.bg } },
         shapeProperties: { borderRadius: 7 }, borderWidth: isCollapsed ? 2 : 0,
         mass: n.depth === 0 ? 3 : 1.5, opacity: n.depth === 0 ? 1 : 0.88,
       };
@@ -217,6 +258,26 @@ function renderGraph() {
 
   nodesDS = new vis.DataSet(visNodes);
   edgesDS = new vis.DataSet(visEdges);
+  if (panelNodeId && !shownIds.has(panelNodeId)) closePanel();
+  if (linkSource && !shownIds.has(linkSource)) cancelConnect();
+  if (modoGrafo !== 'normal') {
+    const estilos = new Map(visNodes.map(n => [n.id, n]));
+    espacio = Grafo3D.montar(document.getElementById('graph-container'), {
+      modo: modoGrafo, clave: viewKey() + '-' + modoGrafo, paleta: P, todos: rawData.nodes,
+      nodos: nodes.map(n => {
+        const estilo = estilos.get(n.id);
+        return { ...n, label: estilo.label.replaceAll('\n', ' '), color: estilo.color.border,
+          grupoColor: colores[categoryIndex(n.group)] };
+      }),
+      enlaces: edges,
+      pulsar: id => onNetworkClick({ nodes: id ? [id] : [] }),
+      borrar: pedirBorrado,
+      sobre: (node, pos) => node ? showTooltip({ node, pos }) : hideTooltip(),
+    });
+    terminarDibujo(recuperarFoco);
+    return;
+  }
+
   const options = {
     layout: { randomSeed: 42 },
     physics: {
@@ -228,27 +289,30 @@ function renderGraph() {
     manipulation: { enabled: false },
   };
 
-  if (network) { keepView = currentView(); network.destroy(); }
   network = new vis.Network(document.getElementById('graph-container'), { nodes: nodesDS, edges: edgesDS }, options);
+  const red = network;
+  const grupos = new Map(nodes.filter(n => n.depth === 0).map(n => [n.group, { raiz: n, miembros: [] }]));
+  for (const n of nodes) grupos.get(n.group)?.miembros.push(n.id);
+  red.on('beforeDrawing', ctx => dibujarHalos(ctx, red, visNodes, grupos, P));
+  red.on('afterDrawing', ctx => rotularGrupos(ctx, red, grupos, font));
+  red.on('zoom', hideTooltip);
+  document.querySelector('#graph-container canvas').addEventListener('pointerleave', hideTooltip);
   let finished = false;
   const finish = () => {
-    if (finished) return;
+    if (finished || network !== red) return;
     finished = true;
     network.setOptions({ physics: { enabled: false } });
     const view = keepView || savedView();
+    pinnedView = null;
     keepView = null;
     if (view) {
       applyView(view);
       pinnedView = view;
-      setTimeout(() => { pinnedView = null; }, 1500);
+      setTimeout(() => { if (network === red) pinnedView = null; }, 1500);
     }
     // sin vista guardada: encuadre con un mínimo de escala, así se leen los nombres sin acercarse (lo que sobra, se arrastra)
     else network.fit({ animation: false, minZoomLevel: isPhone() ? 0.4 : 0.6, maxZoomLevel: 1.2 });
-    showLoading(false);
-    buildLegend();
-    updateStats();
-    labelCanvas();
-    renderNodeList();
+    terminarDibujo(recuperarFoco);
   };
   network.on('stabilizationIterationsDone', finish);
   if (!nodesDS.get().some(n => n.physics !== false)) finish();
@@ -263,6 +327,130 @@ function renderGraph() {
   network.on('animationFinished', saveView);
   network.on('click', onNetworkClick);
   network.on('oncontext', onRightClick);
+}
+
+function terminarDibujo(recuperarFoco) {
+  if (recuperarFoco && document.activeElement === document.body) document.querySelector('#graph-container [tabindex]')?.focus();
+  showLoading(false);
+  buildLegend();
+  updateStats();
+  labelCanvas();
+  renderNodeList();
+  actualizarSeleccion();
+}
+
+// El halo se dibuja en coordenadas del mapa, por debajo de los trazos y sin tocar la física.
+function dibujarHalos(ctx, red, nodos, grupos, P) {
+  const pos = red.getPositions();
+  const escala = red.getScale();
+  ctx.save();
+  function halo(p, color, radio, intensidad) {
+    const luz = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radio);
+    luz.addColorStop(0, color);
+    luz.addColorStop(1, alpha(color, 0));
+    ctx.fillStyle = luz;
+    ctx.globalAlpha = intensidad;
+    ctx.fillRect(p.x - radio, p.y - radio, radio * 2, radio * 2);
+  }
+  // En la vista de conjunto se distinguen los anillos del diseño automático.
+  // Evitar círculos enormes si se han arrastrado notas fuera del grupo.
+  if (escala < 0.8) {
+    for (const { raiz, miembros } of grupos.values()) {
+      const p = pos[raiz.id];
+      if (!p || miembros.length < 2) continue;
+      let radio = 0;
+      for (const id of miembros) {
+        const q = pos[id];
+        if (q) radio = Math.max(radio, Math.hypot(p.x - q.x, p.y - q.y));
+      }
+      if (radio * escala > 380 || radio > 220 * Math.sqrt(miembros.length)) continue;
+      const color = nodesDS.get(raiz.id).color.border;
+      halo(p, color, radio * 1.35, 0.18);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.26;
+      ctx.lineWidth = 1 / escala;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radio + 10 / escala, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  for (const n of nodos) {
+    const p = pos[n.id];
+    if (!p) continue;
+    if (n.type === 'category') halo(p, n.color.border, 110, 0.22);
+    else if (escala < 0.8) {
+      ctx.fillStyle = n.color.border;
+      ctx.globalAlpha = 0.16;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, n.size + 4 / escala, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+  if (haloActivo) {
+    const { id, vecinos, fuerza } = haloActivo;
+    for (const otro of [id, ...vecinos]) {
+      const p = pos[otro];
+      if (!p) continue;
+      const principal = otro === id;
+      const radio = (principal ? 23 : 17) + 4 / escala;
+      halo(p, P.accent, radio * (2 + fuerza), fuerza * (principal ? 0.8 : 0.48));
+      ctx.globalAlpha = fuerza * (principal ? 1 : 0.7);
+      ctx.strokeStyle = P.accent;
+      ctx.lineWidth = (principal ? 2 : 1) / escala;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radio, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// Al alejarse, vis reduce también el texto. Mantener una referencia legible por grupo.
+function rotularGrupos(ctx, red, grupos, font) {
+  const escala = red.getScale();
+  if (escala >= 0.6) return;
+  ctx.save();
+  ctx.scale(1 / escala, 1 / escala);
+  ctx.font = '600 12px ' + font.face;
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 4;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = font.strokeColor;
+  ctx.fillStyle = font.color;
+  const cajas = [];
+  for (const { raiz } of grupos.values()) {
+    const p = red.getPosition(raiz.id);
+    const x = p.x * escala, y = p.y * escala - 16 * escala - 5;
+    const texto = raiz.label.length > 32 ? raiz.label.slice(0, 30) + '…' : raiz.label;
+    const w = ctx.measureText(texto).width / 2 + 5;
+    if (cajas.some(c => Math.abs(c.x - x) < c.w + w && Math.abs(c.y - y) < 18)) continue;
+    cajas.push({ x, y, w });
+    ctx.strokeText(texto, x, y);
+    ctx.fillText(texto, x, y);
+  }
+  ctx.restore();
+}
+
+function actualizarSeleccion(cambioFicha = true) {
+  const elegido = linkSource || panelNodeId;
+  if (espacio) return espacio.seleccionar(elegido);
+  if (!network) return;
+  if (cambioFicha) network.selectNodes(elegido && nodesDS.get(elegido) ? [elegido] : []);
+  const id = sobreNodo || (elegido && nodesDS.get(elegido) ? elegido : null);
+  if ((id && id === haloActivo?.id && !haloActivo.saliendo) || (!id && !haloActivo)) return;
+  cancelarHalo?.();
+  if (id && id !== haloActivo?.id) haloActivo = { id, vecinos: network.getConnectedNodes(id), fuerza: 0 };
+  haloActivo.saliendo = !id;
+  const inicial = haloActivo.fuerza;
+  let t = 0;
+  const paso = dt => {
+    t = Mov.reduce() ? 1 : Math.min(1, t + dt / 0.18);
+    haloActivo.fuerza = inicial + ((id ? 1 : 0) - inicial) * frena(t);
+    if (!id && t === 1) haloActivo = null;
+    network.redraw();
+    return t < 1;
+  };
+  if (Mov.reduce()) paso(0); else cancelarHalo = Mov.loop(paso);
 }
 
 document.querySelectorAll('.chip[data-status]').forEach(c => c.addEventListener('click', () => setStatusFilter(c.dataset.status)));
@@ -301,8 +489,10 @@ function wrapLabel(label) {
 function showTooltip(params) {
   const node = rawData.nodes.find(n => n.id === params.node);
   if (!node) return;
+  sobreNodo = node.id;
+  if (network) actualizarSeleccion(false);
   const linkedIds = rawData.edges.filter(e => (e.from === node.id || e.to === node.id) && e.type !== 'category').map(e => e.from === node.id ? e.to : e.from);
-  const linked = linkedIds.map(id => rawData.nodes.find(n => n.id === id)?.label).filter(Boolean);
+  const linked = linkedIds.slice(0, 5).map(id => rawData.nodes.find(n => n.id === id)?.label).filter(Boolean);
   const tt = document.getElementById('node-tooltip');
   const status = node.status || 'por-escribir';
   document.getElementById('tt-title').innerHTML = node.type === 'note'
@@ -316,15 +506,19 @@ function showTooltip(params) {
     if (node.last_reviewed) meta.push('Repasada ' + timeAgo(node.last_reviewed));
   }
   document.getElementById('tt-meta').textContent = meta.join(' · ');
-  document.getElementById('tt-links').textContent = linked.length ? '→ ' + linked.slice(0, 5).join(', ') + (linked.length > 5 ? '…' : '') : '';
-  const pos = network.canvasToDOM(network.getPosition(params.node));
+  document.getElementById('tt-links').textContent = linked.length ? '→ ' + linked.join(', ') + (linkedIds.length > 5 ? '…' : '') : '';
+  const pos = params.pos || network.canvasToDOM(network.getPosition(params.node));
   const stage = document.querySelector('.graph-stage').getBoundingClientRect();
   tt.hidden = false;
-  tt.style.left = Math.min(pos.x + 16, stage.width - tt.offsetWidth - 8) + 'px';
-  tt.style.top = Math.max(8, pos.y - 16) + 'px';
-  requestAnimationFrame(() => tt.classList.add('show'));
+  const x = pos.x + tt.offsetWidth + 24 > stage.width ? pos.x - tt.offsetWidth - 16 : pos.x + 16;
+  tt.style.left = Math.max(8, Math.min(x, stage.width - tt.offsetWidth - 8)) + 'px';
+  tt.style.top = Math.max(8, Math.min(pos.y - 16, stage.height - tt.offsetHeight - 8)) + 'px';
+  tt.classList.add('show');
 }
 function hideTooltip() {
+  if (!sobreNodo) return;
+  sobreNodo = null;
+  if (network) actualizarSeleccion(false);
   const tt = document.getElementById('node-tooltip');
   tt.classList.remove('show');
   setTimeout(() => { if (!tt.classList.contains('show')) tt.hidden = true; }, 150);
@@ -347,12 +541,12 @@ function onNetworkClick(params) {
   if (editMode && (ctrlDown || linkSource) && node?.type === 'note') {
     if (!linkSource) {
       linkSource = nodeId;
-      nodesDS.update({ id: nodeId, borderWidth: 5 });
+      actualizarSeleccion();
       refreshEditBanner();
     } else if (linkSource !== nodeId) {
       createEdge(linkSource, nodeId);
-      nodesDS.update({ id: linkSource, borderWidth: 2 });
       linkSource = null;
+      actualizarSeleccion();
       refreshEditBanner();
     }
     return;
@@ -370,16 +564,18 @@ let lastToggle = { id: null, at: 0 };
    las siguen solas (vis las dibuja entre los nodos). Lo que no tiene posición lo sigue colocando la física. */
 const MAPA = { salir: 420, volver: 220, cascada: 18, cascadaMax: 260 };
 let plegando = false;
-const sinMovimiento = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const frena = (t) => 1 - Math.pow(1 - t, 4);
 function moverNodos(ids, origen, { hacia, ms, alFinal, destinoFijo, opacidad }) {
   // opacidad: la de cada nodo en reposo (las notas van al 0,88; con filtro de etiqueta, atenuadas)
   const base = opacidad || Object.fromEntries(nodesDS.get(ids).map((n) => [n.id, n.opacity ?? 1]));
   // hacia = 'fuera': de la categoría a su sitio; 'dentro': de su sitio a la categoría
+  const red = network;
   const destino = destinoFijo || network.getPositions(ids);  // al salir, el sitio se lee antes de llevarlos al origen
   const t0 = performance.now();
+  posicionesEnTransito = destino;
   const retraso = (i) => Math.min(i * MAPA.cascada, MAPA.cascadaMax);
   const paso = (now) => {
+    if (red !== network) return;
     let quedan = false;
     nodesDS.update(ids.map((id, i) => {
       const k = Math.max(0, Math.min(1, (now - t0 - (hacia === 'fuera' ? retraso(i) : 0)) / ms));
@@ -388,7 +584,9 @@ function moverNodos(ids, origen, { hacia, ms, alFinal, destinoFijo, opacidad }) 
       const desde = hacia === 'fuera' ? origen : destino[id], hasta = hacia === 'fuera' ? destino[id] : origen;
       return { id, x: desde.x + (hasta.x - desde.x) * e, y: desde.y + (hasta.y - desde.y) * e, opacity: base[id] * (hacia === 'fuera' ? Math.min(1, e * 1.4) : 1 - e), physics: false };
     }));
-    if (quedan) requestAnimationFrame(paso); else alFinal?.();
+    if (quedan) requestAnimationFrame(paso);
+    else if (alFinal) alFinal();
+    else posicionesEnTransito = null;
   };
   requestAnimationFrame(paso);
 }
@@ -396,7 +594,7 @@ function toggleCategoryCollapse(catId) {
   if (plegando) return;
   const desplegar = collapsedCats.has(catId);
   const origen = network?.getPositions([catId])[catId];
-  if (!network || !origen || sinMovimiento()) {
+  if (!network || !origen || Mov.reduce()) {
     if (desplegar) collapsedCats.delete(catId); else collapsedCats.add(catId);
     renderGraph();
     return;
@@ -429,7 +627,10 @@ function toggleCategoryCollapse(catId) {
 async function onRightClick(params) {
   params.event.preventDefault();
   if (!editMode) return;
-  const edgeId = network.getEdgeAt(params.pointer.DOM);
+  pedirBorrado(network.getEdgeAt(params.pointer.DOM));
+}
+async function pedirBorrado(edgeId) {
+  if (!editMode) return;
   const edge = edgeId != null && rawData.edges.find(e => e.id === edgeId);
   if (!edge || edge.type === 'category') return;
   if (await uiConfirm('¿Eliminar esta conexión?', '', { confirmLabel: 'Eliminar', danger: true })) deleteEdge(edgeId);
@@ -440,6 +641,7 @@ async function onRightClick(params) {
    ============================================================ */
 function openPanel(node) {
   panelNodeId = node.id;
+  actualizarSeleccion();
   const status = node.status || 'por-escribir';
   document.getElementById('panel-status').dataset.status = status;
   document.getElementById('panel-status-label').textContent = STATUS_LABELS[status] || '';
@@ -465,6 +667,7 @@ function closePanel() {
   const hadFocus = panel.contains(document.activeElement);  // con teclado: el foco vuelve a la fila de la lista
   panel.hidden = true;
   panelNodeId = null;
+  actualizarSeleccion();
   markListCurrent();
   if (hadFocus) (panelReturn?.isConnected ? panelReturn : document.getElementById('btnList')).focus();
   panelReturn = null;
@@ -472,13 +675,12 @@ function closePanel() {
 function startConnectFrom() {
   if (!panelNodeId) return;
   linkSource = panelNodeId;
-  nodesDS.update({ id: panelNodeId, borderWidth: 5 });
   closePanel();
   refreshEditBanner();
 }
 function cancelConnect() {
-  if (linkSource) nodesDS.update({ id: linkSource, borderWidth: 2 });
   linkSource = null;
+  actualizarSeleccion();
   refreshEditBanner();
 }
 function refreshEditBanner() {
@@ -488,7 +690,7 @@ function refreshEditBanner() {
   banner.innerHTML = linkSource
     ? `<strong>Nota de origen elegida.</strong><span>Toca la nota de destino para conectarlas.</span>
        <button type="button" class="btn btn-sm btn-ghost" data-call="cancelConnect">Cancelar</button>`
-    : `<strong>Modo edición</strong><span>Arrastra notas para moverlas · <kbd>Ctrl</kbd> + clic en dos notas para conectarlas · clic derecho en una conexión para borrarla</span>`;
+    : `<strong>Modo edición</strong><span>${modoGrafo === 'normal' ? 'Arrastra notas para moverlas' : 'Arrastra para girar'} · <kbd>Ctrl</kbd> + clic en dos notas para conectarlas · clic derecho en una conexión para borrarla</span>`;
 }
 
 function toggleEditMode() {
@@ -509,24 +711,24 @@ document.addEventListener('keyup', e => { if (e.key === 'Control' || e.key === '
    ============================================================ */
 async function createEdge(source, target) {
   await api('/api/graph/edges', { method: 'POST', body: { source, target } });
-  const P = themePalette();
   const tempId = `m-${source}-${target}-${Date.now()}`;
-  edgesDS.add({ id: tempId, from: source, to: target, color: { color: P.warning, highlight: P.warning }, width: 2, smooth: { type: 'curvedCW', roundness: 0.1 }, arrows: { to: { enabled: true, scaleFactor: 0.45 } } });
   rawData.edges.push({ id: tempId, from: source, to: target, type: 'manual' });
-  updateStats();
+  renderGraph();
+  if (panelNodeId) openPanel(rawData.nodes.find(n => n.id === panelNodeId));
   toast('Notas conectadas');
 }
 async function deleteEdge(edgeId) {
-  const edge = edgesDS.get(edgeId);
+  const edge = rawData.edges.find(e => e.id === edgeId);
   if (!edge) return;
   await api('/api/graph/edges', { method: 'DELETE', body: { source: edge.from, target: edge.to } });
-  edgesDS.remove(edgeId);
   rawData.edges = rawData.edges.filter(e => e.id !== edgeId);
-  updateStats();
+  renderGraph();
+  if (panelNodeId) openPanel(rawData.nodes.find(n => n.id === panelNodeId));
   toast('Conexión eliminada');
 }
 async function saveLayout() {
-  const nodes = Object.entries(network.getPositions()).map(([id, pos]) => ({ id, x: Math.round(pos.x), y: Math.round(pos.y) }));
+  if (!network) return;
+  const nodes = Object.entries({ ...network.getPositions(), ...posicionesEnTransito }).map(([id, pos]) => ({ id, x: Math.round(pos.x), y: Math.round(pos.y) }));
   const btn = document.getElementById('btnSave');
   btn.classList.add('is-loading');
   try {
@@ -540,11 +742,13 @@ async function saveLayout() {
   }
 }
 async function resetLayout() {
+  if (!network) return;
   const ok = await uiConfirm('Recolocar el grafo', 'Las notas se moverán con la física. Las posiciones guardadas no cambian hasta que pulses Guardar.', { confirmLabel: 'Recolocar' });
   if (!ok) return;
   nodesDS.update(nodesDS.get().map(n => ({ id: n.id, physics: true })));
   network.setOptions({ physics: { enabled: true } });
-  setTimeout(() => network.setOptions({ physics: { enabled: false } }), 4000);
+  const red = network;
+  setTimeout(() => { if (red === network) red.setOptions({ physics: { enabled: false } }); }, 4000);
 }
 
 /* ============================================================
@@ -570,7 +774,7 @@ function updateStats() {
 
 
 initGraph();
-document.addEventListener('themechange', () => { if (network) renderGraph(); });
+document.addEventListener('themechange', () => { if (network || espacio) renderGraph(); });
 
 
 /* ============================================================
@@ -626,10 +830,12 @@ async function runAutoLayout(respetar) {
   try {
     if (respetar && movedNodes.size) await saveLayout();   // lo arrastrado pasa a fijado antes de recolocar
     const r = await api('/api/graph/auto', { method: 'POST', body: { respetar_fijados: respetar } });
+    posicionesPlanas.clear();
+    rawData.hay_deshacer = true;
     animateTo(r.posiciones);
     rawData.nodes.forEach((n) => { const p = r.posiciones[n.id]; if (p) { n.x = p.x; n.y = p.y; } if (!respetar) n.fijado = false; });
     if (!respetar) movedNodes.clear();
-    document.getElementById('btnAutoUndo').hidden = false;
+    document.getElementById('btnAutoUndo').hidden = modoGrafo !== 'normal';
     toast(`Grafo recolocado (${r.total} nodos)`, { action: { label: 'Deshacer', onClick: undoAutoLayout }, duration: 8000 });
   } finally { btn.classList.remove('is-loading'); }
 }
@@ -640,14 +846,16 @@ function animateTo(targets) {
   network.setOptions({ physics: { enabled: false } });
   const desde = network.getPositions();
   const ids = Object.keys(desde).filter((id) => targets[id]);
-  const dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 750;
+  const red = network;
+  posicionesEnTransito = targets;
+  const dur = Mov.reduce() ? 0 : 550;
   const t0 = performance.now();
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-  const fit = () => network.fit({ animation: { duration: dur ? 500 : 0, easingFunction: 'easeInOutQuad' }, minZoomLevel: matchMedia('(max-width: 767px)').matches ? 0.12 : 0.15, maxZoomLevel: 1.2 });
   const paso = (now) => {
+    if (network !== red) return;
     const k = dur ? Math.min(1, (now - t0) / dur) : 1, e = ease(k);
     nodesDS.update(ids.map((id) => ({ id, x: desde[id].x + (targets[id].x - desde[id].x) * e, y: desde[id].y + (targets[id].y - desde[id].y) * e, physics: false })));
-    if (k < 1) requestAnimationFrame(paso); else { fit(); updateStats(); }
+    if (k < 1) requestAnimationFrame(paso); else { posicionesEnTransito = null; fitAll(); updateStats(); }
   };
   requestAnimationFrame(paso);
 }
@@ -655,6 +863,12 @@ function animateTo(targets) {
 async function undoAutoLayout() {
   try { await api('/api/graph/auto/deshacer', { method: 'POST' }); } catch { return; }
   toast('Posiciones anteriores restauradas', { type: 'info' });
+  cancelarHalo?.();
+  posicionesEnTransito = null;
+  network?.destroy();
+  network = null;
+  posicionesPlanas.clear();
+  movedNodes.clear();
   await initGraph();
 }
 
@@ -685,6 +899,12 @@ function renderNodeList() {
   if (!box || document.getElementById('node-list').hidden) return;
   const q = foldText(document.getElementById('node-list-q').value.trim());
   const shown = new Set(nodesDS ? nodesDS.getIds() : []);
+  const conexiones = new Map();
+  for (const { from, to, type } of rawData.edges) {
+    if (type === 'category') continue;
+    conexiones.set(from, (conexiones.get(from) || 0) + 1);
+    if (from !== to) conexiones.set(to, (conexiones.get(to) || 0) + 1);
+  }
   const notes = rawData.nodes.filter((n) => n.type === 'note' && shown.has(n.id)
     && (!q || foldText(`${n.label} ${n.group || ''}`).includes(q)));
   document.getElementById('node-list-count').textContent = `${notes.length} ${notes.length === 1 ? 'nota' : 'notas'}`;
@@ -692,13 +912,13 @@ function renderNodeList() {
     box.innerHTML = stateView({ kind: 'no-results', title: q ? 'Ninguna nota con ese texto' : 'Ninguna nota con estos filtros', compact: true });
     return;
   }
-  const groups = {};
+  const groups = Object.create(null);
   notes.forEach((n) => (groups[n.group || 'Sin categoría'] ||= []).push(n));
   box.innerHTML = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'es')).map((g) => `<section class="node-list-section" aria-label="${escapeHtml(g)}">
       <h3 class="node-list-group"><span class="legend-swatch" style="background:${categoryColor(g)}" aria-hidden="true"></span>${escapeHtml(g)}
         <span class="tiny subtle tabular">${groups[g].length}</span></h3>
       <ul class="node-list-items">${groups[g].sort((a, b) => a.label.localeCompare(b.label, 'es')).map((n) => {
-        const k = linksOf(n.id).length;
+        const k = conexiones.get(n.id) || 0;
         return `<li><button type="button" class="node-list-item" data-node="${escapeHtml(n.id)}">
           <span class="status-dot" data-status="${n.status || 'por-escribir'}" aria-hidden="true"></span>
           <span class="grow">${n.encrypted ? icon('lock', 'icon-sm') + ' ' : ''}${escapeHtml(n.label)}<span class="sr-only">, ${STATUS_LABELS[n.status || 'por-escribir']}</span></span>
@@ -721,9 +941,13 @@ function toggleNodeList() {
 function goToNode(id, from) {
   const node = rawData.nodes.find((n) => n.id === id);
   if (!node) return;
+  if (linkSource && linkSource !== id) {
+    onNetworkClick({ nodes: [id] });
+    return;
+  }
+  espacio?.centrar(id);
   if (network && nodesDS?.get(id)) {
-    network.selectNodes([id]);
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = Mov.reduce();
     network.focus(id, { scale: Math.max(network.getScale(), 1), animation: still ? false : { duration: 400, easingFunction: 'easeInOutQuad' } });
   }
   openPanel(node);

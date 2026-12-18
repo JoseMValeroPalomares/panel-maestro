@@ -53,7 +53,7 @@ def test_1_paleta_clic_arrastrar_y_mis_plantillas(page, server, api):
     _open(page, server, bid)
     page.locator("#paneTabPlantilla").click()
     assert page.locator("#panePlantilla").is_visible()
-    assert page.locator("#shapePalette .shape-tile").count() == 10
+    assert page.locator("#shapePalette .shape-tile").count() == 14
     # clic: en el centro de la vista
     page.locator(".shape-tile[data-shape=diamond]").click()
     n = doc(page)["nodes"][-1]
