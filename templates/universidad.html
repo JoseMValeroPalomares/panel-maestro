@@ -30,13 +30,14 @@
     <div class="segmented uni-tabs" role="tablist" aria-label="Vista" id="uniTabs" data-scroll-fade></div>
     <div class="search show-mobile">{{ icon('search') }}
       <input id="uniSearchMobile" class="input" type="search" placeholder="Buscar…" aria-label="Buscar asignaturas, temas, documentos y ejercicios" autocomplete="off"></div>
-    <div class="filter-bar">
-      <div class="segmented" role="group" aria-label="Estado de los temas" id="uniEstado" hidden>
+    <div class="filter-bar" hidden>
+      <div class="segmented" role="group" aria-label="Estado de los temas" id="uniEstado">
         <button type="button" data-estado="" aria-pressed="true">Todos</button>
         <button type="button" data-estado="sin-ver" aria-pressed="false">Sin ver</button>
         <button type="button" data-estado="estudiando" aria-pressed="false">Estudiando</button>
         <button type="button" data-estado="repasado" aria-pressed="false">Repasados</button>
       </div>
+      <button type="button" class="btn btn-tinted btn-sm" id="uniAltaTema">Añadir tema</button>
     </div>
   </div>
 
@@ -56,6 +57,7 @@
       <button type="button" class="hide-mobile" data-uni-tvista="cuadricula" aria-pressed="false" title="Cuadrícula: cada tarjeta del tamaño que quieras (R)">{{ icon('layout-grid', 'icon-sm') }}Cuadrícula</button>
       <button type="button" data-uni-tvista="esquema" aria-pressed="false">{{ icon('list-tree', 'icon-sm') }}Esquema</button>
     </div>
+    <button type="button" class="btn btn-ghost btn-sm hide-mobile rj-recolocar" id="uniRecolocar" hidden title="Recolocar todas las tarjetas: cada una al primer hueco, sin cambiar su tamaño">{{ icon('wand-sparkles', 'icon-sm') }}Recolocar</button>
     <div id="uniItemList"></div>
     <div id="uniEsquema" hidden></div>
   </section>

@@ -1,0 +1,206 @@
+/* ==========================================================================
+   campos.css — controles propios de static/js/campos.js (listas, fecha, hora, número y color).
+   El control original queda en la página, transparente y sin eventos de puntero: lleva el valor, los eventos y la
+   validación del formulario; el propio es lo que se ve y se usa.
+   ========================================================================== */
+
+.campo-nativo {
+  position: absolute !important; width: 1px !important; height: 1px !important; min-height: 0 !important;
+  padding: 0 !important; margin: 0 !important; border: 0 !important;
+  opacity: 0 !important; pointer-events: none !important; overflow: hidden !important;
+  clip-path: inset(50%) !important;
+}
+
+/* ---------- Botón común (lista, fecha, hora, color) ---------- */
+.campo-boton {
+  display: inline-flex; align-items: center; gap: var(--sp-2); text-align: left;
+  font-family: inherit; cursor: pointer; user-select: none; -webkit-user-select: none;
+  touch-action: pan-y;  /* el arrastre en horizontal cambia el valor; el vertical sigue desplazando */
+}
+.campo-boton .campo-valor { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campo-boton.is-vacio .campo-valor { color: var(--text-3); }
+.campo-boton .campo-ico { color: var(--text-3); flex-shrink: 0; transition: color var(--dur-fast), transform var(--dur) var(--ease-out-expo); }
+.campo-boton:hover .campo-ico, .campo-boton[aria-expanded="true"] .campo-ico { color: var(--accent); }
+.campo-boton[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.campo-boton:disabled { cursor: not-allowed; }
+.campo-boton.select[aria-expanded="true"] { background-position: right 12px center; }
+.campo-boton.is-arrastrando { cursor: ew-resize; border-color: var(--accent); background-color: var(--accent-soft); }
+.campo-boton.is-arrastrando .campo-ico { transform: scale(1.15); color: var(--accent); }
+.campo-boton.is-arrastrando .campo-valor { color: var(--accent-text, var(--accent)); }
+/* Sin la clase .select ni .input (p. ej. un <select> pelado en una barra): botón discreto */
+.campo-boton.is-plano {
+  min-height: 30px; padding: 4px 26px 4px 10px; border-radius: var(--r-sm);
+  border: 1px solid var(--separator); background: var(--bg-elev) no-repeat right 8px center;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  color: var(--text); font-size: var(--fs-13); max-width: 100%; min-width: 0;
+}
+.il-ed .campo-boton, .il-editor .campo-boton { width: 100%; }
+.campo-boton.is-plano:hover { border-color: var(--separator-strong); }
+.campo-boton.is-plano:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.campo-fecha, .campo-hora { width: auto; min-width: 8.5em; }
+.campo-hora { min-width: 6.5em; }
+.campo-hora .campo-valor { font-variant-numeric: tabular-nums; }
+/* El botón ocupa lo que ocupaba el original si este era de ancho completo */
+.field > .campo-boton, .field > .campo-num, .form-grid .campo-boton { width: 100%; }
+
+/* ---------- Número: − valor + ---------- */
+.campo-num {
+  display: inline-flex; align-items: stretch; min-width: 0; max-width: 100%;
+  border: 1px solid var(--separator); border-radius: var(--r-sm); background: var(--bg-elev);
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast), background var(--dur-fast);
+}
+.campo-num:hover { border-color: var(--separator-strong); }
+.campo-num:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.campo-num.is-arrastrando { border-color: var(--accent); background: var(--accent-soft); cursor: ew-resize; }
+.campo-num > .campo-num-in, .campo-num > .input.campo-num-in {
+  flex: 1; min-width: 3ch; width: 100%; border: 0 !important; box-shadow: none !important; background: transparent;
+  text-align: center; font-variant-numeric: tabular-nums; padding-inline: 2px; cursor: ew-resize;
+  -moz-appearance: textfield; appearance: textfield;
+}
+.campo-num > .campo-num-in:focus { cursor: text; }
+.campo-num > .campo-num-in::-webkit-inner-spin-button, .campo-num > .campo-num-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.campo-num-btn {
+  display: inline-grid; place-items: center; flex-shrink: 0; width: 30px; color: var(--text-2);
+  border-radius: calc(var(--r-sm) - 1px); transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
+}
+.campo-num-btn:hover:not(:disabled) { background: var(--fill); color: var(--text); }
+.campo-num-btn:active:not(:disabled) { transform: scale(0.88); background: var(--fill-strong); }
+.campo-num-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.campo-num.input-sm .campo-num-btn { width: 26px; }
+@media (pointer: coarse) { .campo-num-btn { width: var(--touch); } }
+
+/* ---------- Color ---------- */
+.campo-color {
+  min-height: 34px; padding: 3px 10px 3px 4px; border-radius: var(--r-pill);
+  border: 1px solid var(--separator); background: var(--bg-elev); color: var(--text); font-size: var(--fs-13);
+}
+.campo-color:hover { border-color: var(--separator-strong); }
+.campo-color:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.campo-muestra { width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); }
+
+/* ---------- Ventana flotante ---------- */
+.campo-pop {
+  position: fixed; inset: auto; margin: 0; z-index: 140;
+  min-width: 200px; max-width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px));
+  display: flex; flex-direction: column; padding: 6px; overflow: hidden;
+  border: 0; border-radius: var(--r-md); color: var(--text);
+  background: color-mix(in srgb, var(--bg-elev) 96%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
+  box-shadow: var(--shadow-2), 0 0 0 0.5px var(--separator-strong);
+}
+.campo-pop[hidden] { display: none; }
+.campo-pop:not(:popover-open):not([hidden]) { display: flex; }
+
+/* Lista */
+.campo-lb { overflow-y: auto; overscroll-behavior: contain; outline: none; scroll-padding: 4px; }
+.campo-op {
+  display: flex; align-items: center; gap: var(--sp-2); min-height: 34px; padding: 0 var(--sp-3);
+  border-radius: 7px; cursor: pointer; font-size: var(--fs-15);
+}
+.campo-op-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campo-op.is-activa { background: var(--accent-soft); }
+.campo-op.is-elegida { font-weight: 600; }
+.campo-op-ok { color: var(--accent); flex-shrink: 0; }
+.campo-op.is-off { color: var(--text-3); cursor: not-allowed; }
+.campo-lb-grupo { padding: 8px var(--sp-3) 4px; font-size: var(--fs-12); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.campo-lb-nada { padding: var(--sp-3); color: var(--text-3); font-size: var(--fs-13); margin: 0; }
+.campo-lb-buscar { display: flex; align-items: center; gap: var(--sp-2); padding: 2px 8px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--separator); color: var(--text-3); }
+.campo-lb-q { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-15); padding: 6px 0; outline: none; }
+@media (pointer: coarse) { .campo-op { min-height: var(--touch); } }
+
+/* Calendario */
+.campo-pop-fecha { width: 292px; padding: 10px; }
+.campo-atajos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.campo-atajos .chip[aria-pressed="true"] { background: var(--accent-fill); color: var(--text-on-accent); }
+.campo-quitar { color: var(--text-2); }
+.campo-cal-cab { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.campo-cal-mes { font-weight: 600; text-transform: capitalize; font-size: var(--fs-15); }
+.campo-cal-sem, .campo-cal-dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.campo-cal-sem span { text-align: center; font-size: var(--fs-12); color: var(--text-3); font-weight: 600; padding: 4px 0; }
+.campo-dia {
+  aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%;
+  font-size: var(--fs-13); font-variant-numeric: tabular-nums; color: var(--text);
+  transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
+}
+.campo-dia:hover:not(:disabled) { background: var(--fill-strong); }
+.campo-dia:active:not(:disabled) { transform: scale(0.9); }
+.campo-dia:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.campo-dia.is-fuera { color: var(--text-3); }
+.campo-dia.is-hoy { color: var(--accent); font-weight: 700; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
+.campo-dia.is-elegida { background: var(--accent-fill); color: var(--text-on-accent); font-weight: 700; box-shadow: none; }
+.campo-dia:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Reloj de esfera: pequeño y casi cuadrado (cabecera de una línea y la esfera; la ayuda va en el title) */
+.campo-pop-hora { width: 212px; padding: 8px; }
+.campo-reloj-cab { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; min-height: 28px; }
+.campo-reloj-valor { display: inline-flex; align-items: baseline; font-size: var(--fs-20); font-weight: 700; letter-spacing: -0.01em; color: var(--text-3); }
+.campo-reloj-parte {
+  font: inherit; color: var(--text-2); padding: 0 5px; border-radius: var(--r-xs); line-height: 1.25;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.campo-reloj-parte:hover { background: var(--fill); color: var(--text); }
+.campo-reloj-parte[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.campo-reloj-parte:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.campo-reloj-cab .campo-quitar { padding-inline: 6px; }
+.campo-esfera {
+  --d: 196px; --marca: 26px;
+  position: relative; width: var(--d); height: var(--d); margin: 0 auto; border-radius: 50%;
+  background: var(--fill); touch-action: none; cursor: pointer; user-select: none; outline: none;
+}
+.campo-esfera:focus-visible { box-shadow: 0 0 0 3px var(--accent-ring); }
+.campo-esfera.is-arrastrando { cursor: grabbing; }
+.campo-centro { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--accent); }
+/* La aguja sale del centro; --giro es el ángulo desde las 12 y --largo, la fracción del radio (anillo de fuera o de dentro) */
+.campo-aguja {
+  position: absolute; left: 50%; bottom: 50%; width: 2px; margin-left: -1px;
+  height: calc(var(--d) / 2 * var(--largo, 0.82)); transform-origin: 50% 100%; rotate: var(--giro, 0deg);
+  background: var(--accent); border-radius: 1px; pointer-events: none;
+  transition: rotate 380ms var(--spring-suave), height 300ms var(--ease-out-expo);
+}
+.campo-aguja::after {  /* la bola que lleva la cifra elegida debajo */
+  content: ''; position: absolute; left: 50%; top: 0; width: var(--marca); height: var(--marca); translate: -50% -50%;
+  border-radius: 50%; background: var(--accent-fill);
+}
+.campo-aguja.is-vacia { opacity: 0; }
+.campo-aguja.is-sin-giro, .campo-esfera.is-arrastrando .campo-aguja { transition: none; }
+.campo-marca {
+  position: absolute; left: 50%; top: 50%; z-index: 1; width: var(--marca); height: var(--marca); display: grid; place-items: center;
+  border-radius: 50%; font-size: var(--fs-12); color: var(--text); pointer-events: none;
+  transform: translate(-50%, -50%) rotate(var(--a)) translateY(calc(var(--d) / -2 * var(--r))) rotate(calc(var(--a) * -1));
+  transition: color var(--dur-fast);
+}
+.campo-marca.is-dentro { font-size: 11px; color: var(--text-2); }
+.campo-marca.is-noche { color: var(--text-3); }
+.campo-marca.is-elegida { color: var(--text-on-accent); font-weight: 700; }
+@media (pointer: coarse) {
+  .campo-pop-fecha { width: min(340px, calc(100vw - 16px)); }  /* días de 44 px */
+  .campo-pop-hora { width: min(280px, calc(100vw - 16px)); padding: 10px; }
+  .campo-esfera { --d: min(260px, calc(100vw - 36px)); --marca: 34px; }
+  .campo-marca { font-size: var(--fs-13); }
+}
+
+/* Paleta */
+.campo-pop-color { width: 272px; padding: 10px; }
+.campo-muestras { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-bottom: 10px; }
+.campo-sw {
+  aspect-ratio: 1; border-radius: 50%; background: var(--c);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 15%, transparent);
+  transition: transform var(--dur) var(--ease-out-expo), box-shadow var(--dur-fast);
+}
+.campo-sw:hover { transform: scale(1.12); }
+.campo-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.campo-sw.is-elegida { box-shadow: 0 0 0 2px var(--bg-elev), 0 0 0 4px var(--c); }
+.campo-desliz { display: grid; grid-template-columns: 5.5em 1fr; align-items: center; gap: var(--sp-2); margin-top: 6px; }
+.campo-desliz input[type=range] { width: 100%; accent-color: var(--accent); }
+.campo-tono { appearance: none; height: 10px; border-radius: 99px; background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.campo-tono::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
+.campo-tono::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
+
+@media (prefers-reduced-motion: reduce) {
+  .campo-dia, .campo-sw, .campo-num-btn, .campo-boton .campo-ico, .campo-aguja, .campo-marca { transition: none; }
+}
+@media (forced-colors: active) {
+  .campo-dia.is-elegida, .campo-marca.is-elegida { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .campo-aguja, .campo-centro { forced-color-adjust: none; background: Highlight; }
+  .campo-op.is-activa { outline: 2px solid Highlight; }
+}

@@ -16,13 +16,14 @@ def _board(api, doc):
     return bid
 
 
-def _open(page, server, bid, zoom=1, props=False):
-    """Abre el Inbox con el tablero `bid`; props=True deja abierto el panel de propiedades."""
+def _open(page, server, bid, zoom=1, props=False, elementos=False):
+    """Abre el Inbox con el tablero `bid`; props=True deja abierto el panel de propiedades y elementos=True la banda de
+    «Elementos» (la lista del Inbox) al pie del lienzo."""
     if page.viewport_size["width"] > 900:
         page.set_viewport_size({"width": 1600, "height": 1000})
     page.add_init_script(f"""localStorage.setItem('board-current', '{bid}');
         localStorage.setItem('board-view:{bid}', JSON.stringify({{x: 0, y: 0, zoom: {zoom}}}));
-        localStorage.setItem('inbox-sidebar', 'open');
+        localStorage.setItem('board-elementos', '{"1" if elementos else "0"}');
         localStorage.setItem('board-props', '{"open" if props else "closed"}');""")
     page.goto(server + "/inbox")
     page.wait_for_load_state("networkidle")
@@ -253,7 +254,7 @@ def test_productividad(page, server, api):
 def test_soltar_tarea_donde_se_suelta(page, server, api):
     tid = api.post("/api/inbox", json={"content": "Al tablero nuevo", "item_type": "tarea"}).json()["id"]
     bid = _board(api, {"nodes": []})
-    _open(page, server, bid, zoom=0.75)
+    _open(page, server, bid, zoom=0.75, elementos=True)
     page.evaluate("__board.state.view.x = -137; __board.state.view.y = 59")  # vista desplazada a propósito
     card = page.locator(f'.il-item[data-id="{tid}"] .il-text').bounding_box()
     wrap = page.locator("#boardWrap").bounding_box()
@@ -273,18 +274,19 @@ def test_movil_panel_deslizable_y_tactil(browser, server, api):
     page = ctx.new_page()
     try:
         _open(page, server, bid)
-        # en el móvil el Inbox empieza en la lista; tocar fuera la aparta y deja el tablero a la vista
-        assert not page.evaluate("document.getElementById('inboxLayout').classList.contains('sidebar-collapsed')")
+        # en el móvil el Inbox empieza con la hoja de «Elementos»; tocar fuera la aparta y deja el lienzo a la vista
+        abierta = "LienzoPaneles.abierto('elementos')"
+        assert page.evaluate(abierta)
         page.mouse.click(10, 100)
         page.wait_for_timeout(400)
-        assert page.evaluate("document.getElementById('inboxLayout').classList.contains('sidebar-collapsed')")
-        page.click("#btnSidebar")
+        assert not page.evaluate(abierta)
+        page.click("#btnElementos")
         page.wait_for_timeout(400)
-        box = page.locator("#inboxSidebar").bounding_box()
+        box = page.locator("#boardDock").bounding_box()
         assert box["y"] < 500  # la hoja sube
         page.mouse.click(10, 100)
         page.wait_for_timeout(400)
-        assert page.evaluate("document.getElementById('inboxLayout').classList.contains('sidebar-collapsed')")
+        assert not page.evaluate(abierta)
         # un dedo en vacío desplaza el lienzo
         cdp = ctx.new_cdp_session(page)
         v0 = page.evaluate("({...__board.state.view})")
@@ -322,7 +324,7 @@ def _soltar(page, tid):
 def test_una_tarea_llega_al_tablero_con_sus_pasos(page, server, api):
     tid, pasos = _tarea_con_pasos(api, "Bloque entero")
     bid = _board(api, {"nodes": []})
-    _open(page, server, bid)
+    _open(page, server, bid, elementos=True)
     n = _soltar(page, tid)
     filas = page.locator(".node-inbox .node-step")
     assert filas.count() == 3 and "Paso 0 de Bloque entero" in filas.first.inner_text()
@@ -339,7 +341,7 @@ def test_una_tarea_llega_al_tablero_con_sus_pasos(page, server, api):
 def test_quitar_pasos_de_la_tarjeta_no_los_borra(page, server, api):
     tid, pasos = _tarea_con_pasos(api, "Con pasos de sobra")
     bid = _board(api, {"nodes": []})
-    _open(page, server, bid)
+    _open(page, server, bid, elementos=True)
     n = _soltar(page, tid)
     alto = n["h"]
     fila = page.locator(".node-step", has_text="Paso 1 de")

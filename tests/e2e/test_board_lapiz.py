@@ -244,8 +244,7 @@ def test_tactil_el_lienzo_no_se_mueve_al_dibujar(browser, server, api):
     )
     page.goto(server + "/inbox")
     wait_js(page, "window.__board && __board.state.boardId === %d" % bid)
-    page.evaluate("""() => { const l = document.querySelector('#inboxSidebar');
-        if (l.getBoundingClientRect().width) document.querySelector('[aria-controls=inboxSidebar]').click(); }""")
+    page.evaluate("LienzoPaneles.poner('elementos', false, {recordar: false})")
     page.wait_for_timeout(400)
     page.click(".tool-btn[data-tool=pen]")
     wait_js(page, "__board.state.tool === 'pen'")

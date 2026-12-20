@@ -365,5 +365,47 @@
     };
   }
 
-  window.Mov = { reduce, loop, spring, flip, flipList, roll, keepRoll, tick, ring, ringHTML, heatmap, stagger, shake, glide };
+  /* ---------- Panel que nace de su botón («morph») ----------
+     Una ventana, un menú o un desplegable que se abre desde un botón empieza ocupando la caja de ese botón (mismo sitio,
+     mismo tamaño, mismas esquinas) y se despliega hasta la suya con un muelle; lo de dentro aparece cuando ya hay sitio.
+     Si se cierra con `unmorph`, vuelve a encogerse hacia el botón. Sin «reducir movimiento». Las animaciones CSS de
+     entrada del panel se anulan para que no se sumen. */
+  function cajaDe(trigger, panel) {
+    if (!trigger?.isConnected || !panel?.isConnected || !panel.animate) return null;
+    const t = trigger.getBoundingClientRect(), p = panel.getBoundingClientRect();
+    if (!t.width || !t.height || !p.width || !p.height) return null;
+    // Un disparador muy lejos (fuera de la vista o al otro lado) se notaría como un salto: mejor la entrada normal
+    if (t.bottom < 0 || t.top > innerHeight || Math.hypot(t.left - p.left, t.top - p.top) > Math.max(innerWidth, innerHeight) * 0.8) return null;
+    const r0 = getComputedStyle(trigger).borderTopLeftRadius || '8px';
+    const r1 = getComputedStyle(panel).borderTopLeftRadius || '12px';
+    return {
+      cerrado: { transform: `translate(${t.left - p.left}px, ${t.top - p.top}px)`,
+        clipPath: `inset(0 ${Math.max(0, p.width - t.width)}px ${Math.max(0, p.height - t.height)}px 0 round ${r0})` },
+      abierto: { transform: 'translate(0, 0)', clipPath: `inset(0 0 0 0 round ${r1})` },
+    };
+  }
+  function morph(panel, trigger, { duration = 420, contenido = true } = {}) {
+    if (reduce()) return null;
+    const c = cajaDe(trigger, panel);
+    if (!c) return null;
+    panel.getAnimations().forEach((a) => { if (a.animationName) a.cancel(); });  // la entrada CSS (modal-in, menu-in…)
+    const a = panel.animate([{ ...c.cerrado, opacity: 0.85 }, { ...c.abierto, opacity: 1 }],
+      { duration, easing: css('--spring-suave', 'cubic-bezier(0.3, 1.1, 0.5, 1)') });
+    if (contenido) [...panel.children].forEach((h) => {
+      if (h.matches('[popover], .glide-pill')) return;
+      h.animate([{ opacity: 0, filter: 'blur(3px)' }, { opacity: 1, filter: 'blur(0)' }],
+        { duration: duration * 0.6, delay: duration * 0.22, easing: 'ease-out', fill: 'backwards' });
+    });
+    return a;
+  }
+  // Lo contrario: se encoge hacia el botón y se resuelve al acabar (enseguida si no hay animación)
+  function unmorph(panel, trigger, { duration = 220 } = {}) {
+    if (reduce()) return Promise.resolve();
+    const c = cajaDe(trigger, panel);
+    if (!c) return Promise.resolve();
+    const a = panel.animate([{ ...c.abierto, opacity: 1 }, { ...c.cerrado, opacity: 0 }], { duration, easing: css('--ease-out-expo', 'ease-out'), fill: 'forwards' });
+    return a.finished.catch(() => {}).then(() => a);
+  }
+
+  window.Mov = { reduce, loop, spring, flip, flipList, roll, keepRoll, tick, ring, ringHTML, heatmap, stagger, shake, glide, morph, unmorph };
 })();

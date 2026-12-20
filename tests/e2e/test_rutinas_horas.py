@@ -45,6 +45,21 @@ def _hora(page, sid):
     return f"[data-step='{sid}'] [data-time=start]"
 
 
+def _escribir(page, campo, cifras, tecla="Enter"):
+    """La hora de la línea es el reloj propio (campos.js): se enfoca, se teclean cifras y se confirma (Intro)."""
+    page.locator(campo).focus()  # el campo de texto pasa el foco a su botón
+    if cifras:
+        page.keyboard.type(cifras)
+    else:
+        page.keyboard.press("Delete")  # vacío = quitarla
+    if tecla:
+        page.keyboard.press(tecla)
+
+
+def _boton(campo):
+    return f"{campo} + .rp-hora-btn"
+
+
 def test_poner_hora_en_la_linea_y_ver_los_huecos(page, server, api):
     rid, a, b, c = _dia(page, server, api)
     assert page.locator(_hora(page, a)).input_value() == "08:00"
@@ -61,8 +76,7 @@ def test_poner_hora_en_la_linea_y_ver_los_huecos(page, server, api):
 
 def test_una_hora_que_choca_se_rechaza_y_vuelve_atras(page, server, api):
     rid, a, b, c = _dia(page, server, api)
-    page.fill(_hora(page, a), "17:45")
-    page.press(_hora(page, a), "Enter")
+    _escribir(page, _hora(page, a), "1745")
     page.locator(".toast", has_text="choca con «Gimnasio» (17:30–18:30)").wait_for()
     page.locator(".toast", has_text="El primer hueco libre es a las 18:30").wait_for()
     assert page.locator(_hora(page, a)).input_value() == "08:00"
@@ -71,10 +85,10 @@ def test_una_hora_que_choca_se_rechaza_y_vuelve_atras(page, server, api):
 
 def test_tab_pasa_a_la_siguiente_hora_sin_perder_el_foco(page, server, api):
     rid, a, b, c = _dia(page, server, api)
-    page.fill(_hora(page, a), "09:00")
+    _escribir(page, _hora(page, a), "0900", tecla=None)
     page.locator(_hora(page, b)).focus()  # lo mismo que hace Tab: el campo anterior se guarda al salir
     expect(page.locator(".rp-gap")).to_have_text("Libre 8 h 10")
-    expect(page.locator(_hora(page, b))).to_be_focused()
+    expect(page.locator(_boton(_hora(page, b)))).to_be_focused()
     assert _items(api)[a]["due_time"] == "09:00"
 
 
@@ -122,19 +136,16 @@ def test_paso_a_paso_no_empieza_el_siguiente_antes_de_su_hora(page, server, api)
 
 def test_la_hora_se_escribe_en_24_h_como_venga(page, server, api):
     rid, a, b, c = _dia(page, server, api)
-    page.fill(_hora(page, c), "1215")
-    page.press(_hora(page, c), "Enter")
+    _escribir(page, _hora(page, c), "1215")
     expect(page.locator(_hora(page, c))).to_have_value("12:15")
+    expect(page.locator(_boton(_hora(page, c)))).to_have_text("12:15")
     assert _items(api)[c]["due_time"] == "12:15"
-    # lo que no es una hora no se guarda ni borra la que había
-    page.fill(_hora(page, a), "25:00")
-    page.press(_hora(page, a), "Enter")
-    page.locator(".toast", has_text="Escribe la hora como 17:30").wait_for()
+    # a medias y con Esc no se guarda ni se pierde la que había (y «25» no es una hora)
+    _escribir(page, _hora(page, a), "25", tecla="Escape")
     expect(page.locator(_hora(page, a))).to_have_value("08:00")
     assert _items(api)[a]["due_time"] == "08:00"
     # vaciar el campo le quita la hora
-    page.fill(_hora(page, c), "")
-    page.press(_hora(page, c), "Enter")
+    _escribir(page, _hora(page, c), "", tecla=None)
     expect(page.locator(_hora(page, c))).to_have_attribute("title", "Sin hora: ponle una")
     assert _items(api)[c]["due_time"] is None
 
@@ -210,23 +221,19 @@ def test_el_fin_se_escribe_en_la_linea(page, server, api):
     expect(page.locator(fin)).to_have_value("08:20")
     assert page.locator(f"[data-step='{c}'] [data-time=end]").count() == 0  # sin inicio no hay fin
     # escribir el fin da la duración
-    page.fill(fin, "0915")
-    page.press(fin, "Enter")
+    _escribir(page, fin, "0915")
     expect(page.locator(fin)).to_have_value("09:15")
     assert _items(api)[a]["duration_min"] == 75
     expect(page.locator(f"[data-step='{a}'] .rp-dur")).to_have_text("1 h 15")
     # mover el inicio lleva el fin consigo y conserva la duración
-    page.fill(_hora(page, a), "1000")
-    page.press(_hora(page, a), "Enter")
+    _escribir(page, _hora(page, a), "1000")
     expect(page.locator(fin)).to_have_value("11:15")
     assert _items(api)[a]["duration_min"] == 75
     # un fin que choca se rechaza; vacío quita la duración
-    page.fill(fin, "18:00")
-    page.press(fin, "Enter")
+    _escribir(page, fin, "1800")
     page.locator(".toast", has_text="choca con «Gimnasio»").wait_for()
     expect(page.locator(fin)).to_have_value("11:15")
-    page.fill(fin, "")
-    page.press(fin, "Enter")
+    _escribir(page, fin, "", tecla=None)
     expect(page.locator(fin)).to_have_value("")
     assert _items(api)[a]["duration_min"] is None
 

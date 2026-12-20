@@ -243,6 +243,14 @@ for (const id of ['searchInput', 'searchInputMobile']) {
     });
 }
 
+// R / Mayús + R: Biblioteca → Para más tarde → Vistos (ui.js)
+teclaVistas((dir) => {
+    const tabs = [...document.querySelectorAll('.main-tab[data-maintab]')];
+    const t = vistaEnRueda(tabs.map(b => b.dataset.maintab), mainTab, dir);
+    const btn = tabs.find(b => b.dataset.maintab === t);
+    switchMainTab(btn, t);
+    avisarVista(btn.firstChild.textContent.trim());
+});
 function switchMainTab(btn, tab) {
     mainTab = tab;
     Prefs.set('baul-pestana', tab);  // al volver (o con F5) se abre donde estabas

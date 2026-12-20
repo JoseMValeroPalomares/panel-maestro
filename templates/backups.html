@@ -18,7 +18,7 @@
 {% block head %}<link rel="stylesheet" href="{{ asset('/static/css/backups.css') }}">{% endblock %}
 {% block title_icon %}{{ icon('database-backup') }}{% endblock %}
 {% block actions %}
-<button type="button" class="btn btn-primary" id="btnBackupNow">{{ icon('database-backup') }}<span class="hide-mobile">Hacer copia ahora</span><span class="show-mobile">Copiar</span></button>
+<button type="button" class="btn btn-primary" id="btnBackupNow">{{ icon('database-backup') }}<span class="hide-mobile">Hacer copia ahora</span><span class="show-mobile">Copiar<span class="sr-only"> ahora</span></span></button>
 {% endblock %}
 {% block content %}
 <div class="backups stack stack-lg">

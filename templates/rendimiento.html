@@ -1,7 +1,18 @@
 {% extends "_layout.html" %}
-{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/hoy.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/rendimiento.css') }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/hoy.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/rendimiento.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/registro.css') }}">{% endblock %}
 {% block body_class %}page-rendimiento{% endblock %}
 {% block title_icon %}{{ icon('activity') }}{% endblock %}
+{% block subtitle %}<span id="rdSub" aria-live="polite"></span>{% endblock %}
+{% block toolbar %}
+<div class="segmented rd-tabs" role="tablist" aria-label="Vistas">
+  <button type="button" role="tab" id="rdTab-registro" aria-controls="rdPanel-registro" data-tab="registro" aria-selected="true">Registro</button>
+  <button type="button" role="tab" id="rdTab-hoy" aria-controls="rdPanel-hoy" data-tab="hoy" aria-selected="false" tabindex="-1">Hoy</button>
+  <button type="button" role="tab" id="rdTab-semana" aria-controls="rdPanel-semana" data-tab="semana" aria-selected="false" tabindex="-1"><span class="hide-mobile">Semana / mes</span><span class="rd-mobile" aria-hidden="true">Semana</span><span class="sr-only rd-mobile-sr">Semana / mes</span></button>
+  <button type="button" role="tab" id="rdTab-examenes" aria-controls="rdPanel-examenes" data-tab="examenes" aria-selected="false" tabindex="-1">Exámenes</button>
+  <button type="button" role="tab" id="rdTab-correlaciones" aria-controls="rdPanel-correlaciones" data-tab="correlaciones" aria-selected="false" tabindex="-1"><span class="hide-mobile">Correlaciones</span><span class="rd-mobile" aria-hidden="true">Correl.</span><span class="sr-only rd-mobile-sr">Correlaciones</span></button>
+  <button type="button" role="tab" id="rdTab-auditoria" aria-controls="rdPanel-auditoria" data-tab="auditoria" aria-selected="false" tabindex="-1"><span class="hide-mobile">Auditoría</span><span class="rd-mobile" aria-hidden="true">IA</span><span class="sr-only rd-mobile-sr">Auditoría</span></button>
+</div>
+{% endblock %}
 {% block actions %}
 <div class="cal-nav rd-nav">
   <button type="button" class="btn btn-ghost btn-icon" data-day="-1" aria-label="Día anterior">{{ icon('chevron-left') }}</button>
@@ -13,16 +24,11 @@
 {% endblock %}
 {% block content %}
 <div class="rd">
-  <p class="hoy-sub small muted" id="rdSub" aria-live="polite"></p>
-  <div class="segmented rd-tabs" role="tablist" aria-label="Vistas">
-    <button type="button" role="tab" id="rdTab-hoy" aria-controls="rdPanel-hoy" data-tab="hoy" aria-selected="true">Hoy</button>
-    <button type="button" role="tab" id="rdTab-semana" aria-controls="rdPanel-semana" data-tab="semana" aria-selected="false" tabindex="-1"><span class="hide-mobile">Semana / mes</span><span class="rd-mobile" aria-hidden="true">Semana</span><span class="sr-only rd-mobile-sr">Semana / mes</span></button>
-    <button type="button" role="tab" id="rdTab-examenes" aria-controls="rdPanel-examenes" data-tab="examenes" aria-selected="false" tabindex="-1">Exámenes</button>
-    <button type="button" role="tab" id="rdTab-correlaciones" aria-controls="rdPanel-correlaciones" data-tab="correlaciones" aria-selected="false" tabindex="-1"><span class="hide-mobile">Correlaciones</span><span class="rd-mobile" aria-hidden="true">Correl.</span><span class="sr-only rd-mobile-sr">Correlaciones</span></button>
-    <button type="button" role="tab" id="rdTab-auditoria" aria-controls="rdPanel-auditoria" data-tab="auditoria" aria-selected="false" tabindex="-1"><span class="hide-mobile">Auditoría</span><span class="rd-mobile" aria-hidden="true">IA</span><span class="sr-only rd-mobile-sr">Auditoría</span></button>
-  </div>
 
-  <section role="tabpanel" id="rdPanel-hoy" aria-labelledby="rdTab-hoy" class="rd-panel">
+  <section role="tabpanel" id="rdPanel-registro" aria-labelledby="rdTab-registro" class="rd-panel">
+    <div id="rdRegistro"><span class="skeleton skeleton-card"></span></div>
+  </section>
+  <section role="tabpanel" id="rdPanel-hoy" aria-labelledby="rdTab-hoy" class="rd-panel" hidden>
     <div id="rdToday"><span class="skeleton skeleton-card"></span></div>
   </section>
   <section role="tabpanel" id="rdPanel-semana" aria-labelledby="rdTab-semana" class="rd-panel" hidden>
@@ -47,4 +53,4 @@
 </div>
 <div class="rd-tip" id="rdTip" role="tooltip" hidden></div>
 {% endblock %}
-{% block scripts %}<script src="{{ asset('/static/js/rendimiento.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('/static/js/registro.js') }}"></script><script src="{{ asset('/static/js/rendimiento.js') }}"></script>{% endblock %}

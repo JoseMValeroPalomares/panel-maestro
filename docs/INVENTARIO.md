@@ -160,7 +160,8 @@ Usado en Inbox, Tareas y (parcialmente) Hoy.
   «+N más», fecha de la agenda) abre su línea en orden de reloj con filtros y contador (Eventos, Tareas, Universidad,
   Proyectos, Rutinas; `calendario.dia-filtros`), marcar hechas, ←/→ de día, «En la rejilla», crear en un campo
   (Evento/Examen/Entrega/Tarea; tipo, hora y asignatura leídos del texto) y «Traer una tarea sin fecha».
-- Lateral: Ir a un día y Colores. Menú: Horario visible, plantillas de día (guardar/aplicar),
+- El filtro de contexto se sitúa entre la fecha y las vistas. El lateral reúne Ir a un día, Nuevo evento y Colores.
+  En móvil y tableta se puede plegar el mes a una semana. El menú junto a Agenda ofrece Horario visible, plantillas de día (guardar/aplicar),
   Sincronizar ahora (iCloud y ESP32), Exportar `.ics`. `?dia=AAAA-MM-DD`.
 - Incrustable en notas (bloque ```calendario).
 

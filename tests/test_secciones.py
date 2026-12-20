@@ -35,7 +35,8 @@ def test_crear_ordenar_renombrar(client, proy):
     assert (
         client.patch(f"/api/secciones/{c['id']}", json={"nombre": "Documentación"}).json()["nombre"] == "Documentación"
     )
-    assert client.post("/api/secciones", json={"nombre": "x"}).status_code == 422  # ni proyecto ni asignatura
+    dos = {"nombre": "x", "proyecto_id": proy, "asignatura_id": 1}
+    assert client.post("/api/secciones", json=dos).status_code == 422  # las dos cosas a la vez
 
 
 def test_tareas_en_su_seccion_y_orden(client, proy):
@@ -100,3 +101,66 @@ def test_asignatura(client):
     ).json()["id"]
     assert _items(client)[t]["seccion_id"] == s
     assert [x["nombre"] for x in client.get(f"/api/secciones?asignatura_id={aid}").json()["secciones"]] == ["Tema 1"]
+
+
+def test_categorias_sueltas_de_tareas(client):
+    a = client.post("/api/secciones", json={"nombre": "Casa Sueltas"}).json()
+    assert a["proyecto_id"] is None and a["asignatura_id"] is None
+    nombres = [s["nombre"] for s in client.get("/api/secciones").json()["secciones"]]
+    assert "Casa Sueltas" in nombres
+    assert client.post("/api/secciones", json={"nombre": "casa sueltas"}).status_code == 409  # sin repetidas
+    t = client.post("/api/items", json={"text": "Limpiar", "type": "tarea", "seccion_id": a["id"]}).json()["id"]
+    assert _items(client)[t]["seccion_id"] == a["id"]
+    # «+Casa» al capturar va a la misma; un nombre nuevo crea otra
+    t2 = client.post("/api/items", json={"text": "Barrer", "type": "tarea", "category": "casa sueltas"}).json()["id"]
+    t3 = client.post("/api/items", json={"text": "Paquete", "type": "tarea", "category": "Recados Sueltas"}).json()[
+        "id"
+    ]
+    its = _items(client)
+    assert its[t2]["seccion_id"] == a["id"]
+    assert its[t3]["seccion_id"] not in (None, a["id"])
+    # en lote: una selección a una categoría y fuera
+    r = client.post("/api/items/bulk", json={"ids": [t, t3], "action": "seccion", "value": str(a["id"])})
+    assert r.status_code == 200, r.text
+    assert _items(client)[t3]["seccion_id"] == a["id"]
+    client.post("/api/items/bulk", json={"ids": [t3], "action": "seccion", "value": ""})
+    assert _items(client)[t3]["seccion_id"] is None
+    # meter varias de golpe
+    assert client.post(f"/api/secciones/{a['id']}/tareas", json={"ids": [t3]}).json()["tareas"] >= 3
+    # una tarea de un proyecto no entra en una categoría suelta
+    p = client.post("/api/proyectos", json={"nombre": "Ajeno a sueltas"}).json()["id"]
+    tp = client.post("/api/items", json={"text": "x", "type": "tarea", "proyecto_id": p}).json()["id"]
+    assert client.patch(f"/api/items/{tp}", json={"seccion_id": a["id"]}).status_code == 422
+
+
+def test_categorias_y_versiones(client, proy):
+    slug = next(p["slug"] for p in client.get("/api/proyectos").json()["proyectos"] if p["id"] == proy)
+    v1 = client.post(f"/api/proyectos/{proy}/versiones", json={"nombre": "v8.1"}).json()["id"]
+    v2 = client.post(f"/api/proyectos/{proy}/versiones", json={"nombre": "v8.2"}).json()["id"]
+    # categoría dentro de una versión: sus tareas llevan esa versión
+    dentro = client.post("/api/secciones", json={"nombre": "Login", "proyecto_id": proy, "version_id": v1}).json()
+    assert dentro["version_id"] == v1
+    t = _tarea(client, proy, "Pantalla", seccion_id=dentro["id"])
+    assert _items(client)[t]["version_id"] == v1
+    client.patch(f"/api/items/{t}", json={"version_id": v2})  # cambiar de versión la saca de la categoría
+    assert _items(client)[t]["seccion_id"] is None
+    client.patch(f"/api/items/{t}", json={"seccion_id": dentro["id"]})  # volver a meterla la devuelve a la v1
+    assert _items(client)[t]["version_id"] == v1
+    # mover la categoría a otra versión se lleva sus tareas
+    client.patch(f"/api/secciones/{dentro['id']}", json={"version_id": v2})
+    assert _items(client)[t]["version_id"] == v2
+    # categoría con versiones dentro
+    fuera = client.post("/api/secciones", json={"nombre": "Fase 1", "proyecto_id": proy}).json()
+    assert client.patch(f"/api/proyectos/versiones/{v1}", json={"seccion_id": fuera["id"]}).status_code == 200
+    vs = {v["id"]: v for v in client.get(f"/api/proyectos/{slug}").json()["versiones"]}
+    assert vs[v1]["seccion_id"] == fuera["id"]
+    # una categoría con versiones no entra en una versión, ni una versión en una categoría que está en otra
+    assert client.patch(f"/api/secciones/{fuera['id']}", json={"version_id": v2}).status_code == 422
+    assert client.patch(f"/api/proyectos/versiones/{v1}", json={"seccion_id": dentro["id"]}).status_code == 422
+    # borrarla la saca y deshacer la devuelve
+    r = client.delete(f"/api/secciones/{fuera['id']}").json()
+    vs = {v["id"]: v for v in client.get(f"/api/proyectos/{slug}").json()["versiones"]}
+    assert vs[v1]["seccion_id"] is None
+    client.post(f"/api/trash/brain/{r['undo_token']}/restore")
+    vs = {v["id"]: v for v in client.get(f"/api/proyectos/{slug}").json()["versiones"]}
+    assert vs[v1]["seccion_id"] == fuera["id"]

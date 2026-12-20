@@ -15,7 +15,7 @@
   'use strict';
   const RECIENTE_S = 120;   // recién sincronizada: abrirla otra vez no vuelve a preguntar a YouTube
   const ESTADOS = { visto: ['Visto', 'check'], quiero: ['Quiero verlo', 'bookmark-check'], pendiente: ['Pendiente', 'circle'] };
-  const PASOS = { cola: 0, leyendo: 0, ordenando: 1, miniaturas: 2, listo: 3 };
+  const PASOS = { cola: 0, leyendo: 0, ordenando: 1, miniaturas: 2, sugeridos: 2, listo: 3 };
   const $ = (s, root = document) => root.querySelector(s);
   const esc = (t) => escapeHtml(t ?? '');
   const avisa = (tipo, detail) => document.dispatchEvent(new CustomEvent(tipo, { detail }));
@@ -50,7 +50,8 @@
     const antes = v?.estado;
     if (v) { v.estado = estado; recontar(h); guardar(h); }  // al instante; si falla, vuelve
     try {
-      await api(`/api/resources/youtube/${video}/estado`, { method: 'PUT', body: { estado, ruta_id: id } });
+      if (v?.tipo === 'paso') await api(`/api/rutas/${id}/videos/${encodeURIComponent(video)}`, { method: 'PATCH', body: { estado } });
+      else await api(`/api/resources/youtube/${video}/estado`, { method: 'PUT', body: { estado, ruta_id: id } });
     } catch (e) {
       if (v) { v.estado = antes; recontar(h); guardar(h); }
       throw e;
@@ -137,7 +138,9 @@
     dlg.className = 'modal modal-lg ruta-modal';
     dlg.setAttribute('aria-labelledby', 'rutaTitulo');
     dlg.innerHTML = `
-      <div class="modal-header"><div><h2 id="rutaTitulo"></h2><p class="modal-sub" id="rutaSub"></p></div>
+      <div class="modal-header"><div><div class="ruta-titulo-fila"><h2 id="rutaTitulo"></h2>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-r="titulo" aria-label="Cambiar el título de la hoja" title="Cambiar el título" hidden>${icon('pencil', 'icon-sm')}</button></div>
+          <p class="modal-sub" id="rutaSub"></p></div>
         <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
       <div class="modal-body ruta-body" id="rutaBody" tabindex="-1"></div>
       <div class="modal-footer"><button type="button" class="btn btn-ghost" data-r="nueva-rama" hidden>${icon('plus', 'icon-sm')}Rama</button>
@@ -149,6 +152,10 @@
     document.body.appendChild(dlg);
     wireAllDialogs();
     dlg.addEventListener('click', onClick);
+    dlg.addEventListener('submit', (e) => { const f = e.target.closest('.ruta-anadir'); if (f) { e.preventDefault(); anadir(f); } });
+    dlg.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && e.target.classList?.contains('ruta-anadir-t')) { e.preventDefault(); anadir(e.target.form); }
+    });
     dlg.addEventListener('input', (e) => { if (e.target.id === 'rutaBuscar') { vista.buscar = e.target.value.trim(); pintarRamas(); } });
   }
 
@@ -188,7 +195,8 @@
     const h = hojas.get(vista.id), t = vista.trabajo, cuerpo = $('#rutaBody');
     const enMarcha = t && PASOS[t.estado] < 3;
     $('#rutaTitulo').textContent = h?.titulo || vista.titulo || 'Hoja de ruta';
-    Mov.roll($('#rutaSub'), h ? `${h.vistos} de ${h.total} vistos` : 'Hoja de ruta del canal');
+    $('[data-r="titulo"]', dlg).hidden = !h;
+    Mov.roll($('#rutaSub'), h ? `${h.vistos} de ${h.total} ${h.a_mano ? 'hechos' : 'vistos'}` : 'Hoja de ruta del canal');
     dlg.classList.toggle('is-hoja', !!h);
     const b = (n) => $(`[data-r="${n}"]`, dlg);
     b('nueva-rama').hidden = b('mas').hidden = b('dibujar').hidden = !h;
@@ -199,7 +207,7 @@
     if (!$('.ruta-ramas', cuerpo)) {
       cuerpo.innerHTML = `<div class="ruta-aviso" id="rutaAviso" role="status"></div>
         <div class="ruta-top"><label class="search" for="rutaBuscar">${icon('search')}<span class="sr-only">Buscar un vídeo</span>
-          <input id="rutaBuscar" name="buscar" class="input" type="search" placeholder="Buscar un vídeo" autocomplete="off"></label></div>
+          <input id="rutaBuscar" name="buscar" class="input" type="search" placeholder="Buscar un vídeo…" autocomplete="off"></label></div>
         <div class="ruta-ramas"></div>`;
       const primera = h.ramas.find((r) => r.id && r.vistos < r.total) || h.ramas[0];
       if (primera) vista.abiertas.add(primera.id);
@@ -222,7 +230,7 @@
     }
     if (!$('.ruta-espera', cuerpo)) {
       cuerpo.innerHTML = `<div class="ruta-espera">
-        <ol class="ruta-pasos">${['Leer los vídeos y las listas del canal', 'Ordenarlos en ramas', 'Guardar las miniaturas'].map((x) => `<li><span class="ruta-paso-m" aria-hidden="true"></span><span>${x}</span></li>`).join('')}</ol>
+        <ol class="ruta-pasos">${['Leer los vídeos y las listas del canal', 'Ordenarlos en ramas', 'Miniaturas, fechas y lo que sugiere el autor'].map((x) => `<li><span class="ruta-paso-m" aria-hidden="true"></span><span>${x}</span></li>`).join('')}</ol>
         <div class="meter ruta-meter" role="progressbar" aria-label="Progreso de la importación" aria-valuemin="0" aria-valuemax="100"><span></span></div>
         <p class="muted small" data-texto role="status"></p>
         <p class="muted small">Puedes cerrar esta ventana: te avisaré cuando esté lista.</p></div>`;
@@ -249,9 +257,11 @@
     const enMarcha = t && PASOS[t.estado] < 3;
     let html;
     if (enMarcha) {
-      html = `<span class="ruta-aviso-t"><span class="spinner" aria-hidden="true"></span>${t.estado === 'miniaturas' ? `Guardando las miniaturas · ${t.hecho} de ${t.total}` : `Buscando vídeos nuevos · ${esc(t.texto)}`}</span>`;
+      html = `<span class="ruta-aviso-t"><span class="spinner" aria-hidden="true"></span>${t.estado === 'miniaturas' ? `Guardando las miniaturas · ${t.hecho} de ${t.total}` : t.estado === 'sugeridos' ? `Leyendo lo que sugiere el autor · ${t.hecho} de ${t.total}` : `Buscando vídeos nuevos · ${esc(t.texto)}`}</span>`;
     } else if (t?.estado === 'error') {
       html = `<span class="ruta-aviso-t is-error">${icon('triangle-alert', 'icon-sm')}${esc(t.error)} Lo que ves sigue como estaba.</span>`;
+    } else if (h.a_mano) {
+      html = `<span class="ruta-aviso-t">${icon('hand', 'icon-sm')}Hecha a mano: añade vídeos de YouTube, enlaces o pasos en cada rama (una línea por cada uno).</span>`;
     } else {
       const que = t?.estado === 'listo' && !t.primera ? (t.nuevos ? plural(t.nuevos, 'vídeo nuevo', 'vídeos nuevos') : 'Sin vídeos nuevos') : `Al día ${timeAgo(h.synced_at)}`;
       html = `<span class="ruta-aviso-t">${icon('circle-check', 'icon-sm')}${que}</span>`;
@@ -269,7 +279,10 @@
     const h = hojas.get(vista.id), caja = $('.ruta-ramas', dlg);
     if (!h || !caja || window.Sortable?.dragging) return;
     const q = normal(vista.buscar), porId = new Map(h.videos.map((v) => [v.id, v]));
-    const html = h.ramas.map((r) => {
+    // Una hoja a mano sin ramas todavía: «Sin clasificar» siempre a la vista, para poder empezar a añadir
+    const ramas = h.a_mano && !h.ramas.some((r) => !r.id) && !h.ramas.some((r) => r.id) ? [{ id: 0, nombre: 'Sin clasificar', total: 0, vistos: 0, color: null }] : h.ramas;
+    if (ramas !== h.ramas) vista.abiertas.add(0);
+    const html = ramas.map((r) => {
       const suyos = h.videos.filter((v) => v.rama_id === r.id && (!q || normal(v.titulo).includes(q)));
       if (q && !suyos.length) return '';
       const abierta = !!q || vista.abiertas.has(r.id);
@@ -280,27 +293,51 @@
           <span class="meter ruta-rama-m" aria-hidden="true"><span style="width:${r.total ? (r.vistos / r.total) * 100 : 0}%"></span></span>
           ${r.id ? `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-r="menu-rama" aria-label="Opciones de la rama ${esc(r.nombre)}" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button>` : ''}
         </header>
-        <ol class="ruta-lista" id="rr${r.id}" data-rama="${r.id}" aria-label="${esc(r.nombre)}" ${abierta ? '' : 'hidden'}>${abierta ? suyos.map((v) => fila(v, h, porId, r)).join('') || '<li class="ruta-vacia muted small">Arrastra aquí un vídeo, o muévelo desde su menú.</li>' : ''}</ol></section>`;
+        <ol class="ruta-lista" id="rr${r.id}" data-rama="${r.id}" aria-label="${esc(r.nombre)}" ${abierta ? '' : 'hidden'}>${abierta ? suyos.map((v) => fila(v, h, porId, r)).join('') || `<li class="ruta-vacia muted small">${h.a_mano ? 'Aún vacía: escribe abajo un paso o pega la dirección de un vídeo.' : 'Arrastra aquí un vídeo, o muévelo desde su menú.'}</li>` : ''}</ol>
+        ${abierta && !q ? `<form class="ruta-anadir" data-anadir="${r.id}"><label class="sr-only" for="ra${r.id}">Añadir a ${esc(r.nombre)}</label>
+          <textarea id="ra${r.id}" class="input ruta-anadir-t" rows="1" maxlength="40000" placeholder="Añadir: youtu.be/…, un enlace o un paso escrito (uno por línea)…" autocomplete="off"></textarea>
+          <button type="submit" class="btn btn-ghost btn-sm">${icon('plus', 'icon-sm')}Añadir</button></form>` : ''}</section>`;
     }).join('') || '<p class="muted ruta-nada">Ningún vídeo coincide con la búsqueda.</p>';
+    const borradores = new Map([...caja.querySelectorAll('.ruta-anadir-t')].map((t) => [t.id, t.value]));
+    const enAnadir = document.activeElement?.classList?.contains('ruta-anadir-t') ? document.activeElement.id : null;
     const foco = document.activeElement?.closest?.('[data-video]')?.dataset.video, conQue = document.activeElement?.dataset?.r;
     Mov.keepRoll(caja, '[data-cuenta]', 'data-cuenta', () => Mov.flipList(caja, '.ruta-fila', (el) => el.dataset.video, () => { caja.innerHTML = html; }));
     if (foco && !caja.contains(document.activeElement)) {
       const f = $(`[data-video="${CSS.escape(foco)}"]`, caja);
       (conQue && $(`[data-r="${conQue}"]`, f || caja) || f)?.focus({ preventScroll: true });
     }
+    borradores.forEach((v, id) => { const t = document.getElementById(id); if (t) t.value = v; });
+    if (enAnadir) document.getElementById(enAnadir)?.focus({ preventScroll: true });
     if (!q) caja.querySelectorAll('.ruta-lista:not([hidden])').forEach(ordenable);
+  }
+  // Añadir a una rama: Intro añade (Mayús + Intro, otra línea); pegar varias líneas = varias cosas
+  async function anadir(form) {
+    const t = $('.ruta-anadir-t', form), texto = t.value.trim();
+    if (!texto || form.classList.contains('is-loading')) return;
+    form.classList.add('is-loading');
+    const id = t.id;
+    t.value = '';  // antes de repintar (el repintado conserva lo que hubiera escrito)
+    try {
+      const h = await cambiar('/videos', 'POST', { texto, rama_id: Number(form.dataset.anadir) || 0 });
+      if (h.repetidos) toast(`${plural(h.repetidos, 'ya estaba', 'ya estaban')} en la hoja`, { type: 'info' });
+      // Los vídeos nuevos toman título, miniatura y fecha en segundo plano: se recogen en unos segundos
+      if (h.videos.some((v) => h.anadidos.includes(v.id) && v.tipo === 'video' && !v.miniatura)) [2500, 7000].forEach((ms) => setTimeout(() => cargar(h.id).catch(() => {}), ms));
+    } catch { const x = document.getElementById(id); if (x && !x.value) x.value = texto; } finally {
+      form.classList.remove('is-loading');
+      document.getElementById(id)?.focus({ preventScroll: true });
+    }
   }
   function fila(v, h, porId, r) {
     const deps = h.deps.filter((d) => d.video === v.id);
-    const visto = v.estado === 'visto', sig = r.siguiente === v.id;
+    const visto = v.estado === 'visto', sig = r.siguiente === v.id, paso = v.tipo === 'paso';
     return `<li class="ruta-fila${visto ? ' is-visto' : ''}" data-video="${v.id}" aria-label="${v.num ? `${v.num}. ` : ''}${esc(v.titulo)} (${ESTADOS[v.estado][0].toLowerCase()})">
       <span class="ruta-num tabular" aria-hidden="true">${v.num || '·'}</span>
-      ${v.miniatura ? `<img class="ruta-min" src="${esc(v.miniatura)}" alt="" width="71" height="40" loading="lazy" decoding="async">` : `<span class="ruta-min ruta-min-x">${icon('youtube', 'icon-sm')}</span>`}
+      ${v.miniatura ? `<img class="ruta-min" src="${esc(v.miniatura)}" alt="" width="71" height="40" loading="lazy" decoding="async">` : `<span class="ruta-min ruta-min-x${paso ? ' is-paso' : ''}">${icon(paso ? (v.url ? 'link' : 'list-checks') : 'youtube', 'icon-sm')}</span>`}
       <span class="ruta-main"><span class="ruta-t">${esc(v.titulo)}</span>
         ${sig || v.duracion_s || v.estado === 'quiero' ? `<span class="ruta-sub">${[sig ? '<span class="ruta-sig">Siguiente</span>' : '', v.estado === 'quiero' ? 'Quiero verlo' : '', duracion(v.duracion_s)].filter(Boolean).join(' · ')}</span>` : ''}
         ${deps.map((d) => `<span class="ruta-dep" title="${esc(d.manual ? 'La pusiste tú' : d.motivo || '')}">${icon('corner-down-right', 'icon-sm')}<span>Después de «${esc(porId.get(d.necesita)?.titulo)}»</span>
           <button type="button" data-r="quitar-dep" data-necesita="${d.necesita}" aria-label="Quitar la dependencia de ${esc(porId.get(d.necesita)?.titulo)}">${icon('x', 'icon-sm')}</button></span>`).join('')}</span>
-      <button type="button" class="btn btn-ghost btn-icon btn-sm ruta-check" data-r="visto" aria-pressed="${visto}" aria-label="${visto ? 'Marcar como no visto' : 'Marcar como visto'}" title="${visto ? 'Visto' : 'Marcar como visto'}">${icon(visto ? 'circle-check-big' : 'circle', 'icon-sm')}</button>
+      <button type="button" class="btn btn-ghost btn-icon btn-sm ruta-check" data-r="visto" aria-pressed="${visto}" aria-label="${visto ? `Marcar como no ${paso ? 'hecho' : 'visto'}` : `Marcar como ${paso ? 'hecho' : 'visto'}`}" title="${visto ? (paso ? 'Hecho' : 'Visto') : `Marcar como ${paso ? 'hecho' : 'visto'}`}">${icon(visto ? 'circle-check-big' : 'circle', 'icon-sm')}</button>
       <button type="button" class="btn btn-ghost btn-icon btn-sm" data-r="menu-video" aria-label="Más acciones" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button></li>`;
   }
   function ordenable(lista) {
@@ -334,6 +371,7 @@
     const v = h?.videos.find((x) => x.id === b.closest('[data-video]')?.dataset.video);
     if (que === 'plegar') { if (!vista.abiertas.delete(rama.id)) vista.abiertas.add(rama.id); plegar(rama.id); }
     if (que === 'reintentar') buscarNuevos();
+    if (que === 'titulo') cambiarTitulo(h);
     if (que === 'cancelar') api(`/api/rutas/trabajos/${vista.trabajo.id}`, { method: 'DELETE' }).then(() => closeModal(dlg)).catch(() => {});
     if (que === 'nueva-rama') nuevaRama();
     if (que === 'visto') probar(marcar(h.id, v.id, v.estado === 'visto' ? 'pendiente' : 'visto'));
@@ -367,18 +405,26 @@
     return r;
   }
   function menuVideo(ancla, h, v) {
+    const paso = v.tipo === 'paso';
     openMenu(ancla, [
-      { label: 'Abrir en YouTube', icon: 'external-link', onClick: () => window.open(`https://www.youtube.com/watch?v=${v.id}`, '_blank', 'noopener') },
-      { label: v.estado === 'quiero' ? 'Quitar de «Para más tarde»' : 'Quiero verlo', icon: v.estado === 'quiero' ? 'bookmark' : 'bookmark-plus', onClick: () => probar(marcar(h.id, v.id, v.estado === 'quiero' ? 'pendiente' : 'quiero')) },
+      !paso && { label: 'Abrir en YouTube', icon: 'external-link', onClick: () => window.open(`https://www.youtube.com/watch?v=${v.id}`, '_blank', 'noopener') },
+      paso && v.url && { label: 'Abrir el enlace', icon: 'external-link', onClick: () => window.open(v.url, '_blank', 'noopener') },
+      { label: v.estado === 'quiero' ? 'Quitar de «Para más tarde»' : paso ? 'Para más tarde' : 'Quiero verlo', icon: v.estado === 'quiero' ? 'bookmark' : 'bookmark-plus', onClick: () => probar(marcar(h.id, v.id, v.estado === 'quiero' ? 'pendiente' : 'quiero')) },
+      { separator: true },
+      { label: 'Cambiar el título', icon: 'pencil', onClick: () => renombrarVideo(h.id, v) },
+      paso && { label: v.url ? 'Cambiar el enlace' : 'Ponerle un enlace', icon: 'link', onClick: async () => {
+        const url = await uiPrompt(v.url ? 'Cambiar el enlace' : 'Ponerle un enlace', { label: 'Dirección (vacía = sin enlace)', value: v.url || '', placeholder: 'https://…', confirmLabel: 'Guardar' });
+        if (url !== null && url !== undefined && url.trim() !== (v.url || '')) await probar(cambiar(`/videos/${encodeURIComponent(v.id)}`, 'PATCH', { url: url.trim() }));
+      } },
       { separator: true },
       { label: 'Mover a otra rama…', icon: 'folder-input', onClick: () => moverA(h, v) },
       { label: 'Conviene ver antes…', icon: 'corner-down-right', onClick: () => verAntes(h, v) },
       { separator: true },
       { label: 'Quitar de la hoja', icon: 'eye-off', onClick: async () => {
-        try { await cambiar(`/videos/${v.id}`, 'PATCH', { oculto: true }); } catch { return; }
-        toast('Quitado de la hoja: no volverá al buscar vídeos nuevos', { action: { label: 'Deshacer', onClick: () => probar(cambiar(`/videos/${v.id}`, 'PATCH', { oculto: false })) } });
+        try { await cambiar(`/videos/${encodeURIComponent(v.id)}`, 'PATCH', { oculto: true }); } catch { return; }
+        toast(h.a_mano ? 'Quitado de la hoja' : 'Quitado de la hoja: no volverá al buscar vídeos nuevos', { action: { label: 'Deshacer', onClick: () => probar(cambiar(`/videos/${encodeURIComponent(v.id)}`, 'PATCH', { oculto: false })) } });
       } },
-    ]);
+    ].filter(Boolean));
   }
   async function moverA(h, v) {
     const sitio = await uiPick({ title: 'Mover a otra rama', placeholder: 'Buscar una rama', confirmLabel: 'Mover', load: () => [
@@ -401,6 +447,7 @@
     const mover = (antes) => probar(cambiar(`/ramas/${r.id}`, 'PATCH', { antes_de: antes || 0 }));
     openMenu(ancla, [
       { label: 'Cambiar el nombre', icon: 'pencil', onClick: () => renombrar(h.id, r) },
+      { label: 'Cambiar el color…', icon: 'palette', onClick: () => elegirColor(h.id, r) },
       i > 0 && { label: 'Subir', icon: 'arrow-up', onClick: () => mover(ids[i - 1]) },
       i < ids.length - 1 && { label: 'Bajar', icon: 'arrow-down', onClick: () => mover(ids[i + 2]) },
       { separator: true },
@@ -410,6 +457,40 @@
         undoToast(`«${r.nombre}» eliminada: sus vídeos están en «Sin clasificar»`, res, () => cargar(h.id));
       } },
     ].filter(Boolean));
+  }
+  const COLORES = [['#89b4fa', 'Azul'], ['#a6e3a1', 'Verde'], ['#fab387', 'Melocotón'], ['#f5c2e7', 'Rosa'], ['#94e2d5', 'Turquesa'], ['#f9e2af', 'Amarillo'], ['#b4befe', 'Lavanda'], ['#eba0ac', 'Granate'], ['#74c7ec', 'Zafiro'], ['#f38ba8', 'Rojo'], ['#cba6f7', 'Malva'], ['#9399b2', 'Gris']];
+  async function elegirColor(id, r) {
+    const p = await uiPick({ title: `Color de «${r.nombre}»`, placeholder: 'Buscar un color', confirmLabel: 'Usar', load: () => COLORES.map(([c, nombre]) => ({ id: c, label: nombre, sub: c === r.color ? 'El de ahora' : '', icon: 'circle', color: c })) });
+    if (p && p.id !== r.color) await probar(api(`/api/rutas/${id}/ramas/${r.id}`, { method: 'PATCH', body: { color: p.id } }).then(guardar));
+  }
+  async function renombrarVideo(id, v) {
+    const titulo = (await uiPrompt('Cambiar el título', { label: 'Título', value: v.titulo, confirmLabel: 'Guardar' }))?.trim();
+    if (titulo && titulo !== v.titulo) await probar(api(`/api/rutas/${id}/videos/${encodeURIComponent(v.id)}`, { method: 'PATCH', body: { titulo } }).then(guardar));
+  }
+  async function cambiarTitulo(h) {
+    const titulo = (await uiPrompt('Título de la hoja de ruta', { label: 'Título', value: h.titulo, confirmLabel: 'Guardar' }))?.trim();
+    if (titulo && titulo !== h.titulo) await probar(api(`/api/rutas/${h.id}`, { method: 'PATCH', body: { titulo } }).then((x) => { vista.tocada = true; return guardar(x); }));
+  }
+  // Hoja nueva, hecha a mano: título y, si se quiere, sus primeras ramas. Devuelve la hoja (ya con su tablero)
+  async function crear() {
+    const dlgN = crearModalFormulario('Nueva hoja de ruta', `
+      <p class="muted small">Ramas en orden, con vídeos de YouTube, enlaces o pasos escritos, y cuánto llevas hecho. Lo añades después, rama a rama.</p>
+      <label class="field"><span class="field-label">Título</span><input class="input" name="titulo" required maxlength="200" placeholder="Aprender Rust, Preparar el examen…" autocomplete="off"></label>
+      <label class="field"><span class="field-label">Ramas <span class="muted">(una por línea, opcional)</span></span>
+        <textarea class="textarea" name="ramas" rows="4" placeholder="Lo básico&#10;Proyectos pequeños&#10;Avanzado"></textarea></label>`, { guardar: 'Crear', clase: 'modal-sm' });
+    return new Promise((ok) => {
+      let hecha = null;
+      dlgN.querySelector('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = e.target, boton = dlgN.querySelector('[type=submit]');
+        boton.classList.add('is-loading');
+        try {
+          hecha = guardar(await api('/api/rutas', { method: 'POST', body: { titulo: f.titulo.value.trim(), ramas: f.ramas.value.split('\n').map((x) => x.trim()).filter(Boolean) } }));
+          closeModal(dlgN);
+        } catch { boton.classList.remove('is-loading'); }
+      });
+      openModal(dlgN, { focus: '[name=titulo]', onClose: () => { dlgN.remove(); ok(hecha); } });
+    });
   }
   async function renombrar(id, r) {
     const nombre = (await uiPrompt('Cambiar el nombre de la rama', { label: 'Nombre', value: r.nombre, confirmLabel: 'Guardar' }))?.trim();
@@ -447,5 +528,5 @@
     if (dlg?.open && vista.id) cargar(vista.id).catch(() => {});
   });
 
-  window.Rutas = { boton, abrirCanal, revisar, cargar, cargarLista, marcar, renombrar, hoja: (id) => hojas.get(id), duracion, ESTADOS };
+  window.Rutas = { boton, abrirCanal, revisar, cargar, cargarLista, marcar, renombrar, renombrarVideo, crear, hoja: (id) => hojas.get(id), duracion, ESTADOS };
 })();

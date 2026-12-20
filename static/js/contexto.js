@@ -84,7 +84,7 @@
   function html({ compact = false, label = 'Contexto', actual = null } = {}) {
     const c = actual || active();
     return `<div class="segmented ctx-switch${compact ? ' is-compact' : ''}" role="radiogroup" aria-label="${escapeHtml(label)}">
-      ${LIST.map((x) => `<button type="button" role="radio" data-ctx="${x.id}" aria-checked="${x.id === c}" aria-pressed="${x.id === c}"
+      ${LIST.map((x) => `<button type="button" role="radio" data-ctx="${x.id}" aria-checked="${x.id === c}" tabindex="${x.id === c ? 0 : -1}"
         title="${x.label}">${icon(x.icon, 'icon-sm')}<span class="${compact ? 'ctx-label' : ''}">${x.label}</span></button>`).join('')}
     </div>`;
   }

@@ -1,6 +1,7 @@
 /* /compartir: destino de «Compartir» de la PWA (F-2) */
 .compartir { max-width: 640px; margin: 0 auto; width: 100%; }
 .compartir-panel .panel-body > p { margin: 0; }
+.compartir-panel p a { text-decoration: underline; }
 .share-received { display: flex; flex-direction: column; gap: 4px; padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); overflow-wrap: anywhere; }
 .share-received .row-sub { color: var(--text-2); font-size: var(--fs-13); }
 .share-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }

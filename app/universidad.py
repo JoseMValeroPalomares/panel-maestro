@@ -781,7 +781,7 @@ def resumen() -> dict:
     }
 
 
-def vista() -> dict:
+def vista(*, con_entregas: bool = False) -> dict:
     """Todo lo de la página Universidad en una petición: asignaturas con temas, próxima entrega y tareas abiertas."""
     hoy = date.today().isoformat()
     with get_db() as conn:
@@ -848,6 +848,9 @@ def vista() -> dict:
         t["fusionados"] = fusionados.get(t["id"], [])
     for a in asigs:
         mias = [e for e in entregas if e["asignatura_id"] == a["id"]]
+        # La portada por columnas comparte la consulta y el orden de la próxima entrega y la media.
+        if con_entregas:
+            a["entregas"] = mias
         a["proxima"] = next((e for e in mias if not e["hecho"] and e["fecha"] and e["fecha"] >= hoy), None)
         a["tareas_abiertas"] = abiertas.get(a["id"], 0)
         a["notas"] = notas_clase.get(a["id"], 0)
@@ -1159,8 +1162,8 @@ def carpetas(profundidad: int = 2) -> list[dict]:
 
 
 @router.get("")
-def api_vista():
-    return vista()
+def api_vista(con_entregas: bool = False):
+    return vista(con_entregas=con_entregas)
 
 
 @router.get("/resumen")

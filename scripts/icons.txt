@@ -79,3 +79,6 @@ flag-off calendar-x
 # Hojas de ruta de los canales (Baúl → tablero)
 route
 git-branch-plus paintbrush
+folder-plus arrow-up-left
+droplets book crown monitor-off trophy
+panel-bottom hexagon triangle chevrons-up chevrons-down rocket

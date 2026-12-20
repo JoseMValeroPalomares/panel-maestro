@@ -4,8 +4,11 @@ Auditoría de rendimiento (página /rendimiento, tablas rend_*, migración 17).
 Un registro por día: la noche anterior (acostarse, pantallas, despertar, calidad), la mañana (café,
 activación, luz), los bloques de estudio, la tarde (dopamina, siesta, comida, entreno) y el estado subjetivo.
 Las reglas y los semáforos son deterministas (app/rendimiento_rules.py); la IA solo redacta la auditoría.
+Semáforos, alertas y series miran el día «efectivo»: lo registrado manda y lo que falte sale de las rutinas
+marcadas (app/registro.deducir) y del contador (bloques de estudio), así que funcionan aunque no se registre nada.
 
-    GET    /api/rendimiento/dia?fecha=        registro + bloques, o una sugerencia (último registro + rutinas marcadas)
+    GET    /api/rendimiento/dia?fecha=        registro + bloques, o una sugerencia (último registro + lo que dicen las
+                                              rutinas marcadas, app/registro.deducir)
     PUT    /api/rendimiento/dia/{fecha}       guarda el día entero (los bloques se sustituyen)
     DELETE /api/rendimiento/dia/{fecha}       a la papelera («rendimiento.dia»)
     GET    /api/rendimiento/panel?fecha=      semáforos y alertas de ese día
@@ -55,7 +58,7 @@ HABITOS = (
     "siesta",
     "comida_tarde",
 )
-# Rutinas que precargan un campo si están marcadas ese día (se buscan por nombre si no se eligieron en ajustes)
+# Rutinas elegidas a mano en ajustes para un campo (sin elegir, lo deduce app/registro.deducir de los pasos)
 RUTINA_CAMPOS = {
     "despertar": ("Despertar", r"levant|despert"),
     "luz_solar": ("Luz solar", r"\bsol\b|luz"),
@@ -152,6 +155,11 @@ class DiaIn(BaseModel):
     dolor_cabeza: int | None = Field(default=None, ge=0, le=3)
     humor: int | None = Field(default=None, ge=1, le=5)
     nota: str | None = Field(default=None, max_length=4000)
+    # Reto (migración 36): palacio de la memoria (recordados / de cuántos) y memoria de trabajo
+    palacio: int | None = Field(default=None, ge=0, le=1000)
+    palacio_de: int | None = Field(default=None, ge=0, le=1000)
+    mt_digitos: int | None = Field(default=None, ge=0, le=30)
+    mt_nback: int | None = Field(default=None, ge=0, le=20)
     bloques: list[BloqueIn] = Field(default_factory=list, max_length=30)
 
     @field_validator("acostarse", "despertar", "primer_cafe", "pantallas_off", "dopamina_hora", "entreno_fin")
@@ -201,32 +209,34 @@ def _dias(conn, desde: str, hasta: str) -> dict[str, dict]:
 
 
 def _rutinas_mapa(conn, aj: dict) -> dict[str, dict]:
-    """campo → rutina (id, título). La elegida en ajustes manda; si no, la primera cuyo nombre encaje."""
+    """campo → rutina (id, título), solo las elegidas a mano en ajustes (0 = «ninguna»: el campo no se precarga)."""
     elegidas = aj.get("rutinas") or {}
     filas = conn.execute(
         "SELECT id, content, due_time, duration_min FROM inbox WHERE item_type='rutina' AND status != 'done' ORDER BY id"
     ).fetchall()
     por_id = {r["id"]: r for r in filas}
-    out = {}
-    for campo, (_, patron) in RUTINA_CAMPOS.items():
-        rid = elegidas.get(campo)
-        if rid == 0:  # «ninguna» a propósito
-            continue
-        r = por_id.get(rid) if rid else next((f for f in filas if re.search(patron, f["content"] or "", re.I)), None)
-        if r:
-            out[campo] = dict(r)
-    return out
+    return {c: dict(por_id[rid]) for c, rid in elegidas.items() if c in RUTINA_CAMPOS and rid and rid in por_id}
 
 
-def _sugerencia(conn, fecha: str, aj: dict) -> tuple[dict, dict]:
-    """Valores por defecto: hábitos del último registro y, encima, lo que digan las rutinas marcadas ese día."""
-    sug, fuentes = {}, {}
-    prev = conn.execute("SELECT * FROM rend_dias WHERE fecha < ? ORDER BY fecha DESC LIMIT 1", (fecha,)).fetchone()
-    if prev:
-        for k in HABITOS:
-            if prev[k] is not None:
-                sug[k] = prev[k]
-                fuentes[k] = "último registro"
+# Campos que deduce cada ajuste de rutina (para «ninguna»)
+CAMPOS_DE = {
+    "despertar": ("despertar",),
+    "luz_solar": ("luz_solar",),
+    "activacion": ("activacion",),
+    "entreno": ("entreno", "entreno_fin", "entreno_min"),
+}
+
+
+def _deducido(conn, fecha: str, aj: dict) -> tuple[dict, dict]:
+    """Lo que dicen las rutinas de ese día: lo deducido de los pasos y, encima, las rutinas elegidas en ajustes."""
+    from app.registro import deducir
+
+    sug, fuentes = deducir(conn, fecha)
+    for campo, rid in (aj.get("rutinas") or {}).items():
+        if rid == 0:
+            for k in CAMPOS_DE.get(campo, ()):
+                sug.pop(k, None)
+                fuentes.pop(k, None)
     for campo, r in _rutinas_mapa(conn, aj).items():
         chk = conn.execute("SELECT at FROM routine_checks WHERE item_id=? AND day=?", (r["id"], fecha)).fetchone()
         hecho = bool(chk)
@@ -246,6 +256,57 @@ def _sugerencia(conn, fecha: str, aj: dict) -> tuple[dict, dict]:
                     sug["entreno_fin"], sug["entreno_min"] = R.hhmm(fin), r["duration_min"]
                     fuentes["entreno_fin"] = fuentes["entreno_min"] = etiqueta
     return sug, fuentes
+
+
+def _sugerencia(conn, fecha: str, aj: dict) -> tuple[dict, dict]:
+    """Valores por defecto: hábitos del último registro y, encima, lo que digan las rutinas marcadas ese día."""
+    sug, fuentes = {}, {}
+    prev = conn.execute("SELECT * FROM rend_dias WHERE fecha < ? ORDER BY fecha DESC LIMIT 1", (fecha,)).fetchone()
+    if prev:
+        for k in HABITOS:
+            if prev[k] is not None:
+                sug[k] = prev[k]
+                fuentes[k] = "último registro"
+    ded, src = _deducido(conn, fecha, aj)
+    return {**sug, **ded}, {**fuentes, **src}
+
+
+def bloques_auto(conn, fecha: str) -> list[dict]:
+    """Bloques de estudio de un día sin registrar: lo cronometrado en Universidad (contador) y, de cómo se estudió,
+    lo que se sabe: recall previo si ese día hubo flashcards, recuerdo activo o su paso de la rutina marcado."""
+    from app.registro import recall_del_dia
+
+    bl = bloques_de_estudio(fecha)
+    if not bl:
+        return []
+    recall = recall_del_dia(conn, fecha)
+    return [
+        {"asignatura": b["asignatura"], "minutos": b["minutos"], "recall": recall, "auto": True, "de": b["de"]}
+        for b in bl
+    ]
+
+
+def _efectivos(conn, desde: str, hasta: str, aj: dict) -> dict[str, dict]:
+    """Por día: lo registrado y, en lo que falte, lo deducido de las rutinas y el contador. `registrado` = hay
+    registro de verdad; un día sin nada (ni registro, ni rutinas marcadas, ni contador) no aparece."""
+    reg = _dias(conn, desde, hasta)
+    out = {}
+    d, fin = date.fromisoformat(desde), date.fromisoformat(hasta)
+    while d <= fin:
+        f = d.isoformat()
+        d += timedelta(days=1)
+        ded, _ = _deducido(conn, f, aj)
+        r = reg.get(f)
+        bloques = (r or {}).get("bloques") or bloques_auto(conn, f)
+        if not r and not ded and not bloques:
+            continue
+        base = {k: None for k in COLUMNAS}
+        base.update(ded)
+        if r:
+            base.update({k: v for k, v in r.items() if v is not None and k != "bloques"})
+        base.update({"fecha": f, "bloques": bloques, "registrado": bool(r)})
+        out[f] = base
+    return out
 
 
 def _asignaturas(conn) -> list[str]:
@@ -289,6 +350,8 @@ def _examenes(conn, desde: str) -> list[dict]:
 @router.get("/dia")
 def api_dia(fecha: str | None = None):
     fecha = _fecha(fecha)
+    from app.registro import recall_del_dia
+
     with get_db() as conn:
         aj = ajustes(conn)
         dia = _dias(conn, fecha, fecha).get(fecha)
@@ -300,8 +363,9 @@ def api_dia(fecha: str | None = None):
             "fuentes": fuentes,
             "asignaturas": _asignaturas(conn),
             "ajustes": aj,
-            # P-2: lo cronometrado ese día en Universidad, por asignatura, para añadirlo como bloque con un toque
+            # P-2: lo cronometrado ese día en Universidad, por asignatura; sin bloques guardados, entran solos
             "bloques_propuestos": bloques_de_estudio(fecha),
+            "recall": recall_del_dia(conn, fecha),
         }
 
 
@@ -345,8 +409,25 @@ def api_guardar(fecha: str, data: DiaIn):
 
 
 def _marcar_rutinas(fecha: str, fila: dict) -> list[str]:
-    """Lo registrado marca su rutina ese día (activación, luz solar, entreno). Solo marca, nunca desmarca."""
+    """Lo registrado marca su rutina ese día (activación, luz solar, entreno, las elegidas en ajustes) y, siempre, el
+    paso «Registro del día» de las rutinas que lo tengan. Solo marca, nunca desmarca."""
+    from app import registro
     from app.items import set_done
+
+    d = date.fromisoformat(fecha)
+    with get_db() as conn:
+        rs = registro.rutinas(conn)
+        pasos = [u for r in rs for u in r["unidades"] if u["clase"] == "registro" and registro.toca(r, u, d)]
+        ya = registro.marcas(conn, [u["id"] for u in pasos], fecha, fecha)
+    hechas = []
+    for u in pasos:
+        if (u["id"], fecha) in ya:
+            continue
+        try:
+            set_done(u["id"], True, fecha)
+            hechas.append(u["titulo"])
+        except HTTPException:
+            continue
 
     quiere = {
         "activacion": fila.get("activacion") == "si",
@@ -361,7 +442,6 @@ def _marcar_rutinas(fecha: str, fila: dict) -> list[str]:
             if quiere.get(c)
             and not conn.execute("SELECT 1 FROM routine_checks WHERE item_id=? AND day=?", (r["id"], fecha)).fetchone()
         ]
-    hechas = []
     for _campo, r in pendientes:
         try:
             set_done(r["id"], True, fecha)
@@ -454,7 +534,7 @@ def panel(fecha: str) -> dict:
     atras = (date.fromisoformat(fecha) - timedelta(days=13)).isoformat()
     with get_db() as conn:
         aj = ajustes(conn)
-        dias = _dias(conn, atras, fecha)
+        dias = _efectivos(conn, atras, fecha, aj)
         tareas = {
             r["regla"]: r["item_id"]
             for r in conn.execute("SELECT regla, item_id FROM rend_alertas WHERE fecha=?", (fecha,))
@@ -463,7 +543,8 @@ def panel(fecha: str) -> dict:
     alertas = [{**a, "item_id": tareas.get(a["id"])} for a in R.alertas(dias, fecha, aj)]
     return {
         "fecha": fecha,
-        "registrado": bool(dia),
+        "registrado": bool(dia and dia["registrado"]),
+        "automatico": bool(dia and not dia["registrado"]),
         "semaforos": R.semaforos(dia, aj),
         "alertas": alertas,
         "resumen": R.resumen_bloques((dia or {}).get("bloques") or []),
@@ -490,7 +571,7 @@ def api_serie(dias: int = 7, hasta: str | None = None):
     desde = (date.fromisoformat(hasta) - timedelta(days=dias - 1)).isoformat()
     with get_db() as conn:
         aj = ajustes(conn)
-        reg = _dias(conn, desde, hasta)
+        reg = _efectivos(conn, desde, hasta, aj)
     out = []
     for i in range(dias):
         f = (date.fromisoformat(desde) + timedelta(days=i)).isoformat()
@@ -502,7 +583,8 @@ def api_serie(dias: int = 7, hasta: str | None = None):
         out.append(
             {
                 "fecha": f,
-                "registrado": True,
+                "registrado": True,  # con datos (registrados o sacados de las rutinas y el contador)
+                "manual": d["registrado"],
                 "acostarse": d["acostarse"],
                 "acostarse_min": R.noche(d["acostarse"]),
                 "horas_sueno": R.horas_sueno(d),
@@ -802,22 +884,29 @@ def api_preguntas(fecha: str | None = None):
 
 @router.post("/respuesta")
 def api_respuesta(data: RespuestaIn):
-    fecha = _fecha(data.fecha)
     campos = PREGUNTAS[data.momento]
+    r = sumar_al_dia(data.fecha, {k: v for k, v in data.valores.items() if k in campos})
+    return {**r, **preguntas(r["fecha"])}
+
+
+def sumar_al_dia(fecha: str, valores: dict) -> dict:
+    """Suma unos valores al registro del día (las preguntas de 30 s, las medidas del reto). Si no había registro, el
+    resto sale de la sugerencia (último registro + rutinas) y los bloques, del contador."""
+    fecha = _fecha(fecha)
     with get_db() as conn:
         aj = ajustes(conn)
         dia = _dias(conn, fecha, fecha).get(fecha)
         sug, _ = _sugerencia(conn, fecha, aj)
     base = {k: (dia or {}).get(k) for k in COLUMNAS} if dia else {k: sug.get(k) for k in COLUMNAS}
-    for k in campos:
-        if k in data.valores:
-            base[k] = data.valores[k]
+    for k, v in valores.items():
+        if k in COLUMNAS:
+            base[k] = None if v == "" else v
     bloques = (dia or {}).get("bloques") or []
     if not bloques:  # lo cronometrado en Universidad (contador), si no se registró a mano
-        bloques = bloques_de_estudio(fecha)
+        with get_db() as conn:
+            bloques = bloques_auto(conn, fecha)
     try:
         entrada = DiaIn(**{k: v for k, v in base.items() if v is not None}, bloques=bloques)
     except ValueError as e:
         raise HTTPException(status_code=422, detail="Respuesta no válida") from e
-    r = api_guardar(fecha, entrada)
-    return {**r, **preguntas(fecha)}
+    return {**api_guardar(fecha, entrada), "fecha": fecha}

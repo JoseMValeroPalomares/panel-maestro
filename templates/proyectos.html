@@ -1,9 +1,10 @@
 {% extends "_layout.html" %}
-{% from "_items.html" import note_dialog %}
+{% from "_items.html" import note_dialog, alta_form %}
 {% block head %}<link rel="stylesheet" href="{{ asset('/static/css/editor-md.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/proyectos.css') }}">{% endblock %}
 {% block body_class %}page-proyectos{% endblock %}
 {% block title_icon %}{{ icon('rocket') }}{% endblock %}
 {% block heading %}<span id="pjHeading">Proyectos</span>{% endblock %}
+{% block toolbar %}<div class="pj-tabs-slot" id="pjTabsSlot"></div>{% endblock %}
 {% block actions %}
 <a class="btn btn-ghost" id="pjBack" href="/proyectos" hidden>{{ icon('chevron-left') }}<span class="hide-mobile">Proyectos</span></a>
 <button type="button" class="btn btn-primary" id="pjNew">{{ icon('plus') }}<span class="hide-mobile">Proyecto</span><span class="sr-only show-mobile">Nuevo proyecto</span></button>
@@ -14,8 +15,9 @@
   <div class="pj-grid">{% for _ in range(3) %}<span class="skeleton skeleton-card"></span>{% endfor %}</div>
 </div>
 {{ note_dialog() }}
+<dialog id="pjAltaHoja" class="modal modal-alta" aria-labelledby="pjAlta-titulo">{{ alta_form('pjAlta', donde=False) }}</dialog>
 {% endblock %}
 {% block scripts %}<script src="{{ asset('/static/vendor/marked/marked.min.js') }}"></script><script src="{{ asset('/static/vendor/dompurify/purify.min.js') }}"></script>
-<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/proyectos-vistas.js') }}"></script><script src="{{ asset('/static/js/proyectos-ficha.js') }}"></script><script src="{{ asset('/static/js/esquema.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script>
+<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/proyectos-vistas.js') }}"></script><script src="{{ asset('/static/js/proyectos-ficha.js') }}"></script><script src="{{ asset('/static/js/tareas-mapa.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script>
 {% include '_cuaderno.html' %}
 <script src="{{ asset('/static/js/proyectos.js') }}"></script>{% endblock %}

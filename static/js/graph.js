@@ -138,6 +138,15 @@ function mostrarModo(modo) {
   refreshEditBanner();
   renderGraph();
 }
+// R / Mayús + R: Normal → Galaxia → Cerebro en rueda (ui.js)
+teclaVistas((dir) => {
+  if (!nodesDS) return;
+  const modos = [...document.querySelectorAll('[data-modo-grafo]')].map(b => b.dataset.modoGrafo);
+  const m = vistaEnRueda(modos, modoGrafo, dir);
+  Prefs.set(claveModo(), m);
+  mostrarModo(m);
+  avisarVista(document.querySelector(`[data-modo-grafo="${m}"]`)?.textContent.trim());
+});
 document.querySelectorAll('[data-modo-grafo]').forEach(b => b.addEventListener('click', () => {
   if (!nodesDS || modoGrafo === b.dataset.modoGrafo) return;
   Prefs.set(claveModo(), b.dataset.modoGrafo);

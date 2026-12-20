@@ -262,8 +262,13 @@
     if (!dlg) return null;
     if (onClose) closeHandlers.set(dlg, onClose);
     if (!dlg.open) {
-      openers.set(dlg, document.activeElement);
+      const opener = document.activeElement;
+      openers.set(dlg, opener);
       dlg.showModal();
+      // Abierto con un botón: la ventana nace de él (Mov.morph). En móvil es una hoja que sube y se queda así
+      if (window.Mov && opener?.matches?.('button, a, [role="button"]') && !dlg.contains(opener) && !matchMedia('(max-width: 767px)').matches) {
+        Mov.morph(dlg, opener);
+      }
     }
     const target = focus ? dlg.querySelector(focus) : dlg.querySelector('[autofocus], input:not([type=hidden]):not([disabled]), textarea, select');
     // Si ya se ha pasado a otra fila o campo, conservar el foco que ha elegido el usuario.
@@ -308,6 +313,9 @@
           try { const n = opener.value.length; opener.setSelectionRange(n, n); } catch { /* tipos sin selección (date, number…) */ }
         }
       }
+      // Abierto sin nada enfocado (opener = body): el foco no puede quedarse en un campo del diálogo ya cerrado, o las
+      // teclas de la página (N, C, R…) irían a ese campo invisible
+      if (dlg.contains(document.activeElement)) document.activeElement.blur();
     });
     dlg.addEventListener('click', (e) => {
       const closer = e.target.closest('[data-close]');
@@ -453,7 +461,7 @@
           .filter((r) => r.s > 0).sort((a, b) => b.s - a.s).slice(0, 50).map((r) => r.x);
         active = Math.min(active, Math.max(0, shown.length - 1));
         const pintar = () => { list.innerHTML = shown.length ? shown.map((x, i) => `<li role="option" id="${id}-o${i}" class="pick-row" data-i="${i}" data-key="${escapeHtml(`${x.label}|${x.sub || ''}`)}" aria-selected="${i === active}">
-            ${x.icon ? `<span class="pick-icon" aria-hidden="true">${icon(x.icon, 'icon-sm')}</span>` : ''}
+            ${x.icon ? `<span class="pick-icon" aria-hidden="true"${/^#[0-9a-f]{6}$/i.test(x.color || '') ? ` style="color:${x.color}"` : ''}>${icon(x.icon, 'icon-sm')}</span>` : ''}
             <span class="row-main"><span class="row-title">${escapeHtml(x.label)}</span>${x.sub ? `<span class="row-sub">${escapeHtml(x.sub)}</span>` : ''}</span></li>`).join('')
           : `<li class="pick-empty muted small">${escapeHtml(empty)}</li>`; };
         if (window.Mov) Mov.flipList(list, '.pick-row', (el) => el.dataset.key, pintar); else pintar();
@@ -510,6 +518,7 @@
       const choice = 'checked' in item;
       b.setAttribute('role', choice ? 'menuitemradio' : 'menuitem');
       if (choice) b.setAttribute('aria-checked', String(!!item.checked));
+      if (item.disabled) b.disabled = true;
       b.innerHTML = (item.icon ? icon(item.icon) : '') + `<span>${escapeHtml(item.label)}</span>` +
         (choice ? `<span class="menu-check">${item.checked ? icon('check', 'icon-sm') : ''}</span>` : '');
       b.addEventListener('click', () => { closeMenu(); item.onClick?.(); });
@@ -529,6 +538,7 @@
     const encima = top < r.top;
     el.style.transformOrigin = `${Math.max(0, Math.min(mw, r.left + r.width / 2 - left))}px ${encima ? mh : 0}px`;
     el.style.setProperty('--menu-dy', encima ? '6px' : '-6px');
+    if (anchor instanceof Element) window.Mov?.morph?.(el, anchor, { duration: 340, contenido: false });
     anchor.setAttribute('aria-expanded', 'true');
     const buttons = [...el.querySelectorAll('.menu-item')];
     // Una sola píldora viaja bajo la opción señalada (ratón o teclado) en vez de encenderse fila a fila
@@ -561,7 +571,7 @@
   /* ---------- Estados de carga y vacíos ---------- */
   function skeletonRows(n = 6, cls = 'skeleton-row') {
     return Array.from({ length: n }, (_, i) =>
-      `<span class="skeleton ${cls}" style="width:${88 - (i * 7) % 30}%"></span>`).join('');
+      `<span class="skeleton ${cls}" aria-hidden="true" style="width:${88 - (i * 7) % 30}%"></span>`).join('');
   }
   /* ---------- Estados con ilustración: vacío, hecho, sin resultados, error y sin conexión ----------
      stateView devuelve el HTML; showState lo pinta en un elemento y conecta «Reintentar» (onRetry).
@@ -659,17 +669,19 @@
   })();
 
   /* ---------- Control segmentado con píldora que se desliza ----------
-     Al pulsar otra opción de un .segmented, el fondo de la elegida viaja desde la anterior con un muelle (una copia
+     Al pulsar otra opción de un .segmented, el fondo de la elegida viaja desde la anterior (una copia
      del fondo que se anima de un sitio a otro y desaparece; el control no guarda estado y sirve aunque la pantalla
      lo repinte al momento). */
   (() => {
     if (!Element.prototype.animate) return;
-    const MUELLE = getComputedStyle(document.documentElement).getPropertyValue('--spring').trim() || 'cubic-bezier(0.34, 1.36, 0.64, 1)';
-    const ACTIVA = 'button[aria-pressed="true"], button[aria-selected="true"], button.active';
+    const ACTIVA = 'button[aria-pressed="true"], button[aria-selected="true"], button[aria-checked="true"], button.active';
     document.addEventListener('click', (e) => {
       const b = e.target.closest?.('.segmented > button');
-      if (!b || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (!b || e.detail === 0 || !window.Mov || Mov.reduce()) return;
       const seg = b.parentElement;
+      // Una segunda pulsación sustituye el resaltado en curso.
+      seg.querySelector('.seg-pill')?.remove();
+      seg.classList.remove('seg-moviendo');
       const antes = seg.querySelector(`:scope > :is(${ACTIVA})`);
       if (!antes || antes === b) return;
       const ra = antes.getBoundingClientRect();
@@ -686,7 +698,7 @@
         pil.className = 'seg-pill';
         pil.setAttribute('aria-hidden', 'true');
         Object.assign(pil.style, {
-          left: `${rn.left - rs.left}px`, top: `${rn.top - rs.top}px`, width: `${rn.width}px`, height: `${rn.height}px`,
+          left: `${rn.left - rs.left + ahora.scrollLeft}px`, top: `${rn.top - rs.top}px`, width: `${rn.width}px`, height: `${rn.height}px`,
           background: cs.backgroundColor, boxShadow: cs.boxShadow, borderRadius: cs.borderRadius,
         });
         ahora.classList.add('seg-moviendo');
@@ -695,8 +707,12 @@
         const a = pil.animate([
           { transform: `translateX(${dx}px) scaleX(${ex})` },
           { transform: 'none' },
-        ], { duration: 460, easing: MUELLE });
-        a.onfinish = a.oncancel = () => { pil.remove(); ahora.classList.remove('seg-moviendo'); };
+        ], { duration: 190, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+        a.onfinish = a.oncancel = () => {
+          if (!pil.isConnected) return;
+          pil.remove();
+          ahora.classList.remove('seg-moviendo');
+        };
       });
     }, true);
   })();
@@ -1234,6 +1250,26 @@
      diga capturaDonde() de la página («universidad», «a:3», «p:2»…) */
   const capturas = [];
   window.capturaAqui = (fn) => { capturas.push(fn); };
+
+  /* R / Mayús + R en todo el panel: la vista siguiente o la anterior de la página (Calendario, Grafo, Rutinas, Tareas,
+     Proyectos, Universidad, Baúl, Rendimiento, Economía). Cada página registra su rueda con teclaVistas(cambiar) y
+     calcula la siguiente con vistaEnRueda(modos, actual, dir). Nunca escribiendo ni con un diálogo abierto; «G R» (ir a
+     Rutinas) llega antes con defaultPrevented. avisarVista(nombre) dice a cuál se ha pasado. */
+  window.teclaVistas = (cambiar, { cuando = () => true } = {}) => {
+    document.addEventListener('keydown', (e) => {
+      if (e.key.toLowerCase() !== 'r' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target;
+      if (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName || '') || document.querySelector('dialog[open]')) return;
+      if (!cuando()) return;
+      e.preventDefault();
+      cambiar(e.shiftKey ? -1 : 1);
+    });
+  };
+  window.vistaEnRueda = (modos, actual, dir = 1) => {
+    const i = modos.indexOf(actual);
+    return i < 0 ? modos[0] : modos[(i + dir + modos.length) % modos.length];
+  };
+  window.avisarVista = (nombre) => { if (nombre) toast(`Vista: ${nombre}`, { type: 'info', duration: 1200 }); };
   // modal: siempre el diálogo (lo piden la paleta, Compartir o el «+» de un grupo, que ya lo han preparado)
   function openCapture(prefill = '', { modal = false } = {}) {
     if (!modal && !prefill && capturas.some((fn) => { try { return fn() === true; } catch { return false; } })) return;

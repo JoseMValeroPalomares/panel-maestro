@@ -6,6 +6,13 @@
 .rd-tabs > button { white-space: nowrap; }
 .rd-mobile, .rd-mobile-sr { display: none; }
 @media (max-width: 767px) { .rd-mobile { display: inline; } .rd-mobile-sr { display: block; } }
+/* En la cabecera, junto al título y las acciones: hasta 1600 px, las pestañas con su nombre corto */
+@media (min-width: 768px) and (max-width: 1599px) {
+  .rd-tabs .hide-mobile { display: none; }
+  .rd-tabs .rd-mobile { display: inline; }
+  .rd-tabs .rd-mobile-sr { display: block; }
+  .rd-tabs > button { padding-inline: var(--sp-2); }
+}
 .rd-panel { display: flex; flex-direction: column; gap: var(--sp-4); }
 .rd-panel[hidden] { display: none; }
 .rd-center { display: flex; justify-content: center; margin: 0; }
@@ -26,7 +33,7 @@
 .rd-q-escala .choice-chip { flex: 1; min-width: 0; }
 .rd-q-escala .choice-chip > span { display: flex; flex-direction: column; justify-content: center; gap: 0; width: 100%;
   min-height: 44px; padding: 2px 4px; border-radius: var(--r-md); line-height: 1.15; }
-.rd-q-palabra { font-size: 11px; font-weight: 500; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.rd-q-palabra { font-size: var(--fs-12); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .rd-q-hora { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-13); color: var(--text-2); }
 .rd-q-hora .rd-time { width: 5.5em; }
 .rd-q-filas { display: grid; gap: var(--sp-2); }
@@ -206,6 +213,8 @@
 .rd-sec { display: flex; flex-direction: column; gap: var(--sp-2); }
 .rd-proposed { display: flex; flex-direction: column; gap: var(--sp-1); }
 .rd-proposed p { display: flex; align-items: center; gap: 6px; margin: 0; }
+.rd-auto-bloques { display: flex; align-items: center; gap: 4px; margin: 0; }
+.rd-palacio { display: inline-flex; align-items: center; gap: 6px; }
 .rd-sec > h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 var(--sp-1); font-size: var(--fs-15); font-weight: 650; }
 .rd-sec > h3 .icon { color: var(--text-2); }
 .rd-sec > p { margin: 0; }
@@ -245,4 +254,13 @@
 @media (max-width: 767px) {
   .page-rendimiento .page-header { flex-wrap: wrap; row-gap: var(--sp-2); }
   .page-rendimiento .page-title { flex-shrink: 0; max-width: 100%; }
+}
+
+@media (pointer: coarse) {
+  .rd-q-fila .rd-q-escala .choice-chip > span { min-height: var(--touch); }
+}
+@media (max-width: 400px) {
+  .rd-q { padding: var(--sp-3); }
+  .rd-q-escala { gap: var(--sp-1); }
+  .rd-q-escala .choice-chip > span { padding-inline: 1px; }
 }

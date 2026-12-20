@@ -22,6 +22,14 @@
 .rp-time-input::placeholder { color: var(--text-3); opacity: 1; }
 .rp-time-input[data-time="end"] { height: 22px; color: var(--text-3); font-size: var(--fs-12, 12px); }
 .rp-time-input:hover, .rp-time-input:focus { background: var(--fill); color: var(--text); }
+/* La hora de cada bloque con el reloj propio (campos.js): mismo aspecto discreto que el campo de antes */
+.rp-hora-btn { width: 100%; min-width: 0; height: 28px; padding: 0 4px; border: 0; border-radius: var(--r-xs); background: transparent;
+  color: var(--text-2); font-size: var(--fs-13); justify-content: flex-end; }
+.rp-hora-btn.is-vacio .campo-valor { color: var(--text-3); }
+.rp-hora-btn:hover, .rp-hora-btn[aria-expanded="true"] { background: var(--fill); color: var(--text); box-shadow: none; }
+.rp-hora-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.rp-time-input[data-time="end"] + .rp-hora-btn { height: 22px; color: var(--text-3); font-size: var(--fs-12, 12px); }
+@media (pointer: coarse) { .rp-hora-btn, .rp-time-input[data-time="end"] + .rp-hora-btn { height: 36px; } }
 @media (pointer: coarse) { .rp-time-input, .rp-time-input[data-time="end"] { height: 36px; } }
 .rp-rail { position: relative; display: flex; justify-content: center; }
 .rp-rail::before { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--separator); }
@@ -65,6 +73,7 @@
 .rp-add { display: flex; gap: var(--sp-2); margin: var(--sp-2) 0 0 calc(58px + 22px + 2 * var(--sp-2)); }
 .rp-add .input { flex: 1; min-width: 0; }
 .rp-add .rp-add-at { flex: 0 0 auto; width: 4.5em; }
+.rp-add .campo-hora.rp-add-at { width: 6.5em; min-width: 0; }
 .rp-other { margin: var(--sp-2) 0 0 calc(58px + 22px + 2 * var(--sp-2)); }
 .rp-others { text-align: center; }
 .rp-empty { padding: var(--sp-6) var(--sp-5); }
@@ -111,12 +120,23 @@
 .rp-fixed-time { display: block; text-align: right; padding: 0 4px; font-size: var(--fs-13); color: var(--text-2); line-height: 28px; }
 .rp-fixed-time + .rp-fixed-time { color: var(--text-3); font-size: var(--fs-12); line-height: 22px; }
 
-/* Nueva rutina en una línea (P-3): en la misma columna que las tarjetas */
-.rp-quick { max-width: 880px; width: 100%; margin: 0 auto var(--sp-4); }
-.rp-quick .qf-steps { padding: 0 2px; }
-
 /* Anillo del día (rutinas.js: progreso): avanza contando; al completar, ✓ dibujado y verde */
-#rtSub { display: flex; align-items: center; gap: var(--sp-2); }
+#rtSub { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; }
+/* La fecha no pide ancho: ocupa lo que sobra y se corta la primera; el anillo y la cuenta siempre se ven enteros */
+.rt-sub-text { flex: 1 1 auto; contain: inline-size; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#rtSub { gap: 6px; }
+.rt-sub-n { flex: none; white-space: nowrap; }
+.rt-sub-n:empty { display: none; }
+/* En una línea donde cabe; si no, el resumen del día (que se corta antes) baja a la segunda dentro de la barra */
+#rtSub { flex: 1 1 auto; min-width: min-content; }
+.page-rutinas .page-toolbar > .rt-periodo, .page-rutinas .page-toolbar > .rp-days { flex: none; }
+.rt-periodo { gap: 2px; }
+@media (max-width: 1499px) { .rt-plantillas-txt { display: none; } }
+/* Más estrecho, «Nueva rutina» también a icono (lleva aria-label y title) para que el día siga en una línea */
+@media (min-width: 768px) and (max-width: 1399px) { #rtNew > span { display: none; } }
+@media (max-width: 767px) {
+  #rtSub { flex: 1 1 100%; }
+}
 .rt-prog { --tono: var(--tile-rutinas); }
 .rt-prog.is-done { --tono: var(--success); }
 .rt-prog-pct { font-size: var(--fs-12); font-weight: 600; color: var(--text-2); min-width: 3.2em; }
@@ -133,14 +153,12 @@
 
 /* El horario se desplaza dentro de su panel. En Día, el editor de pasos
    permanece junto a la columna cuando hay espacio y debajo en móvil. */
-.rt-cabecera, .rt-disposicion { max-width: 1440px; margin-inline: auto; }
-.rt-cabecera { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
-  margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.rt-disposicion { max-width: 1440px; margin-inline: auto; }
 .rt-disposicion { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--sp-4); }
 .rt-disposicion > * { min-width: 0; }
 .rt-semana { padding: 0; overflow-x: auto; }
 .rt-semana .cal-grid { position: relative; }
-.rt-semana .cal-grid[data-days="7"] { min-width: 652px; }
+.rt-semana .cal-grid[data-days="7"] { min-width: 920px; }
 .rt-semana .cal-col, .rt-semana .cal-ev, .rt-semana .cal-chip { touch-action: pan-x pan-y; }
 .rt-semana .cal-dayhead { gap: var(--sp-1); }
 .rt-semana .cal-dow { text-transform: capitalize; }
@@ -151,7 +169,15 @@
 .rt-semana .cal-check[aria-checked="true"] { color: var(--success-text); }
 .rt-semana .cal-ev-main, .rt-semana .cal-chip { align-items: center; padding-inline: 2px; gap: 0 1px; }
 .rt-semana .cal-ev-main .cal-title { flex-basis: 0; }
-.rt-semana .cal-ev { container-type: size; }
+/* El horario de Rutinas no permite crear en las celdas vacías. */
+.rt-semana .cal-allday:not(:has(.cal-chip)) { display: none; }
+.rt-semana .cal-hour { color: var(--text-2); }
+.rt-semana .cal-ev {
+  container-type: size; border-left: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 32%, transparent);
+}
+.rt-semana .cal-ev-main:focus-visible { outline-offset: -2px; }
+.rt-semana .cal-ev-main:hover { background-color: color-mix(in srgb, var(--c) 10%, transparent); }
 .rt-semana .cal-ev .cal-time { display: block; width: 100%; padding-left: 24px; }
 .rt-semana .cal-ev.is-short .cal-time { display: none; }
 .rt-semana .cal-grid[data-days="1"] .cal-ev.is-short .cal-time { display: block; width: auto; padding: 0; }
@@ -163,22 +189,22 @@
 @container (width < 71px) {
   .rt-semana .cal-grid .cal-ev .cal-time { display: none; }
 }
+@container (width < 56px) {
+  .rt-semana .cal-grid[data-days] .cal-ev .cal-title {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .rt-semana .cal-ev .cal-ev-main { justify-content: center; padding-inline: 0; }
+  .rt-semana .cal-ev .cal-check { max-width: 100%; }
+  .rt-semana .cal-ev .cal-check .icon { max-width: 90%; }
+}
 .rt-semana .cal-ev .cal-check { top: 0; }
 .rt-semana .cal-ev.is-tiny .cal-check { height: 18px; }
 .rt-semana .cal-resize { left: 28px; }
 .rt-semana .cal-title { overflow-wrap: anywhere; }
 .rt-libre { position: absolute; left: 0; right: 0; text-align: center; pointer-events: none; transform: translateY(-50%); }
 .rt-recuento { color: var(--text-2); }
-.rt-disposicion .rp-quick { margin: 0; }
 @media (min-width: 1120px) {
-  .rt-disposicion:has(.rp-quick:not([hidden])) { grid-template-columns: minmax(0, 1fr) 320px; }
-  .rt-disposicion .rp-quick { grid-column: 2; grid-row: 1 / span 2; }
-  .rt-disposicion .qf-keys { display: none; }
-  .rt-disposicion .qf-more-body { grid-template-columns: minmax(0, 1fr); }
-  .page-rutinas:not(.rt-is-semana) .rt-disposicion:has(.rp-quick[hidden]):has(.rt-semana:not([hidden])) {
-    grid-template-columns: minmax(260px, 1fr) minmax(550px, 1.65fr);
-  }
-  .rt-disposicion .rp-add { margin-left: 0; flex-wrap: wrap; }
+  .page-rutinas:not(.rt-is-semana) .rt-disposicion:has(.rt-mapa:not([hidden])) { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); }
 }
 @media (max-width: 767px) {
   .page-rutinas .rp-days { flex: 1 1 100%; order: 1; }
@@ -186,3 +212,127 @@
   #rtVista .icon { display: none; }
   .rt-semana .cal-scroll { max-height: 55vh !important; }
 }
+
+/* ---------- Día: «Tu día» a la izquierda (rutinas.js: pintarMapa) ---------- */
+.rt-mapa { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+@media (min-width: 1120px) { .rt-mapa { position: sticky; top: var(--sp-3); max-height: calc(100dvh - var(--topbar-h) - 140px); overflow-y: auto; } }
+.rt-mapa-cab { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.rt-mapa-h { font-size: var(--fs-15); margin: 0; }
+.rt-mapa-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rt-mapa-fila {
+  --c: var(--tile-rutinas);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--sp-2); width: 100%; padding: 10px 12px 10px 14px;
+  border-radius: var(--r-md); text-align: left; color: var(--text); text-decoration: none; position: relative;
+  background: color-mix(in srgb, var(--c) 9%, var(--bg-elev)); box-shadow: inset 3px 0 0 var(--c);
+  transition: background var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
+}
+.rt-mapa-fila:hover { background: color-mix(in srgb, var(--c) 16%, var(--bg-elev)); }
+.rt-mapa-fila:active { transform: scale(0.99); }
+.rt-mapa-fila.is-now { box-shadow: inset 3px 0 0 var(--c), 0 0 0 1.5px color-mix(in srgb, var(--c) 55%, transparent); }
+.rt-mapa-fila.is-done { --c: var(--success); }
+.rt-mapa-fila.is-done .rt-mapa-titulo { color: var(--text-2); }
+.rt-mapa-hora { grid-column: 1 / -1; font-size: var(--fs-12); font-weight: 600; color: var(--text-2); }
+.rt-mapa-titulo { font-weight: 600; font-size: var(--fs-14, 14px); min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rt-mapa-meta { align-self: center; white-space: nowrap; }
+.rt-mapa-tag { background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--text); }
+.rt-mapa-barra { grid-column: 1 / -1; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--fill); overflow: hidden; }
+.rt-mapa-barra i { display: block; height: 100%; border-radius: inherit; background: var(--c); transition: width 600ms var(--ease-out); }
+.rt-mapa-libre { padding: 2px 14px; display: flex; align-items: center; gap: var(--sp-2); }
+.rt-mapa-libre::before { content: ""; width: 0; height: 14px; border-left: 2px dashed var(--separator-strong, var(--separator)); }
+.rt-mapa-ahora { display: flex; align-items: center; gap: var(--sp-2); color: var(--accent-text); font-size: var(--fs-12); font-weight: 600; }
+.rt-mapa-ahora::after { content: ""; flex: 1; height: 2px; border-radius: 1px; background: var(--accent); }
+.rt-mapa-nada { margin: 0; }
+.rt-mapa-nueva { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; border-radius: var(--r-md);
+  color: var(--text-2); font-size: var(--fs-13); box-shadow: inset 0 0 0 1px var(--separator); }
+.rt-mapa-nueva:hover { color: var(--text); background: var(--fill); }
+.rp-card.is-senalada { animation: rt-senal 900ms var(--ease-out); }
+@keyframes rt-senal { 0%, 40% { box-shadow: 0 0 0 2px var(--tile-rutinas); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (min-width: 768px) and (max-width: 1119px) {
+  .rt-mapa-lista { flex-direction: row; flex-wrap: wrap; }
+  .rt-mapa-lista > li:not(.rt-mapa-libre):not(.rt-mapa-ahora) { flex: 1 1 220px; }
+  .rt-mapa-libre, .rt-mapa-ahora { display: none; }
+}
+@media (max-width: 767px) { .rt-mapa { display: none; } }
+@media (prefers-reduced-motion: reduce) { .rt-mapa-fila, .rt-mapa-barra i { transition: none; } .rp-card.is-senalada { animation: none; } }
+
+/* ---------- Semana: la casilla a la derecha del nombre y la hora debajo ---------- */
+.rt-semana .cal-ev:not(.is-bg) .cal-ev-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: center; column-gap: 4px; padding-inline: 6px 3px; }
+.rt-semana .cal-ev:not(.is-bg) .cal-ev-main .cal-title { grid-column: 1; grid-row: 1; }
+.rt-semana .cal-ev:not(.is-bg) .cal-ev-main .cal-check { grid-column: 2; grid-row: 1; }
+.rt-semana .cal-ev:not(.is-bg) .cal-ev-main .cal-time { grid-column: 1 / -1; grid-row: 2; padding-left: 0; }
+.rt-semana .cal-ev.is-short:not(.is-bg) .cal-ev-main { align-content: center; }
+.rt-semana .cal-resize { left: 6px; right: 28px; }
+@container (width < 56px) {
+  .rt-semana .cal-ev:not(.is-bg) .cal-ev-main { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .rt-semana .cal-ev:not(.is-bg) .cal-ev-main .cal-check { grid-column: 1; }
+}
+
+/* ---------- Nueva rutina (diálogo con eje de tiempo; usa .cal-form de calendar.css) ---------- */
+.rt-nueva-pill .choice-dot { --c: var(--tile-rutinas); }
+.rt-nueva-dias .day-picker { border: 0; padding: 0; margin: 0; }
+.rt-nueva-franja, .rt-nueva-pasos { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rt-nueva-franja { padding: var(--sp-3) var(--sp-4) var(--sp-2); border-radius: var(--r-md); background: color-mix(in srgb, var(--fill) 55%, transparent); box-shadow: inset 0 0 0 1px var(--separator); }
+.rt-nueva-cab { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; }
+.rt-nueva-cab .cal-form-ico { width: 22px; height: auto; }
+.rt-nueva-h { font-size: var(--fs-14, 14px); font-weight: 600; color: var(--text-2); margin: 0; }
+.rt-nueva-hora { margin-left: auto; font-size: var(--fs-17); }
+.rt-pasos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.rt-paso {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: 4px var(--sp-2);
+  padding: 6px 6px 8px 10px; border-radius: var(--r-md); background: var(--bg-elev-2, var(--fill)); box-shadow: inset 0 0 0 1px var(--separator);
+}
+.rt-paso:focus-within { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--tile-rutinas) 75%, transparent); }
+.rt-paso-n { font-size: var(--fs-12); font-weight: 700; color: var(--text-3); text-align: center; }
+.rt-paso-nombre { min-width: 0; min-height: 32px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-15); font-weight: 500; padding: 0; }
+.rt-paso-nombre::placeholder { color: var(--text-3); font-weight: 400; }
+.rt-paso-nombre:focus { outline: none; }
+.rt-paso-hora { white-space: nowrap; }
+.rt-paso-eje { grid-column: 2 / -1; }
+.rt-paso-add { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: var(--r-md);
+  color: var(--text-2); font-size: var(--fs-14, 14px); box-shadow: inset 0 0 0 1px var(--separator); border: 1px dashed transparent; }
+.rt-paso-add:hover { color: var(--text); background: var(--fill); }
+.rt-sugeridos { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 767px) {
+  .rt-paso { grid-template-columns: 18px minmax(0, 1fr) auto; }
+  .rt-paso-hora { grid-column: 2; grid-row: 2; }
+  .rt-paso-eje { grid-column: 1 / -1; }
+  .rt-paso-nombre { font-size: 16px; }
+  .rt-nueva-hora { font-size: var(--fs-15); }
+}
+
+/* ---------- Eje de tiempo (eje-tiempo.js) ---------- */
+.eje { --eje-c: var(--tile-rutinas); position: relative; user-select: none; -webkit-user-select: none; }
+.eje-pista { position: relative; height: 44px; border-radius: var(--r-sm); background: var(--fill); touch-action: none; cursor: crosshair; }
+.eje.is-compacto .eje-pista { height: 26px; }
+.eje-marcas i { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.eje-marcas i.is-fuerte { background: color-mix(in srgb, var(--text) 13%, transparent); }
+.eje-fondo span { position: absolute; top: 6px; bottom: 6px; border-radius: 4px; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--text) 10%, transparent) 0 4px, transparent 4px 8px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); }
+.eje-sel {
+  position: absolute; top: 3px; bottom: 3px; min-width: 4px; border-radius: 6px; cursor: grab;
+  background: color-mix(in srgb, var(--eje-c) 32%, transparent); box-shadow: inset 0 0 0 1.5px var(--eje-c);
+  display: flex; align-items: center; justify-content: center; transition: box-shadow var(--dur) var(--ease-out);
+}
+.eje.is-arrastrando .eje-sel { cursor: grabbing; box-shadow: inset 0 0 0 1.5px var(--eje-c), 0 4px 14px color-mix(in srgb, var(--eje-c) 35%, transparent); }
+.eje-sel:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+.eje-sel-txt { font-size: var(--fs-12); font-weight: 700; color: var(--text); white-space: nowrap; pointer-events: none; }
+.eje-sel.is-estrecha .eje-sel-txt { position: absolute; left: 100%; margin-left: 8px; color: var(--text-2); }
+.eje-asa { position: absolute; top: 50%; width: 14px; height: 30px; margin-top: -15px; border-radius: 6px; cursor: ew-resize; background: var(--bg-elev); box-shadow: 0 0 0 1.5px var(--eje-c), var(--shadow-1); }
+.eje-asa::after { content: ""; position: absolute; inset: -8px -10px; }  /* área de toque mayor que lo que se ve */
+.eje-asa.is-a { left: -7px; }
+.eje-asa.is-b { right: -7px; }
+.eje.is-compacto .eje-asa { width: 10px; height: 20px; margin-top: -10px; }
+.eje.is-compacto .eje-asa.is-a { left: -5px; }
+.eje.is-compacto .eje-asa.is-b { right: -5px; }
+.eje-asa:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+.eje-horas { position: relative; height: 18px; margin-top: 4px; font-size: 11px; color: var(--text-3); }
+.eje-horas span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.eje-horas span:first-child { transform: none; }
+.eje-horas span:last-child { transform: translateX(-100%); }
+@media (pointer: coarse) { .eje-pista { height: 52px; } .eje.is-compacto .eje-pista { height: 34px; } }
+@media (prefers-reduced-motion: reduce) { .eje-sel { transition: none; } }
+@media (min-width: 768px) { dialog.modal.rt-nueva { width: min(620px, calc(100vw - 32px)); } }
+.rt-nueva-dia { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-2); margin-top: 2px; }
+.rt-nueva-dia .eje.is-compacto .eje-pista { height: 16px; }
+.rt-nueva-dia .eje-asa { display: none; }
+.rt-nueva-dia .eje-sel { top: 2px; bottom: 2px; min-width: 6px; }
+@media (pointer: coarse) { .rt-nueva-dia .eje.is-compacto .eje-pista { height: 26px; } }

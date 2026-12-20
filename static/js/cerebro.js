@@ -959,6 +959,7 @@ function openNoteMenu(anchor) {
   openMenu(anchor, [
     { label: 'Guardar ahora', icon: 'save', onClick: () => saveNote(false) },
     { label: 'Dar formato', icon: 'wand-sparkles', onClick: darFormato },
+    ...(noteIsEncrypted ? [] : [{ label: 'Recordar sin mirar (recuerdo activo)', icon: 'brain', onClick: () => recordarNota() }]),
     { label: 'Mover selección a nota nueva', icon: 'scissors', onClick: splitSelectionToNewNote },
     { label: 'Copiar enlace a la nota', icon: 'link', onClick: copyNoteLink },
     { label: 'Enlazar tarea o idea…', icon: 'square-check', onClick: linkItemToNote },
@@ -1349,13 +1350,78 @@ async function splitSelectionToNewNote() {
 }
 
 /* ---------- Repaso ---------- */
+// «Repasar» elige una nota y la repasa con recuerdo activo: primero se recuerda sin mirar, luego se abre
 async function quickRecall() {
+  let data;
   try {
-    const data = await api('/api/notes/recall', { quiet: true });
-    if (data.note_id) await openNote(data.note_id);
+    data = await api('/api/notes/recall', { quiet: true });
   } catch {
     toast('Todavía no hay notas con contenido que repasar', { type: 'info' });
+    return;
   }
+  if (data.note_id) recordarNota(data.note_id, { abrirDespues: true });
+}
+
+/* Recuerdo activo (reto de 30 días): escribir lo que se recuerda de una nota sin verla, compararlo con la nota y
+   puntuar cuánto se recordaba. Lo escrito no se guarda; el repaso sí (/api/notes/{id}/recuerdo → actividad_log). */
+async function recordarNota(id = activeNoteId, { abrirDespues = false } = {}) {
+  if (!id) return;
+  let titulo, contenido;
+  if (id === activeNoteId) {
+    if (noteIsEncrypted) { toast('Las notas privadas no se repasan aquí', { type: 'info' }); return; }
+    titulo = $('noteTitle').value; contenido = $('noteContent').value;
+  } else {
+    try {
+      const n = await api(`/api/notes/${encodeURIComponent(id)}`, { quiet: true });
+      if (n.encrypted) { openNote(id); return; }
+      titulo = n.title; contenido = n.content || '';
+    } catch { toast('No se pudo abrir la nota', { type: 'error' }); return; }
+  }
+  const apartados = [...contenido.matchAll(/^#{1,4}\s+(.+)$/gm)].map((m) => m[1].trim()).filter((t) => t && t !== titulo).slice(0, 30);
+  const dlg = crearModalFormulario(`Recordar: ${titulo}`, `
+    <div class="rc-paso" data-paso="1">
+      <p class="small muted">Sin mirar la nota, escribe todo lo que recuerdes: ideas clave, definiciones, ejemplos, relaciones. Lo que escribas no se guarda.</p>
+      <label class="sr-only" for="rcTexto">Lo que recuerdas</label>
+      <textarea class="input rc-texto" id="rcTexto" rows="9" placeholder="Lo que recuerdo…"></textarea>
+      ${apartados.length ? `<details class="rc-pistas"><summary class="small">Ver solo los títulos de sus apartados</summary><ul class="small">${apartados.map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul></details>` : ''}
+    </div>
+    <div class="rc-paso rc-comparar" data-paso="2" hidden>
+      <div class="rc-col"><h3 class="rc-h">Lo que recordaste</h3><div class="rc-mio small" id="rcMio"></div></div>
+      <div class="rc-col"><h3 class="rc-h">La nota</h3><div class="prose rc-nota" id="rcNota"></div></div>
+      <fieldset class="rc-nivel"><legend class="small">¿Cuánto recordabas?</legend>
+        <div class="rc-nivel-btns">
+          <button type="button" class="btn" data-rc-calidad="1">Casi nada</button>
+          <button type="button" class="btn" data-rc-calidad="2">Una parte</button>
+          <button type="button" class="btn btn-primary" data-rc-calidad="3">Casi todo</button>
+        </div></fieldset>
+    </div>`, { clase: 'modal-lg rc-dialog', guardar: 'Comprobar', claseFormulario: 'rc-form' });
+  const form = dlg.querySelector('form');
+  const submit = dlg.querySelector('[type=submit]');
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const mio = $('rcTexto').value.trim();
+    $('rcMio').innerHTML = mio ? escapeHtml(mio).replace(/\n/g, '<br>') : '<span class="muted">No escribiste nada: compara de memoria.</span>';
+    const nota = $('rcNota');
+    nota.innerHTML = renderMarkdownWithWikiLinks(contenido);
+    const h1 = nota.firstElementChild;  // «# Título» repetiría el título del diálogo
+    if (h1?.tagName === 'H1' && h1.textContent.trim().toLowerCase() === String(titulo).trim().toLowerCase()) h1.remove();
+    enhanceRendered(nota);
+    dlg.querySelector('[data-paso="1"]').hidden = true;
+    dlg.querySelector('[data-paso="2"]').hidden = false;
+    submit.hidden = true;
+    dlg.querySelector('[data-rc-calidad="2"]').focus();
+  });
+  dlg.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-rc-calidad]');
+    if (!b) return;
+    try {
+      await api(`/api/notes/${encodeURIComponent(id)}/recuerdo`, { method: 'POST', body: { calidad: Number(b.dataset.rcCalidad) }, quiet: true });
+    } catch { toast('No se pudo apuntar el repaso', { type: 'error' }); return; }
+    toast('Repaso apuntado');
+    closeModal(dlg);
+    if (abrirDespues && id !== activeNoteId) openNote(id);
+  });
+  openModal(dlg, { focus: '#rcTexto', onClose: () => dlg.remove() });
 }
 
 /* ---------- Anotaciones ---------- */

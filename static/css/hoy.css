@@ -1,11 +1,11 @@
 /* Pantalla «Hoy»: el resumen de todo (hoy.js). Ahora arriba; debajo el día (ancho) y al lado las tarjetas; lo
    secundario en una fila final. En el móvil, todo en una columna en ese orden. */
-.hoy { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 1280px; }
-.hoy-sub { margin-top: calc(var(--sp-2) * -1); }
+.hoy { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 1280px; width: 100%; }
 .hoy-cols { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
-.hoy-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
-.hoy-mas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); align-items: start; }
+.hoy-principal, .hoy-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.hoy-mas { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); align-items: start; }
 .hoy-mas > [hidden] { display: none; }
+.hoy-mas > .hoy-quiet { grid-column: 1 / -1; }
 .hoy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--sp-4); align-items: start; }  /* Revisión */
 @media (max-width: 1023px) { .hoy-cols { grid-template-columns: minmax(0, 1fr); } }
 
@@ -46,7 +46,7 @@
 .hoy-tira-dia:hover { background: var(--fill); color: var(--text); }
 .hoy-tira-dia[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
 .hoy-tira-dia.is-past:not([aria-pressed="true"]) { color: var(--text-3); }
-.hoy-tira-dow { font-size: var(--fs-12); font-weight: 600; }
+.hoy-tira-dow { text-transform: capitalize; font-size: var(--fs-12); font-weight: 600; }
 .hoy-tira-num { font-size: var(--fs-15); font-weight: 650; }
 .hoy-tira-dia.is-today .hoy-tira-num { color: var(--accent-text); }
 .hoy-tira-marca { display: flex; gap: 2px; height: 4px; }
@@ -200,7 +200,7 @@ a.hoy-title:hover { color: var(--accent-text); }
 .rd-status[data-nivel="rojo"] { background: var(--danger-soft); color: var(--danger-text); }
 
 /* Tarjetas vacías resumidas en una línea (hoy.js) */
-.hoy-quiet { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-4) 0 0; }
+.hoy-quiet { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
 .hoy-quiet[hidden] { display: none; }
 .hoy-quiet .icon { color: var(--success-text, var(--success)); flex-shrink: 0; }
 /* Esqueleto de las tarjetas mientras llega el día (la segunda línea, más corta) */
@@ -211,4 +211,45 @@ a.hoy-title:hover { color: var(--accent-text); }
 @media (min-width: 768px) {
   #revLog .hoy-time { flex-basis: 8.5em; white-space: nowrap; }
   #revLog .tag { flex: 0 0 auto; min-width: 9em; justify-content: center; }
+}
+
+/* La lectura semanal se reparte en un resumen y dos listas al estrecharse la página. */
+.hoy { margin-inline: auto; }
+.revision { container: revision / inline-size; }
+@container revision (700px <= width < 1052px) {
+  .revision .hoy-grid > :first-child { grid-row: span 2; }
+  .revision .hoy-grid { grid-template-rows: auto 1fr; }
+}
+@media (max-width: 767px) {
+  .hoy, .hoy-cols, .hoy-side, .hoy-grid { gap: var(--sp-3); }
+  .hoy-card .panel-header { gap: var(--sp-2); flex-wrap: wrap; padding-inline: var(--sp-4); }
+  .hoy-card .panel-body { padding-inline: var(--sp-4); }
+  .hoy-card .panel-header a.tiny { font-size: var(--fs-13); }
+}
+
+/* Escritorio: Hoy cabe entero en la ventana, sin desplazar la página. Tres columnas que llenan el alto (el día y la
+   semana; tareas, vencimientos y proyectos; repaso, comida, dinero y rendimiento) y cada tarjeta, si no le cabe lo suyo, se
+   desplaza por dentro. Solo con ancho y alto de sobra: en pantallas bajas o estrechas sigue el flujo normal. */
+.page-hoy .page-body { container: hoy-pagina / inline-size; }
+@media (min-width: 1024px) and (min-height: 620px) {
+  .page-hoy .page-body { display: flex; flex-direction: column; padding-block: var(--sp-4); }
+  @container hoy-pagina (min-width: 1040px) {
+    .hoy { flex: 1 1 auto; min-height: 0; max-width: 1640px; gap: var(--sp-3); }
+    .hoy-cols { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.85fr);
+      gap: var(--sp-3); align-items: stretch; }
+    .hoy-principal, .hoy-side, .hoy-mas { grid-column: auto; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); min-height: 0; overflow-y: auto; }
+    /* Las tarjetas encogen a la vez (cada una según lo que mide) hasta un mínimo; lo que no quepa, dentro */
+    .hoy-cols .hoy-card { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 5.5rem; }
+    .hoy-cols .hoy-dia { min-height: 14rem; }
+    .hoy-cols .hoy-card.hoy-semana { flex: none; }  /* la semana, siempre entera; lo que encoge es la línea del día */
+    .hoy-cols .hoy-card > .panel-header { flex: none; padding-block: var(--sp-3) var(--sp-2); }
+    .hoy-cols .hoy-card > .panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      padding-bottom: var(--sp-4); scrollbar-width: thin; }
+    .hoy-cols .hoy-semana-tira { flex: none; }
+    .hoy-sem-bars { height: 56px; }
+    /* Ahora, más compacto */
+    .hoy-ahora { padding: var(--sp-3) var(--sp-5); }
+    .hoy-ahora-esfera { --esfera: 112px; }
+    .hoy-despues { margin-top: var(--sp-2); padding-top: var(--sp-2); }
+  }
 }

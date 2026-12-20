@@ -24,8 +24,9 @@
     ['esquemas', 'Esquemas', 'shapes'], ['enlaces', 'Enlaces', 'link']];
   const MORE = new Set(['esquemas', 'enlaces']);
   const LIST_VIEWS = [['tarjetas', 'Tarjetas', 'layout-grid'], ['tablero', 'Tablero', 'square-kanban'], ['cronologia', 'Cronología', 'chart-gantt']];
-  const TASK_VIEWS = [['esquema', 'Esquema', 'list-tree'], ['cuadricula', 'Cuadrícula', 'layout-grid'], ['versiones', 'Por versión', 'milestone'], ['columnas', 'Tablero', 'square-kanban'], ['lista', 'Tabla', 'table-2'], ['cronologia', 'Cronología', 'chart-gantt']];
-  const GROUPS = [['estado', 'Estado'], ['version', 'Versión'], ['prioridad', 'Prioridad']];
+  // El esquema pasó a ser el Mapa (como el de Tareas, con categorías y versiones), al final
+  const TASK_VIEWS = [['versiones', 'Por versión', 'milestone'], ['cuadricula', 'Cuadrícula', 'layout-grid'], ['columnas', 'Tablero', 'square-kanban'], ['lista', 'Tabla', 'table-2'], ['cronologia', 'Cronología', 'chart-gantt'], ['mapa', 'Mapa', 'workflow']];
+  const GROUPS = [['estado', 'Estado'], ['categoria', 'Categoría y versión'], ['version', 'Versión'], ['prioridad', 'Prioridad']];
   const SORTS = [['manual', 'Orden manual'], ['nombre', 'Nombre'], ['progreso', 'Progreso'], ['fin', 'Fecha de fin'], ['prioridad', 'Prioridad'], ['recientes', 'Más recientes']];
   const VIEW_KEY = 'proyecto.vista-tareas';  // clave nueva: «Por versión» es la de por defecto también para quien ya tenía otra
   const FOLD_TASKS = 'proyecto.subtareas-abiertas';  // { id: true/false }: por defecto, a la vista salvo en las tareas hechas
@@ -81,13 +82,57 @@
       return;
     }
     if (!$('pjList')) renderListShell();
+    paintSummary();
     paintTagFilter();
     paintList();
   }
 
+  /* Resumen de arriba (como el de Universidad): en qué punto está todo, lo próximo con fecha y lo que queda por hacer.
+     Mira todos los proyectos, no solo los filtrados. Pulsar un estado filtra por él. */
+  function paintSummary() {
+    const box = $('pjSummary');
+    if (!box) return;
+    const enCurso = ALL.filter((p) => p.estado === 'en-curso');
+    const vivos = ALL.filter((p) => p.estado !== 'terminado');
+    const media = enCurso.length ? Math.round(enCurso.reduce((t, p) => t + p.progreso, 0) / enCurso.length) : 0;
+    const hoyIso = todayIso();
+    const hitos = [
+      ...vivos.flatMap((p) => p.versiones.filter((v) => v.estado === 'abierta' && v.fecha_objetivo)
+        .map((v) => ({ p, fecha: v.fecha_objetivo, que: `Versión ${v.nombre}`, extra: v.total ? `${v.hechas}/${v.total}` : '' }))),
+      ...vivos.filter((p) => p.fecha_fin).map((p) => ({ p, fecha: p.fecha_fin, que: 'Fin del proyecto', extra: '' })),
+    ].sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 4);
+    const abiertas = vivos.reduce((t, p) => t + p.tareas_abiertas, 0);
+    const ideas = vivos.reduce((t, p) => t + p.ideas, 0);
+    const masCarga = [...vivos].filter((p) => p.tareas_abiertas).sort((a, b) => b.tareas_abiertas - a.tareas_abiertas).slice(0, 3);
+    const cuenta = (f) => { const n = daysTo(f); return n < 0 ? `hace ${-n} d` : n === 0 ? 'hoy' : n === 1 ? 'mañana' : `en ${n} d`; };
+    box.innerHTML = `<div class="panel pj-sum-card"><div class="panel-header"><h2>${icon('activity', 'icon-sm')}En marcha</h2></div>
+        <div class="panel-body">
+          <p class="pj-sum-cifra"><b class="tabular">${enCurso.length}</b><span class="small muted">${enCurso.length === 1 ? 'proyecto en curso' : 'proyectos en curso'}${enCurso.length ? ` · ${media} % de media` : ''}</span></p>
+          ${enCurso.length ? `<span class="pj-sum-barra" aria-hidden="true"><i style="width:${media}%"></i></span>` : ''}
+          <div class="pj-sum-estados" role="group" aria-label="Filtrar por estado">${Object.entries(ESTADOS).map(([e, l]) => {
+            const n = ALL.filter((p) => p.estado === e).length;
+            return `<button type="button" class="chip chip-sm" data-sum-estado="${e}" aria-pressed="${L.estado === e}">${l} <span class="tabular">${n}</span></button>`;
+          }).join('')}</div>
+        </div></div>
+      <div class="panel pj-sum-card"><div class="panel-header"><h2>${icon('flag', 'icon-sm')}Próximas fechas</h2></div>
+        <div class="panel-body">${hitos.length ? `<ol class="pj-sum-lista">${hitos.map((h) => `<li>
+          <a href="/proyectos/${encodeURIComponent(h.p.slug)}" style="--pj:${color(h.p.color)}"><span class="pj-sum-punto" aria-hidden="true"></span>
+            <span class="pj-sum-que"><b>${esc(h.p.nombre)}</b><span class="tiny muted">${esc(h.que)}${h.extra ? ` · ${h.extra}` : ''}</span></span>
+            <span class="tiny tabular pj-sum-cuando${h.fecha < hoyIso ? ' is-late' : ''}">${fmtDay(h.fecha)} · ${cuenta(h.fecha)}</span></a></li>`).join('')}</ol>`
+          : '<p class="small muted">Nada con fecha. Ponla en una versión o en el proyecto (Editar).</p>'}</div></div>
+      <div class="panel pj-sum-card"><div class="panel-header"><h2>${icon('list-todo', 'icon-sm')}Por hacer</h2></div>
+        <div class="panel-body">
+          <p class="pj-sum-cifra"><b class="tabular">${abiertas}</b><span class="small muted">${abiertas === 1 ? 'tarea abierta' : 'tareas abiertas'}${ideas ? ` · ${plural(ideas, 'idea')}` : ''}</span></p>
+          ${masCarga.length ? `<ol class="pj-sum-lista">${masCarga.map((p) => `<li><a href="/proyectos/${encodeURIComponent(p.slug)}" style="--pj:${color(p.color)}">
+            <span class="pj-sum-punto" aria-hidden="true"></span><span class="pj-sum-que"><b>${esc(p.nombre)}</b></span>
+            <span class="tiny tabular muted">${plural(p.tareas_abiertas, 'abierta')}</span></a></li>`).join('')}</ol>` : '<p class="small muted">Todo hecho.</p>'}
+        </div></div>`;
+  }
+
   function renderListShell() {
     const vista = pref('proyectos.vista', 'tarjetas'), orden = pref('proyectos.orden', 'manual');
-    root.innerHTML = `<div class="pj-filters" role="search" aria-label="Buscar y filtrar proyectos">
+    root.innerHTML = `<section class="pj-summary" id="pjSummary" aria-label="Resumen de los proyectos"></section>
+      <div class="pj-filters" role="search" aria-label="Buscar y filtrar proyectos">
         <div class="pj-search">${icon('search', 'icon-sm')}<label class="sr-only" for="pjSearch">Buscar proyectos</label>
           <input id="pjSearch" class="input" type="search" placeholder="Buscar…" autocomplete="off" aria-keyshortcuts="/"><kbd class="pj-kbd hide-mobile" aria-hidden="true">/</kbd></div>
         <label class="sr-only" for="pjFEstado">Estado</label><select id="pjFEstado" class="select input-sm"><option value="">Estado: todos</option>${Object.entries(ESTADOS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
@@ -101,11 +146,19 @@
       <div id="pjList"></div>`;
     $('pjSearch').value = L.q; $('pjFEstado').value = L.estado; $('pjFPrio').value = L.prioridad;
     $('pjSearch').addEventListener('input', (e) => { L.q = e.target.value; paintList(); });
-    $('pjFEstado').addEventListener('change', (e) => { L.estado = e.target.value; paintList(); });
+    $('pjFEstado').addEventListener('change', (e) => { L.estado = e.target.value; paintSummary(); paintList(); });
     $('pjFPrio').addEventListener('change', (e) => { L.prioridad = e.target.value; paintList(); });
     $('pjFTag').addEventListener('change', (e) => { L.etiqueta = e.target.value; paintList(); });
     $('pjSort').addEventListener('change', (e) => { setPref('proyectos.orden', e.target.value); paintList(); });
     root.querySelectorAll('[data-lview]').forEach((b) => b.addEventListener('click', () => setListView(b.dataset.lview)));
+    $('pjSummary').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sum-estado]');
+      if (!b) return;
+      L.estado = L.estado === b.dataset.sumEstado ? '' : b.dataset.sumEstado;
+      $('pjFEstado').value = L.estado;
+      paintSummary();
+      paintList();
+    });
   }
   function setListView(v) {
     setPref('proyectos.vista', v);
@@ -224,6 +277,9 @@
     $('pjMenu').hidden = false;
     $('pjNew').hidden = true;
     renderProject();
+    // ?ficha=N (desde Rendimiento → Reto): abre esa tarea en su ficha
+    const ficha = Number(qs.get('ficha'));
+    if (ficha) Items.ready().then(() => { if (Items.get(ficha)) openFicha(ficha); });
   }
 
   function renderProject() {
@@ -246,20 +302,22 @@
         </div>
         ${P.carpeta ? `<div class="pj-head-actions"><button type="button" class="btn btn-tinted btn-sm" data-open-folder>${icon('folder-open', 'icon-sm')}<span class="hide-mobile">Abrir carpeta</span><span class="sr-only show-mobile">Abrir la carpeta</span></button></div>` : ''}
       </header>
-      <div class="segmented pj-tabs" role="tablist" aria-label="Partes del proyecto">${TABS.map(([k, l, ic], i) => (MORE.has(k) ? '' : `<button type="button" role="tab" id="pjtab-${k}" data-tab="${k}" aria-selected="${k === tab}" aria-controls="pjBody" tabindex="${k === tab ? 0 : -1}" title="${l} (${i + 1})">${icon(ic, 'icon-sm')}${l}</button>`)).join('')}
-        ${(() => { const cur = MORE.has(tab) ? TABS.find(([k]) => k === tab) : null; return `<button type="button" role="tab" id="pjtab-mas" ${cur ? `data-tab="${cur[0]}"` : ''} data-tab-more aria-haspopup="menu" aria-selected="${!!cur}" aria-controls="pjBody" tabindex="${cur ? 0 : -1}" title="${[...MORE].map((k) => { const i = TABS.findIndex(([x]) => x === k); return `${TABS[i][1]} (${i + 1})`; }).join(' · ')}">${icon(cur ? cur[2] : 'ellipsis', 'icon-sm')}${cur ? cur[1] : 'Más'}${icon('chevron-down', 'icon-sm pj-more-chev')}</button>`; })()}</div>
       <div id="pjBody" class="pj-body" role="tabpanel" aria-labelledby="pjtab-${tab}"></div>`;
-    root.querySelectorAll('[data-tab]:not([data-tab-more])').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
-    root.querySelector('[data-tab-more]').addEventListener('click', (e) => openMenu(e.currentTarget, [...MORE].map((k) => {
+    // Las pestañas van en la cabecera de la página (barra de la página), no en una fila suelta encima del contenido
+    const barra = $('pjTabsSlot') || root;
+    barra.innerHTML = `<div class="segmented pj-tabs" role="tablist" aria-label="Partes del proyecto">${TABS.map(([k, l, ic], i) => (MORE.has(k) ? '' : `<button type="button" role="tab" id="pjtab-${k}" data-tab="${k}" aria-selected="${k === tab}" aria-controls="pjBody" tabindex="${k === tab ? 0 : -1}" title="${l} (${i + 1})">${icon(ic, 'icon-sm')}${l}</button>`)).join('')}
+        ${(() => { const cur = MORE.has(tab) ? TABS.find(([k]) => k === tab) : null; return `<button type="button" role="tab" id="pjtab-mas" ${cur ? `data-tab="${cur[0]}"` : ''} data-tab-more aria-haspopup="menu" aria-selected="${!!cur}" aria-controls="pjBody" tabindex="${cur ? 0 : -1}" title="${[...MORE].map((k) => { const i = TABS.findIndex(([x]) => x === k); return `${TABS[i][1]} (${i + 1})`; }).join(' · ')}">${icon(cur ? cur[2] : 'ellipsis', 'icon-sm')}${cur ? cur[1] : 'Más'}${icon('chevron-down', 'icon-sm pj-more-chev')}</button>`; })()}</div>`;
+    barra.querySelectorAll('.pj-tabs [data-tab]:not([data-tab-more])').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    barra.querySelector('[data-tab-more]').addEventListener('click', (e) => openMenu(e.currentTarget, [...MORE].map((k) => {
       const [, l, ic] = TABS.find(([x]) => x === k);
-      return { label: l, icon: ic, checked: k === tab, onClick: () => { setTab(k); root.querySelector('[data-tab-more]')?.focus(); } };
+      return { label: l, icon: ic, checked: k === tab, onClick: () => { setTab(k); barra.querySelector('[data-tab-more]')?.focus(); } };
     }), { align: 'start' }));
-    window.scrollFade?.(root.querySelector('.pj-tabs'));  // en el móvil las pestañas que no caben se funden en el borde
-    root.querySelector('.pj-tabs').addEventListener('keydown', (e) => {  // flechas entre pestañas
+    window.scrollFade?.(barra.querySelector('.pj-tabs'));  // en el móvil las pestañas que no caben se funden en el borde
+    barra.querySelector('.pj-tabs').addEventListener('keydown', (e) => {  // flechas entre pestañas
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
       const i = TABS.findIndex(([k]) => k === tab), n = (i + (e.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length;
       setTab(TABS[n][0]);
-      root.querySelector(MORE.has(TABS[n][0]) ? '[data-tab-more]' : `[data-tab="${TABS[n][0]}"]`)?.focus();
+      barra.querySelector(MORE.has(TABS[n][0]) ? '[data-tab-more]' : `[data-tab="${TABS[n][0]}"]`)?.focus();
     });
     root.querySelector('[data-more]')?.addEventListener('click', (e) => {
       const d = $('pjDesc'), open = d.classList.toggle('is-clamped');
@@ -279,32 +337,26 @@
     syncUrl();
   }
 
-  /* Captura dentro del proyecto: lo nuevo va a él (y a la versión abierta si se elige) */
-  function captureHTML(type) {
-    const vers = P.versiones.filter((v) => v.estado === 'abierta');
-    return `<form class="capture-panel pj-capture" data-pj-capture="${type}" autocomplete="off">
-      <label class="sr-only" for="pjCap-${type}">${type === 'idea' ? 'Nueva idea' : 'Nueva tarea'} de ${esc(P.nombre)}</label>
-      <input id="pjCap-${type}" class="input" maxlength="2000" placeholder="${type === 'idea' ? 'Nueva idea…' : 'Nueva tarea (p. ej. «arreglar login viernes»)…'}" aria-keyshortcuts="N">
-      ${type === 'tarea' && vers.length ? `<label class="sr-only" for="pjCapV">Versión</label><select id="pjCapV" class="select input-sm"><option value="">Sin versión</option>${vers.map((v, i) => `<option value="${v.id}" ${i === 0 ? 'selected' : ''}>${esc(v.nombre)}</option>`).join('')}</select>` : ''}
-      <button type="submit" class="btn btn-primary">Guardar</button></form>`;
+  /* Alta dentro del proyecto: la ventana con el formulario común de Tareas (_items.html alta_form, items.js). Lo nuevo
+     va a este proyecto; el «+» de un bloque la abre ya con su versión y su categoría. */
+  function altaBtnHTML(type) {
+    return `<button type="button" class="btn btn-primary btn-sm pj-nueva" data-nueva="${type}" aria-keyshortcuts="N" title="${type === 'idea' ? 'Nueva idea' : 'Nueva tarea'} (N)">${icon('plus', 'icon-sm')}${type === 'idea' ? 'Nueva idea' : 'Nueva tarea'}</button>`;
   }
-  function wireCapture(box) {
-    box.querySelector('[data-pj-capture]')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const f = e.currentTarget, input = f.querySelector('input');
-      const text = input.value.trim();
-      if (!text) return;
-      const type = f.dataset.pjCapture;
-      const version = Number(f.querySelector('select')?.value) || null;
-      if (/\s(hoy|mañana|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo|\d{1,2}[/-]\d{1,2})\b/i.test(text)) {
-        await Items.capture(`${type === 'idea' ? 'i' : 't'}: ${text}`, type, { proyecto_id: P.id });  // con fecha: la interpreta el servidor
-        if (version) { await Items.load(); const it = Items.state.items.filter((i) => i.proyecto_id === P.id).sort((a, b) => b.id - a.id)[0]; if (it) await Items.update(it.id, { version_id: version }); }
-      } else {
-        await Items.create({ text, type, proyecto_id: P.id, ...(version ? { version_id: version } : {}) });
-      }
-      input.value = '';
-      refresh();
-    });
+  function abrirAlta({ type = 'tarea', version_id = null, seccion_id = null } = {}) {
+    const dlg = $('pjAltaHoja'), form = $('pjAlta');
+    if (!dlg || !form || !P) return false;
+    form.versiones = () => P.versiones.map((v) => ({ ...v, proyecto_id: P.id }));
+    form.setWhere(`p:${P.id}`);
+    form.setType(type);
+    form.setVersion(version_id);
+    form.setCategoria(seccion_id);
+    form.alGuardar = (otra) => { refresh(); if (!otra) closeModal(dlg); };
+    form.querySelector('[data-alta-titulo]').textContent += ` · ${P.nombre}`;
+    openModal(dlg, { focus: '#pjAlta-text' });
+    return true;
+  }
+  function wireAlta(box) {
+    box.querySelectorAll('[data-nueva]').forEach((b) => b.addEventListener('click', () => abrirAlta({ type: b.dataset.nueva })));
   }
   const refresh = () => api(`/api/proyectos/${encodeURIComponent(slug)}`, { quiet: true }).then((p) => { P = p; }).catch(() => {});
 
@@ -312,9 +364,10 @@
   function renderTareas(box) {
     const mode = taskMode(), group = pref('proyecto.agrupar', 'estado');
     const vers = P.versiones;
-    box.innerHTML = `<div class="row pj-toolbar">${captureHTML('tarea')}
+    box.innerHTML = `<div class="row pj-toolbar">${altaBtnHTML('tarea')}
         <div class="pj-tools" role="group" aria-label="Copiar, pegar e historial">
           <button type="button" class="btn btn-ghost btn-sm" data-select-mode aria-pressed="false" title="Elegir varias tareas y subtareas para copiarlas, completarlas, moverlas o borrarlas a la vez (X, Ctrl + clic, Ctrl + A)">${icon('list-checks', 'icon-sm')}<span class="hide-mobile">Seleccionar</span><span class="sr-only show-mobile">Seleccionar varias</span></button>
+          <button type="button" class="btn btn-ghost btn-sm" data-new-cat title="Un título para agrupar tareas (y versiones) debajo; con tareas elegidas, las mete dentro">${icon('folder-plus', 'icon-sm')}<span class="hide-mobile">Categoría</span><span class="sr-only show-mobile">Nueva categoría</span></button>
           <button type="button" class="btn btn-ghost btn-sm" data-copy-all title="Copia las tareas que se ven (con sus subtareas) como lista Markdown">${icon('copy', 'icon-sm')}<span class="hide-mobile">Copiar</span><span class="sr-only show-mobile">Copiar las tareas</span></button>
           <button type="button" class="btn btn-ghost btn-sm" data-paste title="Pega una lista: una tarea por línea; las sangradas, subtareas (también Ctrl+V)">${icon('clipboard-paste', 'icon-sm')}<span class="hide-mobile">Pegar</span><span class="sr-only show-mobile">Pegar una lista de tareas</span></button>
           <button type="button" class="btn btn-ghost btn-sm" data-archive-done hidden title="Manda las tareas hechas al historial (Mayús+H)">${icon('archive', 'icon-sm')}<span class="hide-mobile">Hechas al historial</span><span class="sr-only show-mobile">Mandar las hechas al historial</span><span class="count tabular" data-archive-n></span></button>
@@ -326,14 +379,19 @@
         ${vers.length ? `<label class="sr-only" for="pjTVer">Versión</label><select id="pjTVer" class="select input-sm"><option value="">Versión</option>${vers.map((v) => `<option value="${v.id}" ${String(T.version) === String(v.id) ? 'selected' : ''}>${esc(v.nombre)}</option>`).join('')}<option value="-" ${T.version === '-' ? 'selected' : ''}>Sin versión</option></select>` : ''}
         ${mode === 'columnas' ? `<label class="pj-group"><span class="small muted">Agrupar por</span><select id="pjTGroup" class="select input-sm">${GROUPS.map(([k, l]) => `<option value="${k}" ${group === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
         <span class="grow"></span>
+        ${mode === 'cuadricula' ? `<button type="button" class="btn btn-ghost btn-sm hide-mobile" data-recolocar title="Recolocar todas las tarjetas: cada una al primer hueco, sin cambiar su tamaño">${icon('wand-sparkles', 'icon-sm')}Recolocar</button>` : ''}
         <div class="segmented" role="group" aria-label="Vista (V)">${TASK_VIEWS.map(([k, l, ic]) => `<button type="button" data-mode="${k}" aria-pressed="${mode === k}" title="${k === 'cuadricula' ? 'Cuadrícula: cada tarjeta del tamaño que quieras (R)' : `${l} (V)`}"${k === 'cuadricula' ? ' class="hide-mobile"' : ''}>${icon(ic, 'icon-sm')}<span class="hide-mobile">${l}</span><span class="sr-only show-mobile">${l}</span></button>`).join('')}</div>
       </div>
       <p class="sr-only" id="pjTCount" role="status" aria-live="polite"></p>
       <div id="pjTasks"></div>
       <div class="il-bulkbar pj-bulkbar" id="pjBulk" role="toolbar" aria-label="Acciones con la selección" hidden></div>`;
-    wireCapture(box);
+    wireAlta(box);
     box.querySelector('[data-copy-all]').addEventListener('click', () => ItemCopy.open(mineFiltered().filter((i) => !i.done).map((i) => i.id).concat(mineFiltered().filter((i) => i.done).map((i) => i.id))));
     box.querySelector('[data-paste]').addEventListener('click', () => pasteDialog());
+    box.querySelector('[data-new-cat]').addEventListener('click', async () => {
+      const mover = [...SEL.ids].filter((id) => { const it = Items.get(id); return it && !it.parent_id && it.proyecto_id === P.id; });
+      if (await Categorias.crear({ proyecto_id: P.id }, { mover })) { clearSel(); alCambiarArbol(); }
+    });
     box.querySelector('[data-select-mode]').addEventListener('click', (e) => {
       if (taskMode() === 'cuadricula' && GRID) {  // en la cuadrícula selecciona la lista común (su propia barra)
         const v = GRID.view;
@@ -345,6 +403,7 @@
     });
     box.querySelector('[data-archive-done]').addEventListener('click', () => archiveIds(mineFiltered().filter((i) => i.done).map((i) => i.id)));
     $('pjTq').addEventListener('input', (e) => { T.q = e.target.value; paintTasks(); });
+    box.querySelector('[data-recolocar]')?.addEventListener('click', () => GRID?.rejilla.recolocarTodo());
     $('pjTPrio').addEventListener('change', (e) => { T.prio = e.target.value; paintTasks(); });
     $('pjTVer')?.addEventListener('change', (e) => { T.version = e.target.value; paintTasks(); });
     $('pjTGroup')?.addEventListener('change', (e) => { setPref('proyecto.agrupar', e.target.value); paintTasks(); });
@@ -371,9 +430,9 @@
     const count = $('pjTCount');
     if (count) count.textContent = list.length === all.length ? plural(all.length, 'tarea') : `${list.length} de ${plural(all.length, 'tarea')}`;
     const mode = taskMode();
-    if (mode === 'esquema') { esquemaView(el); return; }
-    ESQ?.view.destruir();
-    ESQ = null;
+    MAPA?.destruir();
+    MAPA = null;
+    if (mode === 'mapa') { mapaView(el, list); return; }
     if (mode === 'cuadricula') { cuadriculaView(el); return; }
     if (mode === 'lista') taskTable(el, list);
     else if (mode === 'cronologia') taskTimeline(el, list);
@@ -393,7 +452,11 @@
      Un solo ItemList para toda la visita (no tiene «desmontar»): su caja se vuelve a meter en #pjTasks al repintar. */
   const ancho = () => matchMedia('(min-width: 768px)').matches;
   // En el móvil no hay cuadrícula: la vista guardada se queda, pero se ve la de por defecto
-  const taskMode = () => { const m = pref(VIEW_KEY, 'esquema'); return m === 'cuadricula' && !ancho() ? 'esquema' : m; };
+  const taskMode = () => {
+    const m = { esquema: 'mapa' }[pref(VIEW_KEY, 'versiones')] || pref(VIEW_KEY, 'versiones');
+    if (!TASK_VIEWS.some(([k]) => k === m)) return 'versiones';
+    return m === 'cuadricula' && !ancho() ? 'versiones' : m;
+  };
   let GRID = null;
   function cuadriculaView(el) {
     if (!GRID) {
@@ -407,17 +470,20 @@
       });
       const q = () => fold(T.q).trim();
       const view = ItemList.mount(host, {
-        variant: 'page', grupos: ['inbox'], titulos: { inbox: 'Tareas' }, iconos: { inbox: 'list-todo' },
+        variant: 'page', grupos: ['inbox'], titulos: { inbox: 'Tareas' }, iconos: { inbox: 'list-todo' }, sinCabecera: ['inbox'],
         filters: { contexto: 'proyectos', proyecto: P.id, type: 'tarea' },
         filtro: (i) => !i.archivada && (!T.prio || (T.prio === '-' ? !i.priority : i.priority === T.prio))
           && (!T.version || (T.version === '-' ? !i.version_id : String(i.version_id) === String(T.version)))
           && (!q() || fold(`${i.text} ${i.details || ''} ${Items.children(i.id).map((k) => k.text).join(' ')}`).includes(q())),
         onRender: () => rejilla.layout(), menuItems: (it) => rejilla.menuItems(it), libre: rejilla.libre,
-        // por versión, como «Por versión» (sin versiones, un solo bloque); arrastrar a otra la cambia
+        // los bloques de «Por versión» (categorías y versiones, con su ruta); arrastrar a otro lleva la tarea ahí
         subgrupos: { grupo: 'inbox',
-          lista: () => (P.versiones.length ? bloquesVersion().map((b) => ({ key: b.key, titulo: nombreBloque(b.v), icono: b.v ? 'milestone' : 'circle-dashed', siempre: !!b.v && b.v.estado !== 'cerrada' })) : [{ key: 'none', titulo: 'Tareas', icono: 'list-todo', siempre: true }]),
-          de: (i) => (P.versiones.length ? verKey(i) : 'none'),
-          alSoltar: async (id, key) => { await Items.update(id, { version_id: key === 'none' ? 0 : Number(key.slice(1)) }).catch(() => {}); refresh(); },
+          lista: () => planos(mineAll()).map((b) => ({ key: b.key, titulo: b.titulo, icono: b.n.tipo === 'cat' ? 'folder' : b.n.tipo === 'ver' ? 'milestone' : 'circle-dashed',
+            siempre: b.siempre, menu: b.n.tipo !== 'none', mas: true, vacio: b.n.tipo === 'cat' ? 'Arrastra aquí tareas para meterlas en esta categoría' : 'Suelta aquí para pasarla a este bloque' })),
+          de: (i) => { const r = Categorias.ruta(i, P), u = r[r.length - 1]; return u ? `${u.tipo === 'cat' ? 'c' : 'v'}${u.id}` : 'none'; },
+          alSoltar: async (id, key) => { await llevarA(id, key); refresh(); },
+          menu: (key, boton) => menuNodo(key, boton),
+          nueva: (key) => nuevaEnNodo(key),
         },
       });
       rejilla.init();
@@ -427,7 +493,7 @@
     GRID.view.render();
   }
   matchMedia('(min-width: 768px)').addEventListener('change', () => {  // cruzar los 768 px cambia lo que se ve
-    if (P && tab === 'tareas' && pref(VIEW_KEY, 'esquema') === 'cuadricula') renderTareas($('pjBody'));
+    if (P && tab === 'tareas' && pref(VIEW_KEY, 'versiones') === 'cuadricula') renderTareas($('pjBody'));
   });
   // R (y V): los modos de las tareas en rueda; Mayús, hacia atrás. En el móvil, sin la cuadrícula
   const modosTareas = () => TASK_VIEWS.map(([x]) => x).filter((x) => x !== 'cuadricula' || ancho());
@@ -441,31 +507,38 @@
     if (l) toast(`Vista: ${l}`, { type: 'info', duration: 1200 });
   }
   Rejilla.teclaR(rotarTareas, { cuando: () => !!P && tab === 'tareas', movil: true });
+  // En la lista de proyectos, R hace lo mismo que V: Tarjetas → Tablero → Cronología
+  teclaVistas((dir) => {
+    const v = Rejilla.rueda(LIST_VIEWS.map(([x]) => x), pref('proyectos.vista', 'tarjetas'), dir);
+    setListView(v);
+    avisarVista(LIST_VIEWS.find(([x]) => x === v)?.[1]);
+  }, { cuando: () => !slug });
 
-  /* ---------- Esquema: secciones (el qué) con tareas y subtareas sangradas, escrito como un esquema (esquema.js) ---------- */
-  let ESQ = null;
-  function esquemaView(el) {
-    if (ESQ && ESQ.el === el && el.isConnected) { ESQ.view.repintar(); return; }
-    ESQ?.view.destruir();
-    const q = () => fold(T.q).trim();
-    ESQ = { el, view: Esquema.mount(el, {
-      proyecto_id: P.id,
-      filtro: (i) => (!T.prio || (T.prio === '-' ? !i.priority : i.priority === T.prio))
-        && (!T.version || (T.version === '-' ? !i.version_id : String(i.version_id) === String(T.version)))
-        && (!q() || fold(`${i.text} ${i.details || ''} ${Items.children(i.id).map((k) => k.text).join(' ')}`).includes(q())),
-      version: () => Number($('pjCapV')?.value) || null,
-      versionName: vname,
-      // por versión, como «Por versión»: mismo orden, mismas cabeceras y el mismo plegado
-      versiones: () => (P.versiones.length ? bloquesVersion().map((b) => {
-        const folds = pref(FOLD_VERS, {}) || {};
-        return { key: b.key, id: b.v?.id || 0, nombre: b.v ? b.v.nombre : 'Sin versión', titulo: b.v?.titulo || '', cerrada: b.v?.estado === 'cerrada',
-          abierta: folds[b.key] ?? !(b.v?.estado === 'cerrada'), siempre: !!b.v && b.v.estado !== 'cerrada' };
-      }) : [{ key: 'none', id: 0, nombre: 'Tareas', titulo: '', abierta: true, siempre: true }]),
-      versionDe: (i) => (P.versiones.length ? verKey(i) : 'none'),
-      alPlegar: (key, open) => setPref(FOLD_VERS, { ...(pref(FOLD_VERS, {}) || {}), [key]: open }),
-      onOpen: openFicha,
-      onSecciones: (secs) => { P.secciones = secs; },
-    }) };
+  /* ---------- Mapa: proyecto → categoría → versión → categoría → tarea → subtareas (tareas-mapa.js, como en Tareas) ---------- */
+  let MAPA = null;
+  function mapaView(el, list) {
+    const raiz = arbol(list), solo = raiz.length === 1;
+    const grupo = (n) => ({
+      clave: n.key, titulo: n.tipo === 'ver' ? n.v.nombre : nombreNodo(n), sub: n.tipo === 'ver' && n.v.titulo ? n.v.titulo : undefined,
+      icono: n.tipo === 'cat' ? 'folder' : n.tipo === 'ver' ? 'milestone' : 'circle-dashed', menu: n.tipo !== 'none',
+      color: n.tipo === 'ver' ? 'var(--accent)' : undefined, tareas: n.items, grupos: n.hijos.filter((h) => visible(h, false)).map(grupo),
+      vacio: n.tipo === 'cat' ? 'Vacía' : 'Sin tareas',
+    });
+    const nada = raiz.find((n) => n.tipo === 'none');
+    const rama = { id: `p${P.id}`, titulo: P.nombre, icono: 'rocket', color: color(P.color),
+      grupos: raiz.filter((n) => n.tipo !== 'none' && visible(n, solo)).map(grupo), tareas: nada ? nada.items : [] };
+    el.innerHTML = '<div class="pj-mapa t-escena"></div><p class="tiny muted pj-hint">De izquierda a derecha: categorías, versiones y tareas con sus subtareas. La casilla la completa; el nombre abre su ficha; ⋯ en un bloque mete una categoría en una versión o al revés.</p>';
+    MAPA = TareasMapa.montar(el.firstElementChild, {
+      ramas: [rama],
+      abrir: (id) => openFicha(id),
+      marcar: (id) => { const it = Items.get(id); if (it) Items.setDone(id, !it.done).then(refresh).catch(() => {}); },
+      menuGrupo: (clave, boton) => menuNodo(clave, boton),
+      categoria: (id, boton) => {
+        const blocks = planos(mineAll());
+        openMenu(boton, blocks.map((b) => ({ label: b.titulo, icon: b.n.tipo === 'cat' ? 'folder' : b.n.tipo === 'ver' ? 'milestone' : 'circle-dashed',
+          checked: b.items.some((i) => i.id === id), onClick: () => llevarA(id, b.key).then(refresh) })), { align: 'start' });
+      },
+    });
   }
 
   function taskMeta(it, group) {
@@ -473,7 +546,8 @@
     const late = it.due_date && !it.done && it.due_date < todayIso();
     return `${group !== 'prioridad' ? prioTag(it.priority) : ''}
       ${it.due_date ? `<span class="${late ? 'is-late' : ''}">${icon('calendar', 'icon-sm')}${fmtDay(it.due_date, false)}</span>` : ''}
-      ${it.version_id && group !== 'version' ? `<span class="tag">${icon('milestone', 'icon-sm')}${esc(vname(it.version_id) || '')}</span>` : ''}
+      ${it.version_id && group !== 'version' && group !== 'categoria' ? `<span class="tag">${icon('milestone', 'icon-sm')}${esc(vname(it.version_id) || '')}</span>` : ''}
+      ${it.seccion_id && !['version', 'categoria'].includes(group) && Categorias.get(it.seccion_id) ? `<span class="tag">${icon('folder', 'icon-sm')}${esc(Categorias.nombre(it.seccion_id))}</span>` : ''}
       ${it.en_curso && !it.done && group !== 'estado' ? `<span class="tag pj-doing">En curso</span>` : ''}
       ${kids.length ? `<span class="tabular" title="Subtareas">${icon('list-todo', 'icon-sm')}${kids.filter((x) => x.done).length}/${kids.length}</span>` : ''}
       ${checks.length ? `<span class="tabular" title="Checklist">${icon('list-checks', 'icon-sm')}${checks.filter((c) => c.hecha).length}/${checks.length}</span>` : ''}
@@ -482,6 +556,7 @@
   }
 
   function columnsFor(group, list) {
+    if (group === 'categoria') return planos(list).map((b) => [b.key, b.titulo, b.items]);
     if (group === 'version') {  // en el orden común: abiertas, sin versión, cerradas (estas solo con tareas)
       return porVersion(list).filter((b) => !b.v || b.v.estado !== 'cerrada' || b.items.length)
         .map((b) => [b.v ? String(b.v.id) : '0', b.v ? `${nombreBloque(b.v)}${b.v.estado === 'cerrada' ? ' (cerrada)' : ''}` : 'Sin versión', b.items]);
@@ -504,7 +579,7 @@
           <div class="pj-task-body"><div class="pj-task-line">${foldBtn(x)}<button type="button" class="pj-task-title" data-open="${x.id}" aria-haspopup="dialog" title="Detalles: descripción, checklist, adjuntos y comentarios">${esc(x.text.split('\n')[0])}</button>${rowActs(x)}</div>
             <div class="pj-task-meta tiny">${taskMeta(x, group)}</div>${subsHTML(x)}</div>
           <input type="checkbox" class="checkbox pj-task-check" data-done="${x.id}" ${x.done ? 'checked' : ''} aria-label="Hecha: ${esc(x.text.split('\n')[0].slice(0, 60))}"></li>`)).join('')}</ul></section>`).join('')}</div>
-      <p class="tiny muted pj-hint">Arrastra por el asa entre columnas para cambiar ${group === 'version' ? 'la versión' : group === 'prioridad' ? 'la prioridad' : 'el estado'} (o con el teclado: Alt + flechas). Las subtareas se marcan aquí mismo; clic en el título abre los detalles.</p>`; };
+      <p class="tiny muted pj-hint">Arrastra por el asa entre columnas para cambiar ${group === 'categoria' ? 'la categoría o la versión' : group === 'version' ? 'la versión' : group === 'prioridad' ? 'la prioridad' : 'el estado'} (o con el teclado: Alt + flechas). Las subtareas se marcan aquí mismo; clic en el título abre los detalles.</p>`; };
     if (window.Mov) Mov.keepRoll(el, '[data-roll-col]', 'data-roll-col', pintar); else pintar();
     wireOpen(el);
     wireSubs(el);
@@ -530,7 +605,7 @@
         const id = Number(ctx.id), to = ctx.to.data.col, moved = to !== ctx.from.data.col;
         if (Items.get(id)?.origin === 'inbox' && (ctx.beforeId || !moved)) await Items.move(id, { target: 'inbox', parent_id: null, before_id: ctx.beforeId ? Number(ctx.beforeId) : null }).catch(() => {});
         if (moved) {
-          const patch = group === 'version' ? { version_id: Number(to) || 0 } : group === 'prioridad' ? { priority: to } : to === 'done' ? { done: true } : { done: false, en_curso: to === 'doing' };
+          const patch = group === 'categoria' ? patchDe(to, Items.get(id)) : group === 'version' ? { version_id: Number(to) || 0 } : group === 'prioridad' ? { priority: to } : to === 'done' ? { done: true } : { done: false, en_curso: to === 'doing' };
           if (group === 'estado' && to === 'doing' && wip() && cols[1][2].length >= wip()) {  // se avisa, no se impide
             toast(`Ya hay ${cols[1][2].length} en curso (máx. ${wip()}): termina alguna antes de empezar otra`, { type: 'info', duration: 2600 });
             const h = el.querySelector('#pjc-doing');
@@ -608,60 +683,122 @@
   }
   // Dentro de una columna del tablero (por estado o prioridad), las tareas van por versión con un separador
   function withVersionSeps(items, group) {
-    if (group === 'version' || !P.versiones.length) return ordenComun(items);
+    if (['version', 'categoria'].includes(group) || (!P.versiones.length && !catsProyecto().length)) return ordenComun(items);
     const out = [];
-    porVersion(items).filter((b) => b.items.length).forEach((b) => { out.push({ sep: b.v ? b.v.nombre : 'Sin versión' }); out.push(...b.items); });
+    planos(items).filter((b) => b.items.length).forEach((b) => { out.push({ sep: b.titulo }); out.push(...b.items); });
     return out;
   }
 
-  /* ---------- Por versión: una sección por versión, con hueco entre ellas ---------- */
-  /* ---------- Orden común de TODAS las vistas de tareas (como «Por versión»): versión (abiertas en su orden, sin
-     versión, cerradas de la última a la primera) → sección (sin sección primero) → en curso, por hacer, hechas → orden
-     manual. Cada vista lo dibuja a su manera, pero lo de arriba está arriba en todas. ---------- */
-  function bloquesVersion() {
-    const abiertas = P.versiones.filter((v) => v.estado !== 'cerrada');
-    const cerradas = P.versiones.filter((v) => v.estado === 'cerrada').reverse();
-    return [...abiertas.map((v) => ({ key: `v${v.id}`, v })), { key: 'none', v: null }, ...cerradas.map((v) => ({ key: `v${v.id}`, v }))];
-  }
+  /* ---------- Orden común de TODAS las vistas de tareas: el árbol de categorías y versiones (Categorias.ruta) ----------
+     Arriba las categorías del proyecto (con sus versiones dentro, si las tienen), después las versiones abiertas, lo
+     que no tiene ni una cosa ni otra y las versiones cerradas (de la última a la primera). Dentro de una versión, sus
+     tareas sueltas y luego sus categorías. Dentro de cada bloque: en curso, por hacer, hechas → orden manual. Cada vista
+     lo dibuja a su manera (anidado, cabeceras con la ruta «Fase 1 › v1.0 › Login»…), pero lo de arriba está arriba en
+     todas. Soltar una tarea en un bloque la lleva ahí (`patchDe`). */
+  const cerrada = (v) => v?.estado === 'cerrada';
+  const versionesEnOrden = () => [...P.versiones.filter((v) => !cerrada(v)), ...P.versiones.filter(cerrada).reverse()];
+  const catsProyecto = () => Categorias.de({ proyecto_id: P.id });
   const verKey = (i) => (i.version_id && P.versiones.some((v) => v.id === i.version_id) ? `v${i.version_id}` : 'none');
-  const secRank = (i) => { const n = (P.secciones || []).findIndex((x) => x.id === i.seccion_id); return n < 0 ? -1 : n; };
+  const secRank = (i) => { const n = catsProyecto().findIndex((x) => x.id === i.seccion_id); return n < 0 ? -1 : n; };
   const estRank = (i) => (i.done ? 2 : i.en_curso ? 0 : 1);
   const ordenComun = (items) => items.map((x, k) => [x, k]).sort((a, b) => secRank(a[0]) - secRank(b[0]) || estRank(a[0]) - estRank(b[0]) || a[1] - b[1]).map(([x]) => x);
-  const porVersion = (list) => bloquesVersion().map((b) => ({ ...b, items: ordenComun(list.filter((i) => verKey(i) === b.key)) }));
   const nombreBloque = (v) => (v ? `${v.nombre}${v.titulo ? ` · ${v.titulo}` : ''}` : 'Sin versión');
-
-  function byVersion(el, list) {
-    const folds = pref(FOLD_VERS, {}) || {};
-    const sections = porVersion(list).filter((s) => s.v || s.items.length || !P.versiones.length);
-    // Dentro de cada versión, por secciones (el qué) en su orden, con un rótulo donde cambia
-    const secs = P.secciones || [];
-    let lastSec;
-    const secSep = (it, k) => {
-      if (!secs.length) return '';
-      const r = secRank(it);
-      if (k === 0) lastSec = undefined;
-      if (r === lastSec) return '';
-      lastSec = r;
-      return `<li class="pj-secsep tiny" role="presentation">${r < 0 ? 'Sin sección' : esc(secs[r].nombre)}</li>`;
+  function nombreNodo(n) {
+    if (n.tipo === 'cat') return n.cat.nombre;
+    if (n.tipo === 'ver') return nombreBloque(n.v);
+    const hayC = catsProyecto().length, hayV = P.versiones.length;
+    return hayC && hayV ? 'Sin categoría ni versión' : hayC ? 'Sin categoría' : hayV ? 'Sin versión' : 'Tareas';
+  }
+  function arbol(list) {
+    const cats = catsProyecto(), vers = versionesEnOrden();
+    const porClave = new Map();
+    const nodo = (tipo, x) => {
+      const n = { key: tipo === 'cat' ? `c${x.id}` : tipo === 'ver' ? `v${x.id}` : 'none', tipo, cat: tipo === 'cat' ? x : null, v: tipo === 'ver' ? x : null, items: [], hijos: [], padre: null };
+      porClave.set(n.key, n);
+      return n;
     };
-    el.innerHTML = `<div class="pj-vlist">${sections.map(({ key, v, items }) => {
-      const open = folds[key] ?? !(v && v.estado === 'cerrada');
-      const hechas = items.filter((i) => i.done).length;
-      const pct = items.length ? Math.round((100 * hechas) / items.length) : 0;
-      const late = v?.fecha_objetivo && v.estado !== 'cerrada' && v.fecha_objetivo < todayIso() && hechas < items.length;
-      return `<section class="pj-vsec${v?.estado === 'cerrada' ? ' is-closed' : ''}${v ? '' : ' is-none'}" data-vkey="${key}" aria-labelledby="pjvh-${key}">
-        <header class="pj-vsec-head">
-          <button type="button" class="pj-vsec-toggle" id="pjvh-${key}" data-fold-v="${key}" aria-expanded="${open}" aria-controls="pjvb-${key}">${icon('chevron-down', 'icon-sm chev')}
-            <span class="pj-vsec-name">${v ? esc(v.nombre) : 'Sin versión'}</span>${v?.titulo ? `<span class="pj-vsec-title">${esc(v.titulo)}</span>` : ''}</button>
-          ${v?.estado === 'cerrada' ? `<span class="tag">${icon('circle-check', 'icon-sm')}Cerrada</span>` : ''}
-          ${v?.fecha_objetivo ? `<span class="small ${late ? 'is-late' : 'muted'}">${icon('calendar', 'icon-sm')}${fmtDay(v.fecha_objetivo)}</span>` : ''}
-          <span class="grow"></span>
-          ${hechas ? `<button type="button" class="btn btn-ghost btn-sm pj-vsec-archive" data-archive-v="${key}" title="Manda ${hechas === 1 ? 'la hecha' : `las ${hechas} hechas`} de ${v ? esc(v.nombre) : 'esta sección'} al historial">${icon('archive', 'icon-sm')}<span class="hide-mobile">Al historial</span><span class="sr-only show-mobile">Mandar las hechas al historial</span></button>` : ''}
-          <span class="small tabular muted">${hechas}/${items.length}</span>
-          <span class="pj-progress pj-vsec-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Progreso de ${v ? esc(v.nombre) : 'las tareas sin versión'}"><span style="width:${pct}%"></span></span>
-        </header>
-        <div class="pj-vsec-body" id="pjvb-${key}" ${open ? '' : 'hidden'}>
-          <ul class="pj-vtasks-list" data-version="${v ? v.id : 0}" data-empty="Sin tareas: arrastra aquí una o créala arriba eligiendo ${v ? esc(v.nombre) : '«Sin versión»'}" aria-label="Tareas de ${v ? esc(v.nombre) : 'sin versión'}">${items.map((it, k) => `${secSep(it, k)}<li class="pj-vtask${it.done ? ' is-done' : ''}${it.en_curso && !it.done ? ' is-doing' : ''}" data-id="${it.id}" data-sel="${it.id}" data-row tabindex="-1" aria-label="${esc(it.text.split('\n')[0].slice(0, 80))}${it.done ? ' (hecha)' : ''}">
+    const enVersion = (c) => c.version_id && vers.some((v) => v.id === c.version_id);
+    const raiz = cats.filter((c) => !enVersion(c)).map((c) => nodo('cat', c));
+    const sueltas = [];
+    vers.forEach((v) => {
+      const n = nodo('ver', v), padre = v.seccion_id && porClave.get(`c${v.seccion_id}`);
+      if (padre) { n.padre = padre; padre.hijos.push(n); } else sueltas.push(n);
+    });
+    cats.filter(enVersion).forEach((c) => { const n = nodo('cat', c), padre = porClave.get(`v${c.version_id}`); n.padre = padre; padre.hijos.push(n); });
+    const nada = nodo('none');
+    list.forEach((it) => {
+      const r = Categorias.ruta(it, P), ult = r[r.length - 1];
+      (ult && porClave.get(`${ult.tipo === 'cat' ? 'c' : 'v'}${ult.id}`) || nada).items.push(it);
+    });
+    porClave.forEach((n) => { n.items = ordenComun(n.items); });
+    return [...raiz, ...sueltas.filter((n) => !cerrada(n.v)), nada, ...sueltas.filter((n) => cerrada(n.v))];
+  }
+  const totalDe = (n) => [...n.items, ...n.hijos.flatMap(totalDe)];
+  // Se ve si tiene algo, si es una categoría (la creaste tú) o una versión abierta; «sin nada», solo con tareas o si no hay más
+  const visible = (n, solo) => totalDe(n).length > 0 || n.tipo === 'cat' || (n.tipo === 'ver' && !cerrada(n.v)) || (n.tipo === 'none' && solo);
+  const rutaNodo = (n) => (n.padre ? [...rutaNodo(n.padre), nombreNodo(n)] : [nombreNodo(n)]);
+  // El árbol en una lista (cabeceras de Cuadrícula, Tabla, Cronología y Tablero): un bloque por nodo, con su ruta
+  function planos(list) {
+    const raiz = arbol(list), solo = raiz.length === 1, out = [];
+    const ir = (n, depth) => {
+      if (!visible(n, solo)) return;
+      out.push({ key: n.key, n, depth, titulo: rutaNodo(n).join(' › '), items: n.items, siempre: n.tipo !== 'none' || solo });
+      n.hijos.forEach((h) => ir(h, depth + 1));
+    };
+    raiz.forEach((n) => ir(n, 0));
+    return out;
+  }
+  // Qué cambiar en una tarea para que quede en un bloque
+  function patchDe(key, it) {
+    if (key === 'none') return { version_id: 0, seccion_id: 0 };
+    const id = Number(key.slice(1));
+    if (key[0] === 'v') return { version_id: id, seccion_id: 0 };
+    const c = Categorias.get(id);
+    if (c?.version_id) return { seccion_id: id };
+    const v = P.versiones.find((x) => x.id === it?.version_id);
+    return { seccion_id: id, ...(v && v.seccion_id === id ? { version_id: 0 } : {}) };
+  }
+  async function llevarA(id, key) {
+    const it = Items.get(id);
+    if (!it) return;
+    await Items.update(id, patchDe(key, it)).catch(() => {});
+  }
+  // Las de siempre de antes (Tablero agrupado por versión, separadores): por versión sin más
+  function bloquesVersion() {
+    return [...P.versiones.filter((v) => !cerrada(v)).map((v) => ({ key: `v${v.id}`, v })), { key: 'none', v: null },
+      ...P.versiones.filter(cerrada).reverse().map((v) => ({ key: `v${v.id}`, v }))];
+  }
+  const porVersion = (list) => bloquesVersion().map((b) => ({ ...b, items: ordenComun(list.filter((i) => verKey(i) === b.key)) }));
+
+  /* Menús de un bloque: una categoría (Categorias.menu) o una versión (categoría dentro, meterla en una categoría) */
+  const alCambiarArbol = () => refresh().then(() => { if (tab === 'tareas') paintTasks(); });
+  function menuNodo(key, boton) {
+    if (key[0] === 'c') { Categorias.menu(boton, Number(key.slice(1)), { versiones: P.versiones, alCambiar: alCambiarArbol }); return; }
+    if (key[0] !== 'v') return;
+    const v = P.versiones.find((x) => x.id === Number(key.slice(1)));
+    if (!v) return;
+    const mover = (sid) => async () => {
+      await api(`/api/proyectos/versiones/${v.id}`, { method: 'PATCH', body: { seccion_id: sid } }).catch(() => null);
+      await alCambiarArbol();
+    };
+    const libres = catsProyecto().filter((c) => !c.version_id && c.id !== v.seccion_id);
+    openMenu(boton, [
+      { label: `Nueva categoría dentro de ${v.nombre}`, icon: 'folder-plus', onClick: async () => { if (await Categorias.crear({ proyecto_id: P.id }, { version_id: v.id })) alCambiarArbol(); } },
+      ...(v.seccion_id ? [{ label: `Sacar de «${Categorias.nombre(v.seccion_id)}»`, icon: 'arrow-up-left', onClick: mover(0) }] : []),
+      ...(libres.length ? [{ separator: true }] : []),
+      ...libres.map((c) => ({ label: `Meter en «${c.nombre}»`, icon: 'folder-input', onClick: mover(c.id) })),
+      { separator: true },
+      { label: 'Editar la versión', icon: 'pencil', onClick: () => setTab('versiones') },
+    ], { align: 'end' });
+  }
+  function nuevaEnNodo(key) {
+    const patch = patchDe(key, null);
+    abrirAlta({ version_id: patch.version_id || null, seccion_id: patch.seccion_id || null });
+  }
+
+  /* ---------- Por versión: el árbol anidado, con su cabecera plegable por bloque ---------- */
+  function filaTarea(it) {
+    return `<li class="pj-vtask${it.done ? ' is-done' : ''}${it.en_curso && !it.done ? ' is-doing' : ''}" data-id="${it.id}" data-sel="${it.id}" data-row tabindex="-1" aria-label="${esc(it.text.split('\n')[0].slice(0, 80))}${it.done ? ' (hecha)' : ''}">
             <div class="pj-vtask-row">
               <button type="button" class="drag-handle" data-drag-handle aria-label="Mover «${esc(it.text.slice(0, 40))}»">${icon('grip-vertical', 'icon-sm')}</button>
               <input type="checkbox" class="checkbox" data-done="${it.id}" ${it.done ? 'checked' : ''} aria-label="Hecha: ${esc(it.text.split('\n')[0].slice(0, 60))}">
@@ -670,15 +807,47 @@
               <span class="pj-task-meta tiny">${taskMeta(it, 'version')}</span>
               <button type="button" class="btn btn-ghost btn-icon btn-sm pj-add-sub" data-add-sub="${it.id}" aria-label="Añadir una subtarea a «${esc(it.text.split('\n')[0].slice(0, 40))}»" title="Añadir subtarea (E)">${icon('list-plus', 'icon-sm')}</button>
               ${rowActs(it)}
-            </div>${subsHTML(it)}</li>`).join('')}</ul>
+            </div>${subsHTML(it)}</li>`;
+  }
+  function byVersion(el, list) {
+    const folds = pref(FOLD_VERS, {}) || {};
+    const raiz = arbol(list), solo = raiz.length === 1;
+    const nodoHTML = (n, depth) => {
+      if (!visible(n, solo)) return '';
+      const key = n.key, v = n.v, nombre = nombreNodo(n);
+      const items = totalDe(n);
+      const open = folds[key] ?? !cerrada(v);
+      const hechas = items.filter((i) => i.done).length;
+      const pct = items.length ? Math.round((100 * hechas) / items.length) : 0;
+      const late = v?.fecha_objetivo && !cerrada(v) && v.fecha_objetivo < todayIso() && hechas < items.length;
+      const hijos = n.hijos.map((h) => nodoHTML(h, depth + 1)).join('');
+      const ico = n.tipo === 'cat' ? 'folder' : n.tipo === 'ver' ? 'milestone' : 'circle-dashed';
+      const vacio = n.tipo === 'cat' ? `Arrastra aquí tareas para meterlas en «${esc(nombre)}»` : n.tipo === 'ver' ? `Sin tareas: arrastra aquí una o créala con + en ${esc(nombre)}` : 'Suelta aquí para dejarla sin categoría ni versión';
+      return `<section class="pj-vsec is-${n.tipo}${cerrada(v) ? ' is-closed' : ''}${depth ? ' is-nested' : ''}" data-vkey="${key}" aria-labelledby="pjvh-${key}">
+        <header class="pj-vsec-head">
+          <button type="button" class="pj-vsec-toggle" id="pjvh-${key}" data-fold-v="${key}" aria-expanded="${open}" aria-controls="pjvb-${key}">${icon('chevron-down', 'icon-sm chev')}
+            ${n.tipo === 'none' ? '' : icon(ico, 'icon-sm pj-vsec-ico')}<span class="pj-vsec-name">${esc(n.tipo === 'ver' ? v.nombre : nombre)}</span>${v?.titulo ? `<span class="pj-vsec-title">${esc(v.titulo)}</span>` : ''}</button>
+          ${cerrada(v) ? `<span class="tag">${icon('circle-check', 'icon-sm')}Cerrada</span>` : ''}
+          ${v?.fecha_objetivo ? `<span class="small ${late ? 'is-late' : 'muted'}">${icon('calendar', 'icon-sm')}${fmtDay(v.fecha_objetivo)}</span>` : ''}
+          <span class="grow"></span>
+          ${hechas ? `<button type="button" class="btn btn-ghost btn-sm pj-vsec-archive" data-archive-v="${key}" title="Manda ${hechas === 1 ? 'la hecha' : `las ${hechas} hechas`} de ${esc(nombre)} al historial">${icon('archive', 'icon-sm')}<span class="hide-mobile">Al historial</span><span class="sr-only show-mobile">Mandar las hechas al historial</span></button>` : ''}
+          <span class="small tabular muted">${hechas}/${items.length}</span>
+          <span class="pj-progress pj-vsec-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Progreso de ${esc(nombre)}"><span style="width:${pct}%"></span></span>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-nodo-add="${key}" aria-label="Nueva tarea en ${esc(nombre)}" title="Nueva tarea aquí">${icon('plus', 'icon-sm')}</button>
+          ${n.tipo !== 'none' ? `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-nodo-menu="${key}" aria-label="Opciones de ${esc(nombre)}" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button>` : ''}
+        </header>
+        <div class="pj-vsec-body" id="pjvb-${key}" ${open ? '' : 'hidden'}>
+          <ul class="pj-vtasks-list${n.hijos.length && !n.items.length ? ' is-fina' : ''}" data-nodo="${key}" data-empty="${n.hijos.length ? 'Suelta aquí' : vacio}" aria-label="Tareas de ${esc(nombre)}">${n.items.map(filaTarea).join('')}</ul>
+          ${hijos ? `<div class="pj-vsec-hijos">${hijos}</div>` : ''}
         </div></section>`;
-    }).join('')}</div>
-    <p class="tiny muted pj-hint">Arrastra una tarea por el asa a otra versión para cambiarla (o con el teclado: Alt + flechas). Las subtareas se ven y se marcan aquí; ${icon('list-plus', 'icon-sm')} añade una. Clic en el título abre los detalles.</p>`;
+    };
+    el.innerHTML = `<div class="pj-vlist">${raiz.map((n) => nodoHTML(n, 0)).join('')}</div>
+    <p class="tiny muted pj-hint">Arrastra una tarea por el asa a otra categoría o versión para cambiarla (o con el teclado: Alt + flechas). Con ${icon('ellipsis', 'icon-sm')} metes una categoría en una versión o una versión en una categoría. Clic en el título abre los detalles.</p>`;
     wireOpen(el);
     wireSubs(el);
     el.querySelectorAll('[data-archive-v]').forEach((b) => b.addEventListener('click', () => {
-      const sec = sections.find((x) => x.key === b.dataset.archiveV);
-      if (sec) archiveIds(sec.items.filter((i) => i.done).map((i) => i.id));
+      const sec = planos(list).find((x) => x.key === b.dataset.archiveV);
+      if (sec) archiveIds(totalDe(sec.n).filter((i) => i.done).map((i) => i.id));
     }));
     el.querySelectorAll('[data-fold-v]').forEach((b) => b.addEventListener('click', () => {
       const open = b.getAttribute('aria-expanded') !== 'true';
@@ -686,13 +855,15 @@
       b.setAttribute('aria-expanded', String(open));
       $(b.getAttribute('aria-controls')).hidden = !open;
     }));
+    el.querySelectorAll('[data-nodo-menu]').forEach((b) => b.addEventListener('click', () => menuNodo(b.dataset.nodoMenu, b)));
+    el.querySelectorAll('[data-nodo-add]').forEach((b) => b.addEventListener('click', () => nuevaEnNodo(b.dataset.nodoAdd)));
     el.querySelectorAll('.pj-vtasks-list').forEach((ul) => Sortable.create(ul, {
       group: 'pj-versiones', items: '.pj-vtask', handle: '[data-drag-handle]', label: ul.getAttribute('aria-label'),
-      id: (n) => Number(n.dataset.id), data: { version: Number(ul.dataset.version) },
+      id: (n) => Number(n.dataset.id), data: { nodo: ul.dataset.nodo },
       onDrop: async (ctx) => {
-        const id = Number(ctx.id), to = ctx.to.data.version, moved = to !== ctx.from.data.version;
+        const id = Number(ctx.id), to = ctx.to.data.nodo, moved = to !== ctx.from.data.nodo;
         if (Items.get(id)?.origin === 'inbox') await Items.move(id, { target: 'inbox', parent_id: null, before_id: ctx.beforeId ? Number(ctx.beforeId) : null }).catch(() => {});
-        if (moved) await Items.update(id, { version_id: to || 0 }).catch(() => {});
+        if (moved) await llevarA(id, to);
         await refresh();
         paintTasks();
       },
@@ -722,7 +893,7 @@
       caption: `Tareas de ${P.nombre}`,
       sort,
       // por versión, como las demás vistas; el orden de las columnas manda dentro de cada una
-      grupos: P.versiones.length ? porVersion(list).filter((b) => b.items.length).map((b) => ({ label: nombreBloque(b.v), rows: b.items,
+      grupos: P.versiones.length || catsProyecto().length ? planos(list).filter((b) => b.items.length).map((b) => ({ label: b.titulo, rows: b.items,
         meta: `${b.items.filter((i) => i.done).length}/${b.items.length}` })) : null,
       onOpen: openFicha,
       onSort: (s) => { setPref('proyecto.orden-tareas', s); paintTasks(); },
@@ -743,7 +914,7 @@
   }
 
   function taskTimeline(el, list) {
-    const orden = P.versiones.length ? porVersion(list).flatMap((b) => b.items.map((i) => [i, nombreBloque(b.v)])) : ordenComun(list).map((i) => [i, null]);
+    const orden = P.versiones.length || catsProyecto().length ? planos(list).flatMap((b) => b.items.map((i) => [i, b.titulo])) : ordenComun(list).map((i) => [i, null]);
     PjVistas.timeline(el, orden.map(([i, grupo]) => {
       const created = i.created_at ? PjVistas.isoOf(new Date(i.created_at * 1000)) : null;
       return { id: i.id, label: i.text.split('\n')[0], done: i.done, color: i.done ? 'var(--text-3)' : color(P.color),
@@ -809,9 +980,8 @@
     }
     return out;
   }
-  async function createFromList(list) {
+  async function createFromList(list, version = null) {
     if (!list.length) return;
-    const version = Number(document.getElementById('pjCapV')?.value) || null;
     const n = list.length + list.reduce((a, x) => a + x.kids.length, 0);
     let made = 0;
     for (const t of [...list].reverse()) {  // lo nuevo va arriba: al revés, para que quede en el orden pegado
@@ -827,7 +997,7 @@
     await refresh();
     toast(made === n ? `${plural(made, 'tarea creada', 'tareas creadas')}` : `${made} de ${plural(n, 'tarea creada', 'tareas creadas')}`, { type: made === n ? 'success' : 'info' });
   }
-  function pasteDialog(initial = '') {
+  function pasteDialog(initial = '', version = null) {
     const dlg = document.createElement('dialog');
     dlg.className = 'modal';
     dlg.setAttribute('aria-labelledby', 'pjPasteT');
@@ -844,26 +1014,29 @@
     const ta = dlg.querySelector('#pjPasteText'), sum = dlg.querySelector('#pjPasteSum'), go = dlg.querySelector('#pjPasteGo');
     const upd = () => {
       const l = parseList(ta.value), k = l.reduce((a, x) => a + x.kids.length, 0);
-      sum.textContent = l.length ? `${l.length} tareas${k ? ` y ${k} subtareas` : ''}${document.getElementById('pjCapV')?.value ? ` en ${esc(vname(Number(document.getElementById('pjCapV').value)) || '')}` : ''}` : '';
+      sum.textContent = l.length ? `${l.length} tareas${k ? ` y ${k} subtareas` : ''}${version ? ` en ${vname(version) || ''}` : ''}` : '';
       go.disabled = !l.length;
       go.lastChild.textContent = l.length ? `Crear ${l.length + k}` : 'Crear';
     };
     ta.value = initial;
     ta.addEventListener('input', upd);
-    dlg.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); const l = parseList(ta.value); closeModal(dlg); createFromList(l); });
+    dlg.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); const l = parseList(ta.value); closeModal(dlg); createFromList(l, version); });
     upd();
     wireAllDialogs?.();
     openModal(dlg, { focus: '#pjPasteText', onClose: () => dlg.remove() });
   }
   // Pegar varias líneas en la captura (o Ctrl+V con el foco en la lista) abre lo mismo, ya relleno
   document.addEventListener('paste', (e) => {
-    if (!P || tab !== 'tareas' || document.querySelector('dialog[open]')) return;
     const t = e.target, text = e.clipboardData?.getData('text/plain') || '';
-    const inCapture = t?.id === 'pjCap-tarea', inPage = !/^(input|textarea|select)$/i.test(t?.tagName || '') && !t?.isContentEditable;
+    const inCapture = t?.id === 'pjAlta-text' && $('pjAlta')?.querySelector('[data-capture-type=tarea]')?.getAttribute('aria-pressed') === 'true';
+    if (!P || tab !== 'tareas' || (!inCapture && document.querySelector('dialog[open]'))) return;
+    const inPage = !/^(input|textarea|select)$/i.test(t?.tagName || '') && !t?.isContentEditable;
     if (!(inCapture || inPage) || !text.trim()) return;
     if (inCapture && !/\n\s*\S/.test(text.trim())) return;  // una sola línea: se pega en el campo como siempre
     e.preventDefault();
-    pasteDialog(text);
+    const version = inCapture ? Number($('pjAlta').querySelector('[data-opt-version]')?.value) || null : null;
+    if (inCapture) closeModal($('pjAltaHoja'));
+    pasteDialog(text, version);
   });
 
   /* ---------- Historial: lo hecho que se quitó de en medio, por versión ---------- */
@@ -1111,8 +1284,8 @@
   });
 
   function renderIdeas(box) {
-    box.innerHTML = `${captureHTML('idea')}<div id="pjIdeas"></div>`;
-    wireCapture(box);
+    box.innerHTML = `<div class="row pj-toolbar">${altaBtnHTML('idea')}</div><div id="pjIdeas"></div>`;
+    wireAlta(box);
     ItemList.mount($('pjIdeas'), { variant: 'page', filters: { contexto: 'proyectos', proyecto: P.id, type: 'idea' } });
   }
 
@@ -1251,14 +1424,15 @@
   async function renderEsquemas(box) {
     const all = (await api('/api/boards', { quiet: true })).boards.filter((b) => b.proyecto_id === P.id);
     box.innerHTML = `<div class="row pj-toolbar"><button type="button" class="btn btn-tinted btn-sm" data-new-board>${icon('plus', 'icon-sm')}Esquema</button>
-      <span class="tiny muted">Se dibujan en el Inbox; aquí están los de este proyecto.</span></div>
+      <span class="tiny muted">Empiezan con las versiones, las tareas y las ideas del proyecto; se dibujan en el Inbox.</span></div>
       ${all.length ? `<ul class="list">${all.map((b) => `<li><a class="list-row" href="/inbox?esquema=${b.id}">${icon('shapes', 'icon-sm')}<span class="row-main"><span class="row-title">${esc(b.name)}</span>
         <span class="row-sub">${timeAgo(b.updated_at)}</span></span>${icon('chevron-right', 'icon-sm')}</a></li>`).join('')}</ul>`
         : emptyState({ iconName: 'shapes', title: 'Sin esquemas', text: 'Crea uno (arquitectura, flujo, ideas) o asocia uno existente desde el Inbox: menú del tablero → «Contexto o proyecto…».', compact: true })}`;
     box.querySelector('[data-new-board]').addEventListener('click', async () => {
-      const name = (await uiPrompt('Nuevo esquema', { label: 'Nombre', value: `${P.nombre} · `, confirmLabel: 'Crear' }))?.trim();
+      const name = (await uiPrompt('Nuevo esquema', { label: 'Nombre', value: `${P.nombre} · esquema`, confirmLabel: 'Crear' }))?.trim();
       if (!name) return;
-      const r = await api('/api/boards', { method: 'POST', body: { name, proyecto_id: P.id } });
+      // Empieza rellenado: versiones en orden con sus tareas vivas, lo suelto y las ideas (app/esquema_auto.py)
+      const r = await api('/api/boards', { method: 'POST', body: { name, proyecto_id: P.id, rellenar: true } });
       location.href = `/inbox?esquema=${r.id}`;
     });
   }
@@ -1369,7 +1543,7 @@
   capturaAqui(() => {
     if (!slug || !P) return false;
     if (tab !== 'tareas' && tab !== 'ideas') setTab('tareas');
-    return enfocarCaptura($(tab === 'ideas' ? 'pjCap-idea' : 'pjCap-tarea'));
+    return abrirAlta({ type: tab === 'ideas' ? 'idea' : 'tarea' });
   });
   window.capturaDonde = () => (P ? `p:${P.id}` : 'proyectos');
   document.addEventListener('keydown', (e) => {
@@ -1379,7 +1553,7 @@
       e.preventDefault();
       if (!slug) { projectDialog(); return; }
       if (tab !== 'tareas' && tab !== 'ideas') setTab('tareas');
-      $(tab === 'ideas' ? 'pjCap-idea' : 'pjCap-tarea')?.focus();
+      abrirAlta({ type: tab === 'ideas' ? 'idea' : 'tarea' });
       return;
     }
     if (k === 'v') {

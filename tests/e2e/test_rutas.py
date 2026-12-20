@@ -61,6 +61,7 @@ def _abrir_tablero(page, server, api, c):
     c["board"] = api.post(f"/api/rutas/{c['ruta']}/tablero", json={}).json()["board_id"]
     page.add_init_script(
         f"localStorage.setItem('board-view:{c['board']}', JSON.stringify({{x: 10, y: 10, zoom: 0.6}}));"
+        "localStorage.setItem('board-elementos', '0');"  # sin la banda de «Elementos»: todo el alto para el lienzo
     )
     page.goto(f"{server}/inbox?esquema={c['board']}")
     page.wait_for_function("window.__board && __board.state.boardId === %d" % c["board"])
@@ -118,7 +119,7 @@ def test_revisar_desde_el_baul_y_dibujar(page, server, api, canal):
     # Salir de la pantalla completa deja el lienzo solo (sin la lista del Inbox) y «Baúl» vuelve
     page.keyboard.press("f")
     page.wait_for_selector("#boardArea:not(.fullscreen)")
-    assert not page.locator("#inboxSidebar").is_visible()
+    assert page.locator("#boardDock").count() == 0
     page.locator(".board-volver").click()
     page.wait_for_url(re.compile(r"/vault"))
     lienzo = page.locator(f"[data-ruta-canal='{canal['recurso']}'] .ruta-lienzo")
@@ -225,12 +226,11 @@ def test_lista_propia_en_hoja_de_ruta(page, server, api, canal):
     page.keyboard.press("/")
     page.locator("#baInput").fill("Lista con casillas")
     page.locator("#baInput").press("Enter")
-    page.locator("#formaTablero").wait_for()
-    wait_still(page, "#formaTablero")
-    page.fill("#formaTablero [name=titulo]", "Viernes")
-    page.get_by_label("Texto de la fila").fill("Anotar las dudas")
-    page.locator('button[form="formaTablero"]').click()
-    page.locator("#formaTablero").wait_for(state="detached", timeout=3000)
+    page.locator('.ficha-editor[aria-label="Título"]').fill("Viernes")
+    page.keyboard.press("Enter")
+    page.locator('.ficha-editor[aria-label="Texto de la fila"]').fill("Anotar las dudas")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Escape")
     page.locator(".node-lista").wait_for()
     page.evaluate("__board.save()")
     assert any(n["kind"] == "lista" for n in saved(api, bid)["nodes"])
@@ -238,3 +238,30 @@ def test_lista_propia_en_hoja_de_ruta(page, server, api, canal):
     page.locator(".node-lista").wait_for()
     assert page.locator(".rl-video").count() == 5
     assert "Anotar las dudas" in page.evaluate("__board.exportSvg()")
+
+
+def test_hoja_a_mano_desde_el_inbox(page, server, api):
+    """«Nuevo» → «Hoja de ruta…»: título y ramas, pasos escritos rama a rama, marcar uno y verlo en el lienzo."""
+    titulo = f"Hoja a mano {uuid.uuid4().hex[:6]}"
+    page.add_init_script("localStorage.setItem('board-elementos', '0')")
+    page.goto(f"{server}/inbox")
+    page.wait_for_function("window.__board && window.Rutas")
+    page.locator("#btnNewBoard").click()
+    page.get_by_role("menuitem", name="Hoja de ruta…").click()
+    page.locator("dialog[open] [name=titulo]").fill(titulo)
+    page.locator("dialog[open] [name=ramas]").fill("Primero\nDespués")
+    page.locator("dialog[open] [type=submit]").click()
+    campo = page.locator(".ruta-modal[open] .ruta-anadir-t").first
+    campo.fill("Instalar las herramientas\nLeer la guía https://example.com/guia")
+    campo.press("Enter")
+    page.locator(".ruta-fila").nth(1).wait_for()
+    assert campo.input_value() == ""
+    assert page.locator(".ruta-fila .ruta-t").all_inner_texts() == ["Instalar las herramientas", "Leer la guía"]
+    page.locator(".ruta-fila").first.locator('[data-r="visto"]').click()
+    page.locator("#rutaSub", has_text="1 de 2 hechos").wait_for()
+    page.locator('.ruta-modal [data-r="dibujar"]').click()  # «Listo»: vuelve al lienzo, puesto al día
+    page.locator(".rl-video.is-paso").nth(1).wait_for()
+    assert page.locator(".rl-video.is-paso.is-visto").count() == 1
+    assert page.locator(".rl-rama").count() == 2
+    rid = next(r["id"] for r in api.get("/api/rutas").json()["rutas"] if r["titulo"] == titulo)
+    api.delete(f"/api/rutas/{rid}")

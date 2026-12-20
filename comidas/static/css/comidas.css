@@ -16,7 +16,7 @@
 
 .day-strip { display: none; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .day-chip {
-  flex: 1 0 44px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  position: relative; flex: 1 1 44px; min-width: 36px; display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: var(--sp-2) 0 var(--sp-2); border-radius: var(--r-md); background: var(--bg-elev);
   box-shadow: 0 0 0 0.5px var(--separator); min-height: 64px;
   transition: background var(--dur-fast), box-shadow var(--dur-fast);
@@ -502,4 +502,51 @@ dialog.modal.plan-texto { width: min(1000px, calc(100vw - 32px)); }
   #btnPlanTexto span { display: none; }
   .pt-nuevo label { grid-template-columns: 1fr; gap: 2px; }
   .pt-semana button { white-space: nowrap; }
+}
+
+/* Ajustar cada plato a la anchura real de la ficha, también en la columna de escritorio. */
+.dp-comidas { container: ficha-dia / inline-size; }
+.dp-plato-name { overflow-wrap: anywhere; max-width: 100%; }
+.dp-comida-head > .icon, .dp-comida-head .btn { flex: none; }
+.dp-plato > .grow { min-width: 0; }
+.dp-plato .rol-select { min-width: 0; max-width: 100%; }
+.dp-plato + .dp-plato { border-top: 1px solid var(--separator); padding-top: var(--sp-2); }
+@container ficha-dia (max-width: 480px) {
+  .dp-comida-head { flex-wrap: wrap; gap: var(--sp-1); }
+  .dp-title { flex-direction: column; gap: 0; min-width: min-content; }
+  .dp-comida-head .dp-doble { padding-inline: var(--sp-1); }
+  .dp-comida-head .dp-doble span { display: none; }
+  .dp-plato {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--touch);
+    align-items: center; padding-block: var(--sp-2); row-gap: var(--sp-1);
+  }
+  .dp-plato > .grow { display: contents; }
+  .dp-plato .thumb { grid-row: 1 / 3; }
+  .dp-plato-name, .dp-plato .tiny, .dp-plato .tag { grid-column: 2 / 4; justify-self: start; }
+  .dp-plato .btn-icon { grid-column: 4; grid-row: 1 / 3; align-self: start; }
+  .dp-plato .rol-field { grid-column: 2; margin: 0; min-width: 0; }
+  .dp-plato .rol-select { width: 100%; }
+  .dp-plato .grams-input { grid-column: 3 / 5; justify-self: end; }
+}
+@container ficha-dia (max-width: 320px) {
+  .dp-comida-head { gap: 0; }
+  .dp-comida-head > .icon, .dp-plato .thumb { display: none; }
+  .dp-plato { grid-template-columns: minmax(0, 1fr) auto var(--touch); }
+  .dp-plato-name, .dp-plato .tiny, .dp-plato .tag { grid-column: 1 / 3; }
+  .dp-plato .btn-icon { grid-column: 3; }
+  .dp-plato .rol-field { grid-column: 1; }
+  .dp-plato .grams-input { grid-column: 2 / 4; }
+}
+@media (max-width: 767px) {
+  .tabs-mobile > button { padding-inline: var(--sp-1); justify-content: center; }
+  .plan-toolbar :is(#btnGenerate, #btnPlanTexto) { padding: 0; width: var(--touch); }
+  .plan-toolbar .segmented > button { padding-inline: var(--sp-1); }
+  .day-panel :is(.panel-header, .panel-body) { padding-inline: var(--sp-4); }
+}
+@media (max-width: 360px) {
+  .day-strip { gap: 2px; }
+  .goals-form .seg-full { flex-direction: column; }
+  .goals-footer { flex-direction: column; align-items: stretch; }
+  .plan-toolbar { gap: var(--sp-1); }
+  .plan-toolbar .segmented > button { font-size: var(--fs-12); }
 }

@@ -50,7 +50,8 @@ body.has-selection .page-body { padding-bottom: 96px; }
 /* Móvil: cada fila es una tarjeta (casilla + título + resumen) */
 @media (max-width: 767px) {
   .gestion-tabs { align-self: stretch; }
-  .gestion-tabs > button { flex: 1; justify-content: center; }
+  .gestion-tabs > button { flex: 1; justify-content: center; padding-inline: var(--sp-2); }
+  .gestion-tabs .icon { display: none; }
   .gestion-filters .search, .gestion-filters .select { flex: 1 1 100%; max-width: none; min-width: 0; }
   .gestion-table-wrap { max-height: none; overflow: visible; background: transparent; box-shadow: none; }
   .gestion-table { display: block; }
@@ -64,9 +65,13 @@ body.has-selection .page-body { padding-bottom: 96px; }
     box-shadow: 0 0 0 0.5px var(--separator); min-height: 60px;
   }
   .gestion-table tbody td { border: 0; }
+  .gestion-table tbody tr:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
   .gestion-table tbody td:not(.col-check):not(.col-main) { display: none; }
   .gestion-table td.col-main { flex: 1; min-width: 0; padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; }
-  .gestion-table .cell-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .gestion-table .cell-title {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    white-space: normal; overflow-wrap: anywhere; overflow: hidden;
+  }
   .gestion-table .m-sub { display: block; font-size: var(--fs-13); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .selection-bar .btn-label { display: none; }
   .selection-bar { gap: 4px; padding: var(--sp-2); }

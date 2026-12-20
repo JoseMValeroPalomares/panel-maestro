@@ -216,6 +216,9 @@ def test_completar_en_un_sitio_completa_en_todos(client):
     assert next(e for e in cal if e.get("item_id") == tid)["done"]
     ent = client.get(f"/api/uni/asignaturas/{aid}/entregas").json()["entregas"]
     assert next(e for e in ent if e["id"] == tid)["hecho"]
+    portada = client.get("/api/uni", params={"con_entregas": True}).json()
+    assert next(a for a in portada["asignaturas"] if a["id"] == aid)["entregas"] == ent
+    assert all("entregas" not in a for a in client.get("/api/uni").json()["asignaturas"])
 
 
 # ─────────────────────────────────────────────

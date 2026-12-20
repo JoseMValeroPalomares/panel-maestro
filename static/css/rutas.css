@@ -39,7 +39,7 @@ dialog.modal.ruta-modal.is-hoja { height: 86vh; }
 .ruta-min-x { display: grid; place-items: center; color: var(--text-3); }
 .ruta-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ruta-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-13); font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
-.ruta-sub { font-size: var(--fs-12); color: var(--text-2); }
+.ruta-sub { font-size: var(--fs-12); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .ruta-sig { color: var(--accent); font-weight: 600; }
 .ruta-dep { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--fs-12); color: var(--text-2); }
 .ruta-dep > .icon { flex-shrink: 0; width: 13px; height: 13px; color: var(--st-index); }
@@ -130,3 +130,27 @@ dialog.modal.ruta-modal.is-hoja { height: 86vh; }
   .ruta-modal .spinner { animation-duration: 3s; }
   .ruta-rama-b > .icon, .ruta-min, .ruta-pasos li { transition: none; }
 }
+
+/* Hojas a mano: título editable, pasos escritos y añadir en cada rama */
+.ruta-titulo-fila { display: flex; align-items: center; gap: 4px; }
+.ruta-titulo-fila [data-r="titulo"] { color: var(--text-3); }
+.ruta-min-x.is-paso { color: var(--rama, var(--accent)); background: color-mix(in srgb, var(--rama, var(--accent)) 14%, transparent); }
+.ruta-anadir { display: flex; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2) calc(var(--sp-2) + 30px); }
+.ruta-anadir-t { flex: 1; min-width: 0; min-height: 36px; resize: none; field-sizing: content; max-height: 160px; font-size: var(--fs-13); }
+.ruta-anadir .btn { flex-shrink: 0; margin-top: 2px; }
+.ruta-anadir.is-loading { opacity: 0.6; pointer-events: none; }
+@media (max-width: 767px) { .ruta-anadir { padding-left: var(--sp-2); } }
+/* Un paso escrito a mano en el lienzo: en vez de miniatura, su número grande sobre el color de la rama */
+.rl-min-paso {
+  background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--rama) 34%, #181825), color-mix(in srgb, var(--rama) 10%, #181825));
+  color: var(--rama);
+}
+.rl-min-paso > .icon { place-self: start; width: 18px; height: 18px; margin: 10px; opacity: 0.85; }
+.rl-paso-n { place-self: center; font-size: 44px; font-weight: 750; line-height: 1; letter-spacing: -0.02em; color: color-mix(in srgb, var(--rama) 80%, #fff); }
+.is-paso.is-visto .rl-min-paso { filter: saturate(0.4) brightness(0.7); }
+.is-paso .rl-t { font-size: 13.5px; -webkit-line-clamp: 3; }
+/* Dependencias entre ramas: tenues; las del vídeo elegido o bajo el ratón, a la vista (board.js, `tablero.ruta-deps`) */
+.edge.is-dep { opacity: 0.16; transition: opacity var(--dur) var(--ease-out); }
+.edge.is-dep.is-dep-viva, .deps-todas .edge.is-dep, .edge.is-dep.is-selected { opacity: 1; }
+.edge.is-dep.is-dep-viva .edge-line { stroke-width: 3; }
+@media (prefers-reduced-motion: reduce) { .edge.is-dep { transition: none; } }

@@ -1,13 +1,12 @@
 {% extends "_layout.html" %}
 {% block head %}<link rel="stylesheet" href="{{ asset('/static/css/repaso.css') }}">{% endblock %}
 {% block title_icon %}{{ icon('layers') }}{% endblock %}
+{% block subtitle %}<span id="summary" aria-live="polite"></span>{% endblock %}
 {% block actions %}
 <a class="btn btn-primary" href="/?flashcards=1" id="btnReview">{{ icon('layers') }}<span>Repasar ahora</span></a>
 {% endblock %}
 {% block content %}
 <div class="repaso stack stack-lg">
-  <p class="review-line" id="summary" aria-live="polite"><span class="skeleton skeleton-line" style="width:60%"></span></p>
-
   <section class="panel review-panel" aria-labelledby="upHeading">
     <div class="panel-header"><h2 id="upHeading">Próximas 4 semanas</h2><span class="grow"></span><span class="tiny subtle hide-mobile">flashcards que vencen cada día</span></div>
     <div class="panel-body">

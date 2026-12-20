@@ -87,6 +87,37 @@ def test_crea_la_rutina_con_sus_pasos(client):
     assert r["sin_hora"] == []
 
 
+def test_formulario_con_eje_nombre_literal_y_duracion(client):
+    """El diálogo de Nueva rutina manda el nombre tal cual (sin leer días ni horas) y, sin pasos, la franja."""
+    r = client.post(
+        "/api/routines/rapida",
+        json={
+            "text": "gimnasio de mañana L 7",
+            "titulo_literal": True,
+            "repeat": {"freq": "weekly", "days": [0]},
+            "due_time": "18:00",
+            "duracion": 45,
+        },
+    ).json()
+    it = _items(client)[r["id"]]
+    assert (it["text"], it["due_time"], it["duration_min"]) == ("Gimnasio de mañana L 7", "18:00", 45)
+    assert it["repeat"] == {"freq": "weekly", "days": [0]}
+    r = client.post(
+        "/api/routines/rapida",
+        json={
+            "text": "tarde",
+            "titulo_literal": True,
+            "due_time": "16:00",
+            "pasos": "16:00-16:15 merendar\n16:15-17:00 estudiar",
+        },
+    ).json()
+    kids = sorted((i for i in _items(client).values() if i["parent_id"] == r["id"]), key=lambda i: i["due_time"])
+    assert [(k["text"], k["due_time"], k["duration_min"]) for k in kids] == [
+        ("Merendar", "16:00", 15),
+        ("Estudiar", "16:15", 45),
+    ]
+
+
 def test_mas_opciones_mandan_sobre_lo_escrito(client):
     r = client.post(
         "/api/routines/rapida",

@@ -7,7 +7,8 @@ Todo es local y determinista: ni IA ni red. Pistas, de más a menos fiable:
   2. Las series del título («Parte 2», «Cap. 3», «#4»): van seguidas y en la misma rama.
   3. Las palabras del título, comparadas con lo que ya tiene cada rama (la misma regla que propone categoría en el Baúl,
      app/categoria_baul.py): si no hay pista clara, no se adivina.
-  4. Temas que se repiten en los títulos de lo que sobra: la única pista en los canales sin listas.
+  4. Las categorías de tus notas que salen en varios títulos (muchas notas nacen de vídeos: es un tema que ya es tuyo).
+  5. Temas que se repiten en los títulos de lo que sobra: la única pista en los canales sin listas.
 Lo demás queda «Sin clasificar».
 
 Dependencias entre ramas (cada una guarda su motivo): la parte anterior de una serie, un título que habla del tema de otra
@@ -190,9 +191,12 @@ def incorporar(
     ramas: list[Rama],
     quitadas: set[str] | None = None,
     temas: bool = True,
+    categorias: list[str] | None = None,
 ) -> Resultado:
     """Coloca `nuevos` en las ramas que haya o en otras nuevas. `quitadas`: claves de ramas que borraste (no vuelven).
-    `temas`: buscar temas repetidos en lo que sobre (solo al importar por primera vez o al reclasificar)."""
+    `temas`: buscar temas repetidos en lo que sobre (solo al importar por primera vez o al reclasificar).
+    `categorias`: las de tus notas («Ciencia/Física/Cuántica»): un tema tuyo que sale en varios títulos es mejor rama
+    que una palabra repetida, así que va antes."""
     quitadas = quitadas or set()
     ramas = [Rama(r.nombre, list(r.claves), list(r.videos), r.id) for r in ramas]
     pendientes = [v for v in dict.fromkeys(nuevos) if v in videos]
@@ -206,6 +210,7 @@ def incorporar(
     pendientes = _por_series(pendientes, videos, ramas, quitadas)
     pendientes = _por_palabras(pendientes, videos, ramas)
     if temas:
+        pendientes = _por_categorias(pendientes, videos, ramas, quitadas, categorias or [])
         pendientes = _por_temas(pendientes, videos, ramas, quitadas)
         pendientes = _por_palabras(pendientes, videos, ramas)  # las ramas nuevas traen vocabulario
     pendientes.sort(key=lambda v: videos[v].publicado or 0)
@@ -318,6 +323,45 @@ _COMUNES = frozenset(
     should about explained explanation full part episode official shorts proyecto proyectos tutoriales casa crear usando
     inspire award""".split()  # noqa: SIM905
 )
+
+
+MIN_CATEGORIA = 2  # vídeos para que una categoría de tus notas sea rama (es un tema que ya es tuyo: basta con menos)
+
+
+def _por_categorias(
+    pendientes: list[str], videos: dict[str, Vid], ramas: list[Rama], quitadas: set[str], categorias: list[str]
+) -> list[str]:
+    """Cada parte de una categoría de las notas («Física», «Cuántica») cuyas palabras salgan todas en los títulos de al
+    menos MIN_CATEGORIA vídeos que quedan es una rama con su nombre. Las más concretas (más hondas, más palabras) van
+    antes; un nombre que salga en más de un tercio del canal no distingue nada y no cuenta."""
+    nombres: dict[frozenset[str], tuple[int, str]] = {}
+    for ruta in categorias:
+        partes = [x.strip() for x in str(ruta).split("/") if x.strip()]
+        for hondo, nombre in enumerate(partes):
+            raices = frozenset(_raiz(p) for p in texto.palabras(nombre, 4) if p not in _COMUNES)
+            if raices and (raices not in nombres or nombres[raices][0] < hondo):
+                nombres[raices] = (hondo, nombre)
+    if not nombres:
+        return pendientes
+    raices_de = {v: {_raiz(p) for p in texto.palabras(videos[v].titulo, 4)} for v in pendientes}
+    tope = max(MIN_CATEGORIA * 2, len(videos) // 3)
+    en_canal = Counter(_raiz(p) for v in videos.values() for p in set(texto.palabras(v.titulo, 4)))
+    quedan = list(pendientes)
+    for raices, (_, nombre) in sorted(nombres.items(), key=lambda x: (-x[1][0], -len(x[0]), x[1][1])):
+        clave = "nota:" + "+".join(sorted(raices))
+        if clave in quitadas or any(en_canal[r] > tope for r in raices):
+            continue
+        suyos = [v for v in quedan if raices <= raices_de[v]]
+        if len(suyos) < MIN_CATEGORIA:
+            continue
+        ya = next((r for r in ramas if clave in r.claves), None)
+        suyos.sort(key=lambda v: videos[v].publicado or 0)
+        if ya:
+            ya.videos += suyos
+        else:
+            ramas.append(Rama(_limpia_nombre(nombre), [clave], suyos))
+        quedan = [v for v in quedan if v not in set(suyos)]
+    return quedan
 
 
 def _por_temas(pendientes: list[str], videos: dict[str, Vid], ramas: list[Rama], quitadas: set[str]) -> list[str]:

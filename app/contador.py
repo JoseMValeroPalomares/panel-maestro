@@ -3,7 +3,8 @@ Contador en marcha (P-2): «empezar» una tarea, un paso, una rutina o una activ
 
     GET  /api/contador                      la sesión activa (o null) + `ahora` (hora del servidor) + `reciente`
                                             (la que se cerró sola a medianoche, para avisar una vez)
-    POST /api/contador/empezar              {item_id} o {titulo}; con `prevista_min` opcional. Si había otra activa
+    POST /api/contador/empezar              {item_id} o {titulo} (con `asignatura_id`: estudio de esa asignatura);
+                                            con `prevista_min` opcional. Si había otra activa
                                             se cierra («cambio»); si es la misma y está en pausa, sigue
     POST /api/contador/pausar | seguir | quitar | completar     (completar marca el elemento hecho)
     POST /api/contador/recuperar            tras una pausa automática (sin señal): cuenta también ese hueco
@@ -76,6 +77,8 @@ class EmpezarIn(BaseModel):
     titulo: str | None = Field(default=None, max_length=200)
     prevista_min: int | None = Field(default=None, ge=1, le=1440)
     pomodoro: PomodoroIn | None = None
+    # Actividad libre de una asignatura («Estudiar GABD», desde el reto): cuenta como estudio de esa asignatura
+    asignatura_id: int | None = Field(default=None, ge=1)
 
 
 class CompletarIn(BaseModel):
@@ -264,6 +267,10 @@ def empezar(data: EmpezarIn, now: float | None = None) -> dict:
                 "prevista_min": None,
             }
         )
+        if not data.item_id and data.asignatura_id:
+            if not conn.execute("SELECT 1 FROM asignaturas WHERE id=?", (data.asignatura_id,)).fetchone():
+                raise HTTPException(status_code=404, detail="Esa asignatura ya no existe")
+            nueva["contexto"], nueva["asignatura_id"] = "universidad", data.asignatura_id
         if data.prevista_min:
             nueva["prevista_min"] = data.prevista_min
         _cambio()

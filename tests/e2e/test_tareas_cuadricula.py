@@ -153,7 +153,7 @@ def test_la_tecla_r_no_molesta(page, server, api, celdas):
     # con un diálogo abierto
     page.locator("body").click(position={"x": 700, "y": 880})
     page.keyboard.press("?")
-    page.locator(".keys-help", has_text="Cambiar entre lista y cuadrícula").wait_for()
+    page.locator(".keys-help", has_text="Cambiar entre lista, cuadrícula y mapa").wait_for()
     page.keyboard.press("r")
     assert not matrix(page)
     page.keyboard.press("Escape")
@@ -193,7 +193,7 @@ def test_marcar_un_paso_no_mueve_el_scroll_de_la_tarjeta(page, server, api, celd
 
 @pytest.mark.parametrize("width", [1280, 1000])
 def test_el_editor_cabe_en_la_tarjeta_mas_estrecha(page, server, api, celdas, width):
-    """Tarea, paso y rutina: nada se sale ni queda recortado, tampoco con la columna más estrecha."""
+    """Tarea y paso: nada se sale ni queda recortado, tampoco con la columna más estrecha."""
     rutina = api.post(
         "/api/items", json={"text": "Rutina de prueba", "type": "rutina", "repeat": {"freq": "daily"}}
     ).json()["id"]
@@ -206,7 +206,8 @@ def test_el_editor_cabe_en_la_tarjeta_mas_estrecha(page, server, api, celdas, wi
         return [...form.querySelectorAll('input:not([type=checkbox]), select, textarea, button, .day-option')].filter((el) => el.offsetParent)
           .every((el) => { const r = el.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1; });
     }"""
-    for item, text in ((celdas[2], "Celda C"), (paso, "Paso de A"), (rutina, "Rutina de prueba")):
+    # las rutinas ya no salen en Tareas (tienen su página): quedan tarea y paso
+    for item, text in ((celdas[2], "Celda C"), (paso, "Paso de A")):
         page.locator(f'.il-item[data-id="{item}"] > .il-row [data-act=edit-text]').dblclick()
         form = page.locator(f'.il-editor[data-edit="{item}"]')
         form.wait_for()
@@ -577,6 +578,7 @@ def test_copiar_desde_al_lado_del_check(page, server, api, celdas):
 
 
 def test_el_editor_es_compacto_y_guarda_todo(page, server, api, celdas):
+    cat = api.post("/api/secciones", json={"nombre": f"Compacta {celdas[2]}"}).json()
     page.goto(f"{server}/tareas")
     item = celdas[2]
     page.locator(f'.il-item[data-id="{item}"] > .il-row [data-act=edit-text]').dblclick()
@@ -587,7 +589,7 @@ def test_el_editor_es_compacto_y_guarda_todo(page, server, api, celdas):
         "(l) => new Set(l.map((e) => Math.round(e.getBoundingClientRect().top))).size"
     )
     assert tops <= 2
-    form.locator("[name=category]").fill("Compacta")
+    form.locator("[name=seccion_id]").select_option(label=cat["nombre"])
     form.locator("[name=priority]").select_option(index=1)
     form.locator("[name=due_date]").fill("2030-05-06")
     form.locator("[name=due_time]").fill("10:30")
@@ -596,11 +598,29 @@ def test_el_editor_es_compacto_y_guarda_todo(page, server, api, celdas):
     with page.expect_response(lambda r: f"/api/items/{item}" in r.url and r.request.method == "PATCH"):
         form.locator("[type=submit]").click()
     it = next(i for i in api.get("/api/items").json()["items"] if i["id"] == item)
-    assert (it["category"], it["due_date"], it["due_time"], it["duration_min"], it["details"]) == (
-        "Compacta",
+    api.delete(f"/api/secciones/{cat['id']}")
+    assert (it["seccion_id"], it["due_date"], it["due_time"], it["duration_min"], it["details"]) == (
+        cat["id"],
         "2030-05-06",
         "10:30",
         45,
         "Una nota",
     )
     assert it["priority"]
+
+
+def test_editor_de_lista_sin_desbordamiento_en_movil(browser, server, celdas):
+    contexto = browser.new_context(viewport={"width": 320, "height": 812}, has_touch=True, is_mobile=True)
+    try:
+        page = contexto.new_page()
+        page.goto(f"{server}/tareas")
+        item = celdas[2]
+        page.locator(f'.il-item[data-id="{item}"] > .il-row [data-act=edit-text]').dblclick()
+        editor = page.locator(f'.il-editor[data-edit="{item}"]')
+        editor.wait_for()
+        for ancho in (320, 375, 767):
+            page.set_viewport_size({"width": ancho, "height": 812})
+            assert page.locator(".page-body").evaluate("e => e.scrollWidth <= e.clientWidth")
+            assert editor.evaluate("e => e.offsetWidth >= e.closest('.il-item').clientWidth - 32")
+    finally:
+        contexto.close()

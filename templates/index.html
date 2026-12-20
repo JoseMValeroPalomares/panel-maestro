@@ -12,7 +12,7 @@
     <h1>Notas</h1>
   </div>
   <div class="page-actions">
-    <button type="button" class="btn btn-ghost" data-call="quickRecall" title="Abrir una nota al azar para repasar">{{ icon('shuffle') }}<span class="hide-mobile">Repasar</span></button>
+    <button type="button" class="btn btn-ghost" data-call="quickRecall" title="Repasar una nota al azar: primero la recuerdas sin mirar">{{ icon('shuffle') }}<span class="hide-mobile">Repasar</span></button>
     <button type="button" class="btn btn-ghost" data-call="openFlashcardsModal" title="Repaso de flashcards">
       {{ icon('layers') }}<span class="hide-mobile">Flashcards</span><span id="fcDueBadge" class="badge badge-accent" hidden></span>
     </button>
@@ -65,6 +65,7 @@
           <button type="button" id="modeBtnRead" data-call="setMode" data-args='["read"]' aria-pressed="true">{{ icon('book-open', 'icon-sm') }}<span class="hide-mobile">Lectura</span><span class="sr-only show-mobile">Lectura</span></button>
           <button type="button" id="modeBtnEdit" data-call="setMode" data-args='["edit"]' aria-pressed="false">{{ icon('pencil', 'icon-sm') }}<span class="hide-mobile">Edición</span><span class="sr-only show-mobile">Edición</span></button>
         </div>
+        <button type="button" class="btn btn-ghost btn-icon" id="recallBtn" data-call="recordarNota" aria-label="Recordar sin mirar" title="Recordar sin mirar: escribe lo que recuerdas y compáralo con la nota">{{ icon('brain') }}</button>
         <button type="button" class="btn btn-ghost btn-icon" id="formatBtn" data-call="darFormato" aria-label="Dar formato" title="Dar formato: títulos, listas, negritas… sin IA (Ctrl+Mayús+F)">{{ icon('wand-sparkles') }}</button>
         <button type="button" class="btn btn-ghost btn-icon" id="aiBtn" data-call="openAiCorrect" aria-label="Corregir con IA" title="Corregir con IA">{{ icon('sparkles') }}</button>
         <button type="button" class="btn btn-ghost btn-icon" id="aiPromptBtn" data-call="copyAiPrompt" aria-label="Copiar prompt y nota para pegar en una IA" title="Copiar prompt + nota para ChatGPT, Claude o Gemini">{{ icon('copy') }}</button>

@@ -8,7 +8,7 @@ import pytest
 
 @pytest.fixture()
 def proyecto(api):
-    api.put("/api/prefs/proyecto.vista-tareas", json={"value": "esquema"})
+    api.put("/api/prefs/proyecto.vista-tareas", json={"value": "versiones"})
     p = api.post("/api/proyectos", json={"nombre": f"Rejilla E2E {uuid.uuid4().hex[:5]}"}).json()
     ids = [
         api.post("/api/items", json={"text": f"Pieza {n}", "type": "tarea", "proyecto_id": p["id"]}).json()["id"]
@@ -22,13 +22,17 @@ def proyecto(api):
 
 def test_proyecto_r_recorre_los_modos(page, server, api, proyecto):
     page.goto(f"{server}/proyectos/{proyecto['slug']}")
-    page.locator("[data-mode=esquema][aria-pressed=true]").wait_for()
+    page.locator("[data-mode=versiones][aria-pressed=true]").wait_for()
     page.evaluate("document.activeElement.blur()")
     page.keyboard.press("r")
     cards = page.locator("#pjTasks .il-list > .il-item")
     cards.first.wait_for()
     assert cards.count() == 3
-    assert page.locator("#pjTasks .il-group h2").all_inner_texts() == ["Tareas"]  # sin notas, rutinas ni eventos
+    # solo el grupo de tareas (sin notas, rutinas ni eventos) y sin cabecera: el bloque de debajo ya dice «Tareas»
+    assert page.locator("#pjTasks .il-group").count() == 1
+    assert page.locator("#pjTasks .il-group.is-sin-cabecera h2").count() == 0
+    # «Recolocar» solo con la cuadrícula
+    assert page.locator("[data-recolocar]").is_visible()
     # Mide las dos tarjetas en el mismo fotograma durante la transición de vista.
     a, b = cards.evaluate_all("els => els.slice(0, 2).map(el => el.getBoundingClientRect().toJSON())")
     assert a["y"] == b["y"] and b["x"] > a["x"]  # una al lado de la otra
@@ -46,15 +50,15 @@ def test_proyecto_r_recorre_los_modos(page, server, api, proyecto):
     tid = first.get_attribute("data-id")
     assert page.evaluate(f"Prefs.get('tareas-sizes')['{tid}'].w") == 15  # de media en media columna
 
-    # R sigue la rueda (Esquema → Cuadrícula → Por versión → Tablero → Tabla → Cronología) y Mayús + R vuelve
+    # R sigue la rueda (Por versión → Cuadrícula → Tablero → Tabla → Cronología → Mapa) y Mayús + R vuelve
     page.evaluate("document.activeElement.blur()")
-    for modo in ("versiones", "columnas", "lista", "cronologia", "esquema"):
+    for modo in ("columnas", "lista", "cronologia", "mapa", "versiones"):
         page.keyboard.press("r")
         page.locator(f"[data-mode={modo}][aria-pressed=true]").wait_for()
     page.keyboard.press("Shift+R")
-    page.locator("[data-mode=cronologia][aria-pressed=true]").wait_for()
+    page.locator("[data-mode=mapa][aria-pressed=true]").wait_for()
     page.keyboard.press("Shift+R")
-    page.locator("[data-mode=lista][aria-pressed=true]").wait_for()
+    page.locator("[data-mode=cronologia][aria-pressed=true]").wait_for()
 
 
 def test_economia_colocar_paneles(page, server, api):
@@ -89,5 +93,7 @@ def test_economia_colocar_paneles(page, server, api):
     page.wait_for_function("document.querySelectorAll('#ecRejilla > section').length === 7")  # se recuerda
     page.click("#ecColocar")
     page.wait_for_function("document.querySelectorAll('#ecRejilla > section').length === 0")
-    assert page.locator(".ec-col [data-rj-mover], .ec-col .rj-asa").count() == 0  # vuelve limpio a sus columnas
+    assert page.locator(".ec-grid [data-rj-mover], .ec-grid .rj-asa").count() == 0  # vuelve limpio a sus columnas
     assert page.locator(".ec-col > [data-panel=dinero]").count() == 1
+    assert page.locator(".ec-col > [data-panel=mes] + [data-panel=deseos]").count() == 1
+    assert page.locator(".ec-grid > [data-panel=facturas] + [data-panel=movimientos]").count() == 1

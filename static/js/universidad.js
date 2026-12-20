@@ -26,7 +26,8 @@
   let R = { clases_hoy: [], proximas: [], medias: {} };
   // asigFilter = la asignatura abierta (0 = portada con todas)
   let asigFilter = Number(new URLSearchParams(location.search).get('asignatura')) || 0;
-  let tab = asigFilter ? 'temas' : 'asignaturas', estado = '', q = '';
+  const inicial = () => asigFilter ? 'temas' : 'entregas';
+  let tab = inicial(), estado = '', q = '';
   let itemView = null;
   // Documentos y ejercicios de la asignatura abierta (y el plan de «Organizar», para avisar de lo que se puede repartir)
   let A = { id: 0, archivos: [], ejercicios: [], plan: null };
@@ -48,15 +49,16 @@
   /* ---------- Carga ---------- */
   async function load() {
     try {
-      [V, R] = await Promise.all([api('/api/uni', { quiet: true }), api('/api/uni/resumen', { quiet: true })]);
+      [V, R] = await Promise.all([api('/api/uni?con_entregas=true', { quiet: true }), api('/api/uni/resumen', { quiet: true })]);
     } catch {
       showState($('uniContent'), loadFailed('No se pudo cargar Universidad', true), load);
       return;
     }
-    if (asigFilter && !asig(asigFilter)) { asigFilter = 0; tab = 'asignaturas'; }
+    if (asigFilter && !asig(asigFilter)) { asigFilter = 0; tab = inicial(); }
     renderSummary();
     renderFrame();
     if (asigFilter && temasTab()) await loadAsig();
+    else A = { id: 0, archivos: [], ejercicios: [], plan: null };
     render();
   }
   // Documentos y ejercicios de la asignatura abierta; el plan de Organizar se pide aparte (lee la carpeta)
@@ -66,10 +68,17 @@
       const [ar, ej] = await Promise.all([api(`/api/uni/asignaturas/${id}/archivos`, { quiet: true }), api(`/api/uni/ejercicios?asignatura=${id}`, { quiet: true })]);
       if (id !== asigFilter) return;
       A = { id, archivos: ar.archivos, ejercicios: ej.ejercicios, plan: null };
-    } catch { A = { id, archivos: [], ejercicios: [], plan: null }; }
+    } catch { if (id !== asigFilter) return; A = { id, archivos: [], ejercicios: [], plan: null }; }
     const a = asig(id);
     if (a?.carpeta_estado === 'vinculada') {  // cada vez: lo que cambie en el disco o aquí se ve enseguida
-      api(`/api/uni/asignaturas/${id}/organizar`, { quiet: true }).then((p) => { if (asigFilter === id) { A.plan = p; renderAsigHead(); } }).catch(() => {});
+      const actual = A;
+      api(`/api/uni/asignaturas/${id}/organizar`, { quiet: true }).then(p => {
+        if (asigFilter !== id || A !== actual) return;
+        A.plan = p;
+        renderAsigHead();
+        const bloque = $('uniContent').querySelector('.uni-documentos');
+        if (bloque) bloque.outerHTML = documentosPanel(a);
+      }).catch(() => {});
     }
   }
   onDataChange(/^\/api\/(uni|items|calendar|notes)/, () => { clearTimeout(load.t); load.t = setTimeout(load, 300); });
@@ -94,7 +103,7 @@
   /* ---------- Marco: portada (todas las asignaturas) o una asignatura ---------- */
   function renderFrame() {
     const a = asigFilter ? asig(asigFilter) : null;
-    if (!tabs().some(([k]) => k === tab)) tab = tabs()[0][0];
+    if (!tabs().some(([k]) => k === tab)) tab = inicial();
     $('uniHeading').textContent = a ? a.nombre : 'Universidad';
     document.title = `${a ? a.nombre : 'Universidad'} · Panel`;
     $('uniBack').hidden = !a;
@@ -105,7 +114,8 @@
     const proximas = (R.proximas || []).filter((e) => !a || e.asignatura === a.codigo).length;
     $('uniTabs').innerHTML = tabs().map(([k, l, ic]) => `<button type="button" class="main-tab" role="tab" id="uni-tab-${k}" data-tab="${k}" aria-selected="${k === tab}" aria-controls="uniContent" tabindex="${k === tab ? 0 : -1}">${icon(ic, 'icon-sm')}${l}${k === 'entregas' && proximas ? ` <span class="badge">${proximas}</span>` : ''}${k === 'practicas' ? countBadge(a, 'practicas') : k === 'temas' ? countBadge(a, 'temas') : ''}</button>`).join('');
     $('uniContent').setAttribute('aria-labelledby', `uni-tab-${tab}`);
-    $('uniEstado').hidden = !temasTab();
+    $('uniEstado').parentElement.hidden = !temasTab();
+    $('uniAltaTema').textContent = tab === 'practicas' ? 'Añadir práctica' : 'Añadir tema';
   }
   const countBadge = (a, cual) => {
     const n = V.temas.filter((t) => t.asignatura_id === a?.id && (cual === 'practicas' ? t.grupo === 'practicas' : t.grupo !== 'practicas')).length;
@@ -152,15 +162,17 @@
     const u = new URL(location.href);
     u.search = '';
     if (asigFilter) u.searchParams.set('asignatura', asigFilter);
-    if (tab !== tabs()[0][0]) u.searchParams.set('pestana', tab);
+    if (!asigFilter || tab !== inicial()) u.searchParams.set('pestana', tab);
     history[push ? 'pushState' : 'replaceState'](null, '', u);
   }
   function storedTab() {
-    const t = Prefs.get(asigFilter ? TAB_KEY : HOME_TAB_KEY, tabs()[0][0]);
-    return tabs().some(([k]) => k === t) ? t : tabs()[0][0];
+    const t = Prefs.get(asigFilter ? TAB_KEY : HOME_TAB_KEY, inicial());
+    return tabs().some(([k]) => k === t) ? t : inicial();
   }
   async function openAsig(id, { push = true, tema = null, pestana = null } = {}) {
     asigFilter = id;
+    estado = '';
+    $('uniEstado').querySelectorAll('[data-estado]').forEach(b => b.setAttribute('aria-pressed', String(!b.dataset.estado)));
     tab = pestana && tabs().some(([k]) => k === pestana) ? pestana : storedTab();
     if (tema) { const t = V.temas.find((x) => x.id === tema); if (t) tab = t.grupo === 'practicas' ? 'practicas' : 'temas'; }
     q = '';
@@ -176,7 +188,7 @@
       const set = folded();
       if (set.delete(tema)) Prefs.set(FOLD_KEY, [...set]);
       requestAnimationFrame(() => { const el = document.querySelector(`.uni-ts[data-id="${tema}"]`); if (el) { el.hidden = false; el.scrollIntoView({ block: 'start', behavior: 'smooth' }); el.querySelector('.uni-ts-toggle')?.focus({ preventScroll: true }); } });
-    } else window.scrollTo(0, 0);
+    } else document.querySelector('.page-body').scrollTop = 0;
   }
   window.addEventListener('popstate', () => {
     const p = new URLSearchParams(location.search);
@@ -188,6 +200,7 @@
     openAsig(0);
   });
 
+  $('uniAltaTema').addEventListener('click', () => addTema(asigFilter, tab === 'practicas' ? 'practicas' : 'teoria'));
   $('uniEstado').addEventListener('click', (e) => {
     const b = e.target.closest('[data-estado]');
     if (!b) return;
@@ -288,26 +301,73 @@
   }
 
   /* ---------- Una asignatura: cada tema con sus documentos (cuadrados) y sus ejercicios ---------- */
+  function anillo(n, total) {
+    const pct = total ? Math.round(100 * n / total) : 0;
+    return `<span class="uni-anillo" aria-hidden="true" style="--avance:${pct}%"></span>`;
+  }
+
+  function documentosPanel(a) {
+    const n = V.temas.filter(t => t.asignatura_id === a.id).reduce((s, t) => s + (t.archivos || 0), 0);
+    const sinTema = A.id === a.id ? A.plan?.sin_tema : null;
+    return `<section class="panel uni-resumen uni-documentos">
+      <h3>${icon('folder', 'icon-sm')}Documentos</h3>
+      <p class="small muted">${plural(n, 'documento')} en temas y prácticas</p>
+      ${sinTema ? `<p class="small">${plural(sinTema, 'documento')} sin clasificar</p>` : ''}
+      <button type="button" class="btn btn-sm" data-organizar="${a.id}">Organizar documentos</button>
+    </section>`;
+  }
+
+  function resumenTemas(a, temas) {
+    const actuales = temas.filter(t => !t.falta);
+    const cuenta = key => actuales.filter(t => t.estado === key).length;
+    const repasados = cuenta('repasado');
+    const pendientes = a.ejercicios - a.ejercicios_hechos;
+    return `<aside class="uni-lateral" aria-label="Resumen de la asignatura">
+      <section class="panel uni-resumen">
+        <h3>${icon('circle-check', 'icon-sm')}Progreso de ${tab === 'practicas' ? 'prácticas' : 'temas'}</h3>
+        <div class="row">${anillo(repasados, actuales.length)}<strong class="tabular">${repasados} de ${actuales.length}</strong></div>
+        ${Object.entries(ESTADOS).map(([k, e]) => `<div class="small">
+          <div class="row"><span class="grow">${e.label}</span><span class="tabular">${cuenta(k)}</span></div>
+          <span class="uni-bar" aria-hidden="true"><span style="width:${100 * cuenta(k) / (actuales.length || 1)}%"></span></span></div>`).join('')}
+      </section>
+      ${documentosPanel(a)}
+      <section class="panel uni-resumen">
+        <h3>${icon('notebook-pen', 'icon-sm')}Ejercicios y apuntes</h3>
+        <button type="button" class="btn btn-sm" data-goto-tab="ejercicios">${plural(pendientes, 'ejercicio pendiente', 'ejercicios pendientes')}</button>
+        <button type="button" class="btn btn-sm" data-class-note="${a.id}">Crear nota de clase</button>
+        <button type="button" class="link-btn" data-goto-tab="cuaderno">Abrir el cuaderno</button>
+      </section>
+    </aside>`;
+  }
+
   function temasHTML() {
     const a = asig(asigFilter);
     const practicas = tab === 'practicas';
-    const delGrupo = V.temas.filter((t) => t.asignatura_id === a.id && (practicas ? t.grupo === 'practicas' : t.grupo !== 'practicas'));
+    const delGrupo = V.temas.filter(t => t.asignatura_id === a.id && (practicas ? t.grupo === 'practicas' : t.grupo !== 'practicas'));
     const nq = norm(q);
-    const vis = delGrupo.filter((t) => (!estado || t.estado === estado)
-      && (!nq || norm(`${t.titulo} ${t.nombre || ''} ${A.archivos.filter((f) => f.tema_id === t.id).map((f) => f.nombre).join(' ')}`).includes(nq)));
-    const que = practicas ? 'Práctica' : 'Tema';
-    const pie = `<div class="uni-tfoot"><button type="button" class="btn btn-ghost btn-sm" data-add-tema="${a.id}" data-grupo="${practicas ? 'practicas' : 'teoria'}">${icon('plus', 'icon-sm')}${que} a mano</button>
-      <button type="button" class="btn btn-ghost btn-sm" data-organizar="${a.id}">${icon('folder-input', 'icon-sm')}Organizar documentos</button></div>`;
-    if (!delGrupo.length) {
-      return `${emptyState({ iconName: practicas ? 'flask-conical' : 'book-open', title: practicas ? 'Sin prácticas' : 'Sin temas', compact: true,
-        text: practicas ? 'Las carpetas como «Práctica 2» o «pr2» y los PDF «práctica3.pdf» salen aquí al confirmar los temas de la carpeta. También puedes crear una a mano y añadirle documentos.'
-          : 'Las subcarpetas y documentos de la carpeta salen aquí al confirmarlos (los «Tema 3 – primera parte» y «segunda parte» se juntan solos). También puedes crear uno a mano y añadirle documentos.' })}${pie}`;
+    const vis = delGrupo.filter(t => (!estado || t.estado === estado)
+      && (!nq || norm([t.titulo, t.nombre, ...A.archivos.filter(f => f.tema_id === t.id).map(f => f.nombre),
+        ...A.ejercicios.filter(e => e.temas.includes(t.id)).map(e => e.titulo)].join(' ')).includes(nq)));
+    function seccion(repasado) {
+      const lista = vis.filter(t => (t.estado === 'repasado') === repasado);
+      if (!lista.length) return '';
+      const grupos = Object.keys(GRUPOS).filter(g => lista.some(t => t.grupo === g));
+      const titulo = practicas ? (repasado ? 'Prácticas repasadas' : 'Prácticas por estudiar') :
+        (repasado ? 'Temas repasados' : 'Temas en curso y por estudiar');
+      return `<section class="uni-bloque${repasado ? ' is-repasado' : ''}">
+        <h2>${titulo} <span class="count">${lista.length}</span></h2>
+        ${grupos.map(g => `${grupos.length > 1 ? `<h3 class="uni-group-title">${GRUPOS[g]}</h3>` : ''}
+          <div class="uni-tsecs" data-grupo="${g}" aria-label="${esc(a.codigo)} · ${GRUPOS[g]} · ${titulo}">
+            ${lista.filter(t => t.grupo === g).map(temaSection).join('')}</div>`).join('')}
+        </section>`;
     }
-    if (!vis.length) return emptyState({ iconName: 'search', title: 'Sin resultados', text: 'Prueba con otra búsqueda o quita el filtro de estado.', compact: true });
-    const grupos = practicas ? [['practicas', vis]] : [['teoria', vis.filter((t) => t.grupo === 'teoria')], ['otros', vis.filter((t) => t.grupo === 'otros')]];
-    const conTitulo = grupos.filter(([, l]) => l.length).length > 1;
-    return `<div class="uni-tlist">${grupos.filter(([, l]) => l.length).map(([g, l]) => `${conTitulo ? `<h2 class="uni-group-title">${GRUPOS[g]} <span class="count">${l.length}</span></h2>` : ''}
-      <div class="uni-tsecs" data-grupo="${g}" aria-label="${esc(a.codigo)} · ${GRUPOS[g]}">${l.map(temaSection).join('')}</div>`).join('')}</div>${pie}`;
+    const vacio = !delGrupo.length ? emptyState({ iconName: practicas ? 'flask-conical' : 'book-open',
+      title: practicas ? 'Sin prácticas' : 'Sin temas', compact: true,
+      text: 'Confirma los documentos de la carpeta o añade el primero a mano.' })
+      : !vis.length ? emptyState({ iconName: 'search', title: 'Sin resultados', text: 'Prueba con otra búsqueda o quita el filtro de estado.', compact: true }) : '';
+    return `<div class="uni-disposicion"><div class="uni-tlist">
+      ${vacio}${seccion(false)}${seccion(true)}</div>
+      ${resumenTemas(a, delGrupo)}</div>`;
   }
 
   function temaSection(t) {
@@ -368,9 +428,10 @@
     content.querySelectorAll('.uni-tsecs').forEach((list) => {
       Sortable.create(list, {
         group: `uni-temas-${asigFilter}`, items: '.uni-ts', handle: '[data-drag-handle]', label: list.getAttribute('aria-label'),
-        id: (el) => Number(el.dataset.id), data: { grupo: list.dataset.grupo },
+        id: (el) => Number(el.dataset.id), data: { grupo: list.dataset.grupo, repasado: !!list.closest('.is-repasado') },
         onDrop: async (ctx) => {
           const body = { before_id: ctx.beforeId ? Number(ctx.beforeId) : 0 };
+          if (ctx.to.data.repasado !== ctx.from.data.repasado) body.estado = ctx.to.data.repasado ? 'repasado' : 'estudiando';
           if (ctx.to.data.grupo !== ctx.from.data.grupo) body.grupo = ctx.to.data.grupo;
           await api(`/api/uni/temas/${ctx.id}`, { method: 'PATCH', quiet: true, body });
           load();
@@ -425,13 +486,19 @@
     if (d.asigEdit) return openAsigDialog(asig(Number(d.asigEdit)));
     if (d.propuesta) return UniTemas.openPropuesta(asig(Number(d.propuesta)));
     if (d.classNote) return classNote(Number(d.classNote));
-    if (d.addTema) return addTema(Number(d.addTema), d.grupo);
     if (d.temaNota) return temaNota(Number(d.temaNota), t);
     if (d.estadoBtn) {
       const tema = V.temas.find((x) => x.id === Number(d.estadoBtn));
-      tema.estado = NEXT[tema.estado];
-      render();
-      await api(`/api/uni/temas/${tema.id}`, { method: 'PATCH', quiet: true, body: { estado: tema.estado } });
+      t.disabled = true;
+      const siguiente = NEXT[tema.estado];
+      try {
+        await api(`/api/uni/temas/${tema.id}`, { method: 'PATCH', body: { estado: siguiente } });
+        tema.estado = siguiente;
+        if (asigFilter !== tema.asignatura_id || !temasTab()) return;
+        renderAsigHead();
+        render();
+        (document.querySelector(`[data-estado-btn="${tema.id}"]`) || $('uniEstado').querySelector('[aria-pressed=true]')).focus({ preventScroll: true });
+      } finally { t.disabled = false; }
       return;
     }
     if (d.asigMenu) return asigMenu(t, asig(Number(d.asigMenu)));
@@ -599,53 +666,114 @@
   });
 
   /* ---------- Entregas y exámenes ---------- */
-  async function renderEntregas(content) {
-    const list = activas().filter((a) => !asigFilter || a.id === asigFilter);
-    content.innerHTML = '<span class="skeleton skeleton-card"></span>';
-    const datos = await Promise.all(list.map((a) => api(`/api/uni/asignaturas/${a.id}/entregas`, { quiet: true }).then((r) => [a, r]).catch(() => [a, { entregas: [], media: null }])));
-    if (tab !== 'entregas') return;
-    const hoy = new Date().toISOString().slice(0, 10);
-    content.innerHTML = `<div class="row uni-toolbar"><button type="button" class="btn btn-tinted btn-sm" data-new-entrega>${icon('plus', 'icon-sm')}Entrega o examen</button>
-      <span class="tiny muted">Las entregas son tareas; los exámenes, eventos del calendario. Aquí se ven juntos.</span></div>`
-      + datos.map(([a, r]) => {
-        const items = r.entregas.filter((x) => x.tipo !== 'tarea' || x.fecha);
-        return `<section class="uni-subject" style="--subj:${color(a)}"><h2 class="cat-header"><span class="dot" style="background:${color(a)}"></span><span class="uni-code">${esc(a.codigo)}</span><span class="uni-name">${esc(a.nombre)}</span><span class="count">${items.length}</span>
-            ${r.media ? `<span class="grow"></span><span class="small tabular uni-media" title="Media ponderada de lo que ya tiene nota">${icon('star', 'icon-sm')}Media ${String(r.media.media).replace('.', ',')} · ${r.media.peso_evaluado} % evaluado</span>` : ''}</h2>
-          ${items.length ? `<ul class="list uni-entregas">${items.map((x) => {
-            const dias = x.fecha ? Math.round((new Date(x.fecha + 'T00:00') - new Date(hoy + 'T00:00')) / 864e5) : null;
-            return `<li class="list-row${x.hecho ? ' is-done' : ''}" data-origen="${x.origen}" data-id="${x.id}">
-              ${x.origen === 'tarea' ? `<button type="button" class="card-check small-check${x.hecho ? ' done' : ''}" data-ent-done role="checkbox" aria-checked="${x.hecho}" aria-label="${x.hecho ? 'Volver a pendiente' : 'Hecha'}: ${esc(x.titulo)}">${icon('check', 'icon-sm')}</button>` : `<span class="uni-ev-ico" aria-hidden="true">${icon(x.tipo === 'examen' ? 'triangle-alert' : 'calendar', 'icon-sm')}</span>`}
-              <span class="row-main"><span class="row-title">${esc(sinSigla(x.titulo, a.codigo))}</span>
-                <span class="row-sub">${x.fecha ? `${fmtDay(x.fecha)}${x.hora ? ` · ${x.hora}` : ''}` : 'sin fecha'}${x.temas?.length ? ` · ${plural(x.temas.length, 'tema')}` : ''}</span></span>
-              <span class="tag${x.tipo === 'examen' ? ' uni-exam' : ''}">${x.tipo === 'examen' ? 'Examen' : x.tipo === 'entrega' ? 'Entrega' : 'Tarea'}</span>
-              ${dias !== null && !x.hecho ? `<span class="tiny tabular uni-count${dias <= 2 ? ' is-soon' : ''}">${countdown(dias)}</span>` : ''}
-              <span class="tiny tabular muted" title="Peso en la nota final">${x.peso ? `${String(x.peso).replace('.', ',')} %` : ''}</span>
-              <span class="tiny tabular uni-nota" title="Nota obtenida">${x.nota !== null && x.nota !== undefined ? String(x.nota).replace('.', ',') : ''}</span>
-              <button type="button" class="btn btn-ghost btn-icon btn-sm" data-ent-edit aria-label="Editar «${esc(x.titulo)}»" title="Editar o borrar">${icon('pencil', 'icon-sm')}</button></li>`;
-          }).join('')}</ul>` : '<p class="small muted uni-hint">Nada todavía.</p>'}</section>`;
-      }).join('');
-    content.querySelector('[data-new-entrega]').addEventListener('click', newEntrega);
-    content.querySelectorAll('[data-ent-done]').forEach((b) => b.addEventListener('click', async () => {
+  const decimal = n => String(n).replace('.', ',');
+  const tipoEntrega = x => x.tipo === 'examen' ? 'Examen' : x.tipo === 'entrega' ? 'Entrega' : 'Tarea';
+  const fechaEntrega = x => x.fecha ? fmtDay(x.fecha) + (x.hora ? ' · ' + x.hora : '') : 'Sin fecha';
+  const mediaTexto = m => m ? `Media ${decimal(m.media)} · ${decimal(m.peso_evaluado)} % evaluado` : 'Sin media ponderada';
+  const diaLocal = () => R.hoy || new Date().toLocaleDateString('sv-SE');
+  function filasEntregas(a, lista) {
+    if (!lista.length) return '<p class="small muted uni-hint">Nada todavía.</p>';
+    const hoy = diaLocal();
+    return `<ul class="uni-entregas">${lista.map(x => {
+      const dias = x.fecha ? Math.round((new Date(x.fecha + 'T12:00') - new Date(hoy + 'T12:00')) / 864e5) : null;
+      const meta = [fechaEntrega(x), x.temas?.length && plural(x.temas.length, 'tema'),
+        x.peso != null && `Peso ${decimal(x.peso)} %`, x.nota != null && `Nota ${decimal(x.nota)}`].filter(Boolean);
+      return `<li class="list-row${x.hecho ? ' is-done' : ''}" data-origen="${x.origen}" data-id="${x.id}">
+        ${x.origen === 'tarea' ? `<button type="button" class="card-check small-check${x.hecho ? ' done' : ''}" data-ent-done role="checkbox" aria-checked="${x.hecho}" aria-label="${x.hecho ? 'Volver a pendiente' : 'Hecha'}: ${esc(x.titulo)}">${icon('check', 'icon-sm')}</button>`
+          : `<span class="uni-ev-ico" aria-hidden="true">${icon(x.tipo === 'examen' ? 'triangle-alert' : 'calendar', 'icon-sm')}</span>`}
+        <button type="button" class="row-main uni-ent-edit" data-ent-edit aria-label="Editar «${esc(x.titulo)}»" title="Editar o borrar">
+          <span class="row-title">${esc(sinSigla(x.titulo, a.codigo))}</span>
+          <span class="row-sub">${meta.join(' · ')}</span>
+          <span class="uni-ent-estado tiny"><span class="tag${x.tipo === 'examen' ? ' uni-exam' : ''}">${tipoEntrega(x)}</span>
+            ${x.hecho ? (x.origen === 'tarea' ? 'Completada' : 'Finalizado') : dias !== null ? `<span class="uni-count${dias <= 2 ? ' is-soon' : ''}">${countdown(dias)}</span>` : ''}
+          </span>
+          ${icon('pencil', 'icon-sm')}
+        </button></li>`;
+    }).join('')}</ul>`;
+  }
+
+  function columnaEntregas(a, lista) {
+    const hechas = a.entregas.filter(x => x.hecho).length;
+    return `<section class="panel uni-card uni-columna" style="--subj:${color(a)}">
+      <a class="uni-col-cab" href="/universidad?asignatura=${a.id}" data-goto-asig="${a.id}">
+        <h2><span translate="no">${esc(a.codigo)}</span> · ${esc(a.nombre)}</h2>
+        ${anillo(hechas, a.entregas.length)}
+        <span class="tiny muted">${hechas} de ${a.entregas.length} completados${a.media ? ' · ' + mediaTexto(a.media) : ''}</span>
+      </a>
+      ${filasEntregas(a, lista)}
+      <button type="button" class="btn btn-ghost btn-sm" data-new-entrega="${a.id}">${icon('plus', 'icon-sm')}Entrega o examen</button>
+    </section>`;
+  }
+
+  function detalleEntregas(a, lista) {
+    function grupo(examen) {
+      const filas = lista.filter(x => (x.tipo === 'examen') === examen);
+      const n = filas.filter(x => x.hecho).length;
+      return `<section class="panel uni-columna">
+        <header><h2>${examen ? 'Exámenes y evaluaciones' : 'Entregas y prácticas'}</h2>
+          <p class="small muted">${plural(filas.length - n, 'pendiente')} · ${plural(n, examen ? 'finalizado' : 'completada')}</p></header>
+        ${filasEntregas(a, filas)}
+        <button type="button" class="btn btn-ghost btn-sm" data-new-entrega="${a.id}" data-tipo="${examen ? 'examen' : 'entrega'}">
+          ${icon('plus', 'icon-sm')}Añadir ${examen ? 'examen' : 'entrega'}</button>
+      </section>`;
+    }
+    const fechas = lista.filter(x => x.fecha);
+    const total = a.entregas.filter(x => x.hecho).length;
+    return `<div class="uni-disposicion">
+      <div class="stack">${grupo(true)}${grupo(false)}</div>
+      <aside class="uni-lateral" aria-label="Seguimiento de la asignatura">
+        <section class="panel uni-resumen">
+          <h3>${icon('calendar-clock', 'icon-sm')}Agenda</h3>
+          ${fechas.length ? `<ol class="uni-agenda">${fechas.map(x => `<li data-origen="${x.origen}" data-id="${x.id}">
+            <button type="button" data-ent-edit><span class="tiny muted">${fechaEntrega(x)}</span>
+            <span>${esc(sinSigla(x.titulo, a.codigo))}</span></button>
+            ${x.hecho ? icon('circle-check', 'icon-sm') : ''}</li>`).join('')}</ol>` : '<p class="small muted">Sin fechas.</p>'}
+        </section>
+        <section class="panel uni-resumen">
+          <h3>${icon('star', 'icon-sm')}Calificaciones</h3>
+          <div class="row small">${anillo(total, a.entregas.length)}${total} de ${a.entregas.length} completados</div>
+          <p class="small tabular">${mediaTexto(a.media)}</p>
+        </section>
+        ${documentosPanel(a)}
+      </aside></div>`;
+  }
+
+  function renderEntregas(content) {
+    const datos = activas().filter(a => !asigFilter || a.id === asigFilter);
+    const filtro = norm(q);
+    const paneles = datos.map(a => {
+      const { entregas } = a;
+      const coincide = norm([a.nombre, a.codigo, ...(a.alias || [])].join(' ')).includes(filtro);
+      const visibles = coincide ? entregas : entregas.filter(x => norm(x.titulo + ' ' + tipoEntrega(x)).includes(filtro));
+      if (!coincide && !visibles.length) return '';
+      return asigFilter ? detalleEntregas(a, visibles) : columnaEntregas(a, visibles);
+    }).join('');
+    content.innerHTML = `<div class="row uni-toolbar"><button type="button" class="btn btn-tinted btn-sm" data-new-entrega="${asigFilter}">${icon('plus', 'icon-sm')}Entrega o examen</button>
+      <span class="tiny muted">Las entregas se guardan en Tareas y los exámenes en Calendario.</span></div>
+      <div class="${asigFilter ? 'uni-ficha-entregas' : 'uni-columnas'}">${paneles || emptyState({ iconName: 'search', title: 'Sin resultados', compact: true })}</div>`;
+    content.querySelectorAll('[data-new-entrega]').forEach(b => b.addEventListener('click', () =>
+      newEntrega(Number(b.dataset.newEntrega), b.dataset.tipo)));
+    content.querySelectorAll('[data-ent-done]').forEach(b => b.addEventListener('click', async () => {
       const li = b.closest('li');
       await Items.ready();
       await Items.setDone(Number(li.dataset.id), b.getAttribute('aria-checked') !== 'true');
       load();
     }));
-    content.querySelectorAll('[data-ent-edit]').forEach((b) => b.addEventListener('click', () => {
-      const li = b.closest('li');
-      const [, r] = datos.find(([, r2]) => r2.entregas.some((x) => x.origen === li.dataset.origen && x.id === Number(li.dataset.id)));
-      editEntrega(r.entregas.find((x) => x.origen === li.dataset.origen && x.id === Number(li.dataset.id)));
+    const porId = new Map(datos.flatMap(r => r.entregas.map(x => [x.origen + x.id, x])));
+    content.querySelectorAll('[data-ent-edit]').forEach(b => b.addEventListener('click', () => {
+      const { origen, id } = b.closest('li').dataset;
+      editEntrega(porId.get(origen + id));
     }));
   }
 
-  async function newEntrega() {
+  async function newEntrega(asignatura, tipo = 'entrega') {
     const list = activas();
     const res = await formDialog('Entrega o examen', `
-      <div class="choice-chips" role="radiogroup" aria-label="Tipo"><label class="choice-chip"><input type="radio" name="tipo" value="entrega" checked><span>Entrega (tarea)</span></label>
-        <label class="choice-chip"><input type="radio" name="tipo" value="examen"><span>Examen (evento)</span></label></div>
-      <label class="field"><span class="field-label">Asignatura</span><select name="asig" class="select">${list.map((a) => `<option value="${a.id}" ${a.id === asigFilter ? 'selected' : ''}>${esc(a.codigo)} · ${esc(a.nombre)}</option>`).join('')}</select></label>
+      <div class="choice-chips" role="radiogroup" aria-label="Tipo"><label class="choice-chip"><input type="radio" name="tipo" value="entrega" ${tipo === 'entrega' ? 'checked' : ''}><span>Entrega (tarea)</span></label>
+        <label class="choice-chip"><input type="radio" name="tipo" value="examen" ${tipo === 'examen' ? 'checked' : ''}><span>Examen (evento)</span></label></div>
+      <label class="field"><span class="field-label">Asignatura</span><select name="asig" class="select">${list.map((a) => `<option value="${a.id}" ${a.id === asignatura ? 'selected' : ''}>${esc(a.codigo)} · ${esc(a.nombre)}</option>`).join('')}</select></label>
       <label class="field"><span class="field-label">Qué</span><input name="titulo" class="input" required maxlength="300" placeholder="Práctica 5 / Parcial 2…"></label>
-      <div class="row"><label class="field grow"><span class="field-label">Fecha</span><input name="fecha" type="date" class="input" required></label>
+      <div class="row uni-fecha"><label class="field grow"><span class="field-label">Fecha</span><input name="fecha" type="date" class="input" required></label>
         <label class="field"><span class="field-label">Hora</span><input name="hora" type="time" class="input"></label>
         <label class="field"><span class="field-label">Peso (%)</span><input name="peso" type="number" min="0" max="100" step="0.5" class="input"></label></div>`, 'Crear');
     if (!res?.titulo?.trim() || !res.fecha) return;
@@ -812,6 +940,7 @@
     ambito: () => `a${asigFilter || 0}`,
   });
   rejilla.init();
+  rejilla.boton($('uniRecolocar'));
   const tvista = () => { const v = Prefs.get(TVISTA, 'lista'); return v === 'esquema' && !asigFilter ? 'lista' : ['lista', 'cuadricula', 'esquema'].includes(v) ? v : 'lista'; };
   function pintarTVista() {
     const v = tvista(), esquema = v === 'esquema';

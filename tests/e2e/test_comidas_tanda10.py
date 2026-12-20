@@ -126,7 +126,8 @@ def test_quitar_un_plato_y_chincheta(page, server, api, ancho, tmp_path):
         zona.locator(".cell-plato-del").first.click()
     else:
         zona.locator(f'[data-act=remove-plato][data-kind=principal][data-plan="{plan_id}"]').click()
-    page.wait_for_load_state("networkidle")
+    # El segundo deja de ser adicional cuando se ha guardado y repintado el plan.
+    expect(zona.locator(f'[data-act=remove-plato][data-kind=extra][data-plan="{plan_id}"]')).to_have_count(0)
     slot = _comida(api, semana, dia)
     assert [(p["meal_id"], p["gramos"], p["rol"], p["kind"]) for p in slot["platos"]] == [
         (segundo, 320, "segundo", "principal")
@@ -262,3 +263,22 @@ def test_editor_de_pasos_parte_lo_pegado(page, server, api):
         "Unta el tomate.",
         "Sirve.",
     ]
+
+
+def test_ficha_de_plato_y_objetivos_sin_solapes(page, server, api):
+    _abrir(page, server, 320)
+    _dos_platos(api, page, "estrecho")
+    for ancho in (320, 375, 1024, 1440):
+        page.set_viewport_size({"width": ancho, "height": 812})
+        plato = page.locator(".dp-plato").first
+        expect(plato.locator(".rol-select")).to_be_visible()
+        assert plato.evaluate("""e => {
+          const papel = e.querySelector('.rol-select').getBoundingClientRect();
+          const gramos = e.querySelector('.grams-input').getBoundingClientRect();
+          return papel.right <= gramos.left && gramos.right <= e.getBoundingClientRect().right + 1;
+        }""")
+        assert page.locator(".page-body").evaluate("e => e.scrollWidth <= e.clientWidth")
+    page.set_viewport_size({"width": 320, "height": 812})
+    page.locator('.tabs-mobile [data-tab="objetivos"]').click()
+    expect(page.locator("#profileForm")).to_be_visible()
+    assert page.locator(".page-body").evaluate("e => e.scrollWidth <= e.clientWidth")

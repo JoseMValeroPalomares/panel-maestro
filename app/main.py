@@ -48,6 +48,7 @@ from app.prefs import router as prefs_router
 from app.proyecto import router as proyecto_router
 from app.proyectos import router as proyectos_router
 from app.red_api import router as red_router
+from app.registro import router as registro_router
 from app.reminders import router as reminders_router
 from app.rendimiento import router as rendimiento_router
 from app.rendimiento_ia import router as rendimiento_ia_router
@@ -201,6 +202,7 @@ for module_router in (
     finance_router,
     rendimiento_router,
     rendimiento_ia_router,
+    registro_router,
     ia_notas_router,
     ia_flashcards_router,
     dotfiles_router,

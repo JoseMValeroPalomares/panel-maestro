@@ -7,15 +7,7 @@
 .capture-panel { background: var(--bg-elev); border-radius: var(--r-md); box-shadow: var(--shadow-1), 0 0 0 0.5px var(--separator); padding: var(--sp-3); }
 .capture-form { display: flex; flex-direction: column; gap: var(--sp-2); }
 .capture-form .textarea { min-height: 0; resize: vertical; }
-.capture-form.is-compact { flex-direction: row; flex-wrap: wrap; align-items: center; }
-.capture-form.is-compact .textarea { flex: 1 1 260px; resize: none; min-height: 40px; padding-top: 9px; padding-bottom: 9px; }
-.capture-form.is-compact .capture-row { flex: 0 0 auto; }
-.capture-form.is-compact .capture-hint, .inbox-sidebar .capture-hint { display: none; }
 .capture-row { flex-wrap: nowrap; gap: var(--sp-2); }
-/* En un sitio estrecho (panel del Inbox, móvil) los tipos se encogen y «Guardar» siempre se ve */
-.inbox-sidebar .capture-row .segmented { flex: 1 1 auto; min-width: 0; }
-.inbox-sidebar .capture-row .segmented > button { flex: 1 1 0; min-width: 0; padding-inline: 6px; gap: 4px; }
-.inbox-sidebar .capture-row .btn-primary { flex-shrink: 0; }
 @media (max-width: 767px) {
   .capture-row { width: 100%; min-width: 0; }
   .capture-row .segmented { flex: 1 1 auto; min-width: 0; }
@@ -23,20 +15,6 @@
   .capture-row .btn-primary { flex-shrink: 0; }
 }
 #captureModal .capture-form .textarea { min-height: 112px; }
-/* Tareas en el móvil: con tareas en la lista, la captura es un botón que la abre (tareas.js); el FAB también captura */
-.capture-open { display: none; }
-@media (max-width: 767px) {
-  .tareas.has-items .capture-panel:not(.is-open) { padding: 0; background: none; box-shadow: none; }
-  .tareas.has-items .capture-panel:not(.is-open) > .capture-form { display: none; }
-  .tareas.has-items .capture-panel:not(.is-open) > .capture-open {
-    display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--touch); padding: 0 var(--sp-3);
-    border-radius: var(--r-md); background: var(--bg-elev); box-shadow: var(--shadow-1), 0 0 0 0.5px var(--separator);
-    color: var(--text-2); font-size: var(--fs-15); text-align: left;
-  }
-  .capture-open .icon { color: var(--accent-text); }
-  .capture-open:active { background: var(--bg-elev-2); }
-}
-
 /* Grupos: Inbox · Notas · Ideas */
 .il { display: flex; flex-direction: column; gap: var(--sp-5); }
 .il-skeleton { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -256,7 +234,7 @@
 .il-ed:hover { background: var(--fill-strong); }
 .il-ed:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
 .il-ed .icon { flex-shrink: 0; }
-.il-ed input, .il-ed select { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
+.il-ed input:not(:where(.sr-only)), .il-ed select { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
 .il-ed select { cursor: pointer; }
 .il-ed select option { background: var(--bg-elev); color: var(--text); }
 .il-ed input::placeholder { color: var(--text-3); opacity: 1; }
@@ -327,11 +305,6 @@ body[data-resize="e"], body[data-resize="e"] * { cursor: ew-resize !important; }
 body[data-resize="s"], body[data-resize="s"] * { cursor: ns-resize !important; }
 body[data-resize="se"], body[data-resize="se"] * { cursor: nwse-resize !important; }
 .view-seg button { display: inline-flex; align-items: center; gap: 6px; }
-.task-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
-.filters-more { display: contents; }
-.filters-toggle { display: none; }
-.task-filters .search { min-width: 200px; }
-.cat-filter { width: auto; max-width: 220px; }
 .chip .icon { width: 14px; height: 14px; }
 
 @media (max-width: 767px) {
@@ -354,17 +327,6 @@ body[data-resize="se"], body[data-resize="se"] * { cursor: nwse-resize !importan
   .il-bulkbar { bottom: calc(var(--sp-2) - var(--sp-6)); }
   body:has(.fab) .il-bulkbar { bottom: calc(var(--sp-2) - 56px - var(--sp-4)); }
   .page-tareas .il-bulkbar ~ .fab, .page-tareas:has(.il-bulkbar:not([hidden])) .fab { display: none; }
-  /* Filtros en el móvil: estado a todo el ancho; búsqueda + «Filtros» + seleccionar; tipo y categoría al abrir */
-  .task-filters .status-seg { flex: 1 1 100%; display: flex; }
-  .task-filters .status-seg button { flex: 1; }
-  .task-filters .search { flex: 1 1 0; min-width: 0; }
-  .filters-toggle { display: inline-flex; }
-  .filters-toggle .badge { margin-left: 2px; }
-  .filters-more { display: none; flex: 1 1 100%; flex-wrap: wrap; gap: var(--sp-2); order: 9; }
-  .task-filters.is-open .filters-more { display: flex; }
-  .cat-filter { flex: 1; max-width: none; }
-  .capture-form.is-compact .capture-row { flex: 1 1 100%; }
-  .status-seg button { padding-inline: var(--sp-2); }
 }
 /* U-1 · Tareas en el móvil: tarjeta compacta. Chips en una fila que se desplaza (en táctil también en tableta, así
    cada chip conserva su zona de 44 px: U-2), notas visibles a dos líneas con «Más» (item-list.js: detailsHTML) y fuera de
@@ -492,7 +454,6 @@ button.tag.prio:hover { background: var(--fill-strong); }
 .copy-modal .copy-preview { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-13); white-space: pre; overflow: auto; min-height: 9rem; }
 
 /* Captura rápida (P-3): lo entendido debajo y «Más opciones» plegado */
-.capture-form.is-compact .capture-preview, .capture-form.is-compact .capture-more, .capture-form.is-compact .capture-repeat { flex: 1 0 100%; }
 .capture-preview[hidden] { display: none; }
 .capture-preview .link-btn { font-size: var(--fs-12); margin-left: 2px; }
 .capture-more { padding-top: var(--sp-1); }
@@ -505,7 +466,6 @@ button.tag.prio:hover { background: var(--fill-strong); }
 .capture-time { width: 6.5em; }
 .capture-tokens { margin: 0; }
 .capture-tokens code { font-size: var(--fs-12); }
-.inbox-sidebar .capture-opt-row { gap: var(--sp-2); }
 
 /* Micro-interacciones (Fase 5): animaciones comunes en ds.css. --anim-t = lo ya pasado (en negativo): si la lista se
    repinta a mitad, la animación sigue por donde iba en vez de empezar otra vez. */
@@ -592,4 +552,327 @@ button.tag.prio:hover { background: var(--fill-strong); }
   .esq-gap, .esq-add .esq-gap { width: 6px; }
   .esq-task.is-draft .esq-gap { width: 34px; }
   .esq-none-h { padding-left: 8px; }
+}
+
+/* Tareas. El alta y el detalle se turnan en la columna derecha, sin perder el borrador. */
+.t-disposicion { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--sp-4); min-height: 100%; }
+.tareas { min-width: 0; min-height: 100%; }
+.tareas:has(#tMapa:not([hidden])) { max-width: none; }
+.t-disposicion:has(#tLateral:not([hidden])) > #tAlta { display: none; }
+@media (min-width: 1120px) {
+  .t-disposicion:has(> :is(#tLateral, #tAlta):not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) clamp(324px, 26vw, 390px);
+  }
+  .t-disposicion:has(> :is(#tLateral, #tAlta):not([hidden])) .tareas { max-width: none; }
+  .page-tareas:has(#tLateral[hidden]):has(.t-disposicion > #tAlta:not([hidden])) #captureOpen { display: none; }
+  .t-disposicion > #tAlta { position: sticky; top: 0; }
+}
+#tAlta { min-width: 0; padding: 0; overflow: hidden; border-radius: var(--r-lg); }
+/* ---------- Alta común (macro alta_form de _items.html): Tareas y Proyectos ---------- */
+.alta { container-type: inline-size; display: flex; flex-direction: column; gap: 0; min-height: 0; max-height: calc(100dvh - var(--topbar-h) - 2 * var(--sp-6)); }
+.alta-cab, .alta-pie { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); background: var(--bg-elev); }
+.alta-cab { border-bottom: 1px solid var(--separator); }
+.alta-titulo { flex: 1; font-size: var(--fs-17); margin: 0; }
+.alta-pie { border-top: 1px solid var(--separator); }
+.alta-teclas kbd { font-size: 0.85em; }
+@container (max-width: 460px) { .alta-teclas { display: none; } }
+.alta-cuerpo { overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); min-height: 0; }
+.alta-cuerpo > * { min-width: 0; }
+/* El título: grande, sin caja, crece con lo escrito */
+.alta-texto {
+  width: 100%; min-height: 3.2em; padding: 2px 0; border: 0; background: transparent; resize: none;
+  color: var(--text); font: inherit; font-size: var(--fs-17); font-weight: 600; line-height: 1.4;
+  field-sizing: content; max-height: 40vh; outline: none;
+}
+.alta-texto::placeholder { color: var(--text-3); font-weight: 500; }
+.alta-cuerpo:has(.alta-texto:focus-visible) .alta-texto { box-shadow: 0 2px 0 -0.5px var(--accent); }
+.alta-preview { margin: 0; }
+/* Propiedades: etiqueta a la izquierda, valor a la derecha (en una columna estrecha, debajo) */
+/* Cada propiedad en una fila: la etiqueta, estrecha, a la izquierda y su valor llenando el resto (antes, en el panel
+   de Tareas, la etiqueta iba encima y a la derecha sobraba medio panel) */
+.alta-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--sp-3); row-gap: 0;
+  padding: 6px 0; border-block: 1px solid var(--separator); }
+.alta-prop { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 36px; padding: 2px 0; }
+.alta-prop[hidden] { display: none; }
+.alta-prop-alto { align-items: start; }
+.alta-prop-alto > .alta-k { padding-top: 7px; }
+.alta-k { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); font-weight: 500; color: var(--text-2); white-space: nowrap; }
+.alta-k .icon { color: var(--text-3); }
+.alta-prop:focus-within > .alta-k, .alta-prop:hover > .alta-k { color: var(--text); }
+.alta-prop:focus-within > .alta-k .icon { color: var(--accent); }
+.alta-v { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.alta-v .select, .alta-v .campo-boton.select { width: auto; max-width: 100%; min-width: 9em; }
+.alta-cuando { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 6px; }
+.alta-fh { display: flex; gap: 6px; }
+.alta-fh .campo-fecha { flex: 1 1 auto; min-width: 0; }
+.alta-fh .campo-hora { flex: 0 0 auto; min-width: 6.5em; }
+/* Dónde + categoría: los dos desplegables se reparten la fila */
+.alta-donde { flex-wrap: nowrap; }
+.alta-donde > .select, .alta-donde > .campo-boton.select { flex: 1 1 50%; min-width: 0; width: auto; }
+.alta-donde > .alta-pick { flex: 1 1 50%; min-width: 0; justify-content: space-between; }
+.alta-cuando .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.alta-otros:empty { display: none; }
+.alta-otros .chip { min-width: 30px; justify-content: center; padding-inline: 8px; }
+/* Botón de categoría: como una lista, pero abre el menú común de categorías */
+.alta-pick {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 4px 10px;
+  border-radius: var(--r-sm); border: 1px solid var(--separator); background: var(--bg-elev); color: var(--text); font-size: var(--fs-13);
+  transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+.alta-pick:hover { border-color: var(--separator-strong); }
+.alta-pick:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.alta-pick [data-valor] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alta-pick.is-vacio { color: var(--text-3); border-style: dashed; }
+.alta-pick .icon { color: var(--text-3); }
+@media (pointer: coarse) { .alta-pick { min-height: var(--touch); } }
+/* Prioridad: solo la alta lleva color (DESIGN.md); las otras, el chip invertido de siempre */
+.alta-prio [data-opt-prio=alta] .icon { color: var(--danger); }
+.alta-prio [data-opt-prio=alta][aria-pressed=true] { color: var(--danger-text); background: var(--danger-soft); }
+.alta .chip[aria-pressed=true] { transition: background var(--dur) var(--ease-out-expo), color var(--dur-fast); }
+.alta-mas { border: 0; padding: 0; }
+.alta-bloque { display: flex; flex-direction: column; gap: 4px; }
+.alta-bloque .textarea { padding: 6px var(--sp-3); min-height: 46px; field-sizing: content; max-height: 30vh; }
+.alta .capture-repeat .alta-v { flex-direction: column; align-items: flex-start; }
+.t-seccion { padding-top: 0; border-top: 0; }
+#tAlta { min-width: 0; }
+#tAltaHoja #tAlta { box-shadow: none; border-radius: inherit; }
+#tAltaHoja .alta, .modal-alta .alta { max-height: min(90dvh, 850px); }
+.modal-alta { width: min(560px, calc(100vw - 24px)); padding: 0; }
+/* Estrecho (panel de 1120–1500 px, móvil): la etiqueta encima del valor */
+@container (max-width: 300px) {
+  .alta-props { grid-template-columns: minmax(0, 1fr); }
+  .alta-prop { grid-template-columns: minmax(0, 1fr); row-gap: 4px; padding: 6px 0; }
+  .alta-prop-alto > .alta-k { padding-top: 0; }
+  .alta-cuerpo { padding: var(--sp-3) var(--sp-4); }
+}
+/* Cabecera de Tareas: el contexto y las ideas van en la cabecera de la página; aquí, una sola fila con el buscador (el
+   estado dentro, a la izquierda del «/»), crear una categoría y seleccionar */
+.page-tareas .page-toolbar .ctx-bar { flex: none; }
+.t-ideas-seg #tIdeas { display: inline-flex; align-items: center; gap: 6px; }
+.t-ideas-seg #tIdeas[aria-pressed="true"] { color: var(--text); background: color-mix(in srgb, var(--c-idea) 24%, var(--bg-elev)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-idea) 55%, transparent); }
+.t-ideas-seg #tIdeas[aria-pressed="true"] .icon { color: var(--c-idea); }
+.t-ideas-n:empty { display: none; }
+.t-ideas-n { color: var(--text-2); font-size: var(--fs-12); }
+.t-cabeza { display: flex; align-items: center; gap: var(--sp-2); }
+/* El buscador es la caja: dentro, la lupa, el texto, el estado y el «/» */
+.t-buscar {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; height: 36px; padding-right: 4px;
+  border: 1px solid transparent; border-radius: var(--r-md); background: var(--fill);
+  transition: background var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.t-buscar:focus-within { background: var(--bg-elev); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.t-buscar .input, .t-buscar .input:focus { flex: 1 1 auto; min-width: 60px; height: 34px; border: 0; background: transparent; box-shadow: none; }
+.t-buscar kbd { position: static; pointer-events: none; }
+.t-buscar .input:focus ~ kbd, .t-buscar .input:not(:placeholder-shown) ~ kbd { display: none; }
+.t-estado { flex: none; padding: 2px; gap: 1px; border-radius: 7px; background: var(--fill); }
+/* Dentro del buscador el fondo es doble (campo + segmentado): texto y cifras a --text para pasar AA en todos los temas */
+.t-estado > button { min-height: 26px; padding: 0 8px; font-size: var(--fs-12); border-radius: 5px; gap: 4px; color: var(--text); }
+.t-estado [data-status-count] { color: inherit; font-weight: 500; }
+.t-estado [data-status-count]:empty { display: none; }
+.t-estado-ico { display: none; }
+.t-buscar .t-estado .icon { position: static; color: inherit; }  /* no es la lupa del buscador (.search .icon) */
+.t-cabeza > .btn { flex: none; }
+#btnSelect[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 767px) {
+  .page-tareas .page-toolbar .ctx-bar { flex: 1 1 auto; min-width: 0; }
+  .page-tareas .page-toolbar .ctx-bar .segmented { display: flex; width: 100%; }
+  .page-tareas .page-toolbar .ctx-bar .segmented button { flex: 1; }
+  /* En el móvil el estado son tres iconos (el nombre, para el lector de pantalla): así queda sitio para escribir */
+  .t-estado > button { padding: 0 8px; min-width: 32px; justify-content: center; }
+  .t-estado-ico { display: inline-block; }
+  .t-estado-txt, .t-estado [data-status-count] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 767px) and (pointer: coarse) {
+  .t-buscar { height: var(--touch); }
+  .t-estado > button { min-height: 34px; }
+}
+/* Grupos sin cabecera (Tareas): las tareas de las notas, debajo de las sueltas y separadas por una línea */
+.il-group.is-sin-cabecera + .il-group.is-sin-cabecera { padding-top: var(--sp-4); border-top: 1px solid var(--separator); }
+/* Menos desplazamiento: tarjetas y pasos más juntos en la lista de Tareas (escritorio) */
+@media (min-width: 768px) {
+  .page-tareas .tareas:not(.is-matrix) .il-list > .il-item { padding-block: 6px; }
+  .page-tareas .tareas:not(.is-matrix) .il-list { gap: 6px; }
+  .page-tareas .tareas:not(.is-matrix) .il-subgroup + .il-subgroup { margin-top: var(--sp-3); }
+  .page-tareas .tareas:not(.is-matrix) .il { gap: var(--sp-4); }
+  @media (pointer: fine) { .page-tareas .tareas:not(.is-matrix) .il-child .il-row { min-height: 30px; } }
+}
+.tareas .il-item.t-elegida { outline: 2px solid var(--accent); outline-offset: -2px; }
+#tLateral { position: sticky; top: 0; max-height: calc(100dvh - 120px); overflow: auto; padding: var(--sp-4); }
+#tHoja #tDetalle { padding: var(--sp-4); overflow: auto; }
+#tDetalle { overflow-wrap: anywhere; }
+#tDetalle h2 { font-size: var(--fs-17); }
+#tDetalle .t-paso { text-align: left; min-width: 0; }
+#tDetalle .card-check.done + .t-paso { text-decoration: line-through; color: var(--text-2); }
+#tDetalle progress { width: 100%; height: 7px; accent-color: var(--tile-tareas); }
+#tDetalle .il-editor-actions .tiny { display: none; }
+#tDetalle .il-ed.is-where { flex: 1 1 100%; }
+#tDetalle .il-ed-notes { min-height: 80px; }
+.t-datos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); padding-block: var(--sp-3);
+  border-block: 1px solid var(--separator); }
+.t-datos dd { margin: 0; }
+.t-mapa { padding: var(--sp-3); min-width: 0; }
+.t-controles { flex-wrap: wrap; }
+.t-controles select { width: auto; min-width: 0; max-width: 100%; }
+.t-controles #tBuscarNodo { flex: 1 1 135px; }
+.t-escena { position: relative; max-height: calc(100dvh - var(--topbar-h) - 250px); min-height: 240px; overflow: auto; margin-block: var(--sp-2);
+  padding: var(--sp-4) var(--sp-3); border-radius: var(--r-md); background: var(--bg-sunken); overscroll-behavior: contain; }
+@media (max-width: 767px) {
+  .t-escena { max-height: none; overflow: visible; padding: var(--sp-3) var(--sp-2); }
+  .t-controles #tAgrupar { width: 100%; }
+}
+
+/* ---------- Mapa de Tareas (tareas-mapa.js): origen → tarea → subtareas, con líneas de borde ----------
+   --tm-y: altura del centro de la primera línea de cada nodo, donde llegan las líneas; --tm-gap: hueco entre columnas */
+.tm { --tm-gap: 44px; --tm-y: 22px; --tm-linea: color-mix(in srgb, var(--text) 18%, transparent); display: flex; flex-direction: column; gap: var(--sp-5); }
+.tm-rama { display: grid; grid-template-columns: minmax(150px, 200px) minmax(0, 1fr); column-gap: var(--tm-gap); align-items: start; }
+.tm-origen { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: 8px 12px; border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--c) 14%, var(--bg-elev)); box-shadow: inset 3px 0 0 var(--c), 0 0 0 0.5px var(--separator); }
+.tm-origen::after { content: ""; position: absolute; left: 100%; top: var(--tm-y); width: calc(var(--tm-gap) / 2); border-top: 2px solid var(--tm-linea); }
+.tm-origen-ico { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 8px; color: var(--c);
+  background: color-mix(in srgb, var(--c) 20%, transparent); }
+.tm-origen-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.tm-origen-txt b { font-size: var(--fs-14, 14px); overflow-wrap: anywhere; }
+.tm-tareas, .tm-pasos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+/* tronco y ramas: cada hijo dibuja su trozo de línea vertical y su codo */
+.tm-tareas > li, .tm-pasos > li { position: relative; }
+.tm-tareas > li::before, .tm-pasos > li::before { content: ""; position: absolute; top: var(--tm-y); width: calc(var(--tm-gap) / 2); border-top: 2px solid var(--tm-linea); }
+.tm-tareas > li::after, .tm-pasos > li::after { content: ""; position: absolute; top: calc(-1 * var(--sp-2)); bottom: 0; border-left: 2px solid var(--tm-linea); }
+.tm-tareas > li::before, .tm-tareas > li::after { left: calc(-1 * var(--tm-gap) / 2); }
+.tm-tareas > li:first-child::after, .tm-pasos > li:first-child::after { top: var(--tm-y); }
+.tm-tareas > li:last-child::after, .tm-pasos > li:last-child::after { bottom: auto; height: calc(var(--tm-y) + var(--sp-2)); }
+.tm-tareas > li:first-child:last-child::after, .tm-pasos > li:first-child:last-child::after { display: none; }
+.tm-tarea { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(180px, 0.9fr); column-gap: var(--tm-gap); align-items: start; }
+.tm { min-width: min-content; }
+.tm-tarea:not(.has-pasos) > .tm-nodo { grid-column: 1; }
+.tm-nodo { position: relative; display: flex; align-items: flex-start; gap: var(--sp-2); padding: 10px 12px 10px 10px; border-radius: var(--r-md);
+  background: var(--bg-elev); box-shadow: var(--shadow-1), 0 0 0 0.5px var(--separator); transition: box-shadow var(--dur) var(--ease-out), opacity var(--dur); }
+.tm-nodo:hover { box-shadow: var(--shadow-2), 0 0 0 0.5px var(--separator); }
+.tm-nodo.is-alta { box-shadow: var(--shadow-1), inset 3px 0 0 var(--danger, var(--warning)), 0 0 0 0.5px var(--separator); }
+.tm-nodo[data-type="idea"] .card-check.done { background: var(--c-idea); border-color: var(--c-idea); }
+.tm-nodo.is-elegido, .tm-paso.is-elegido { box-shadow: 0 0 0 2px var(--accent); }
+.tm-tarea.has-pasos > .tm-nodo::after { content: ""; position: absolute; left: 100%; top: var(--tm-y); width: calc(var(--tm-gap) / 2); border-top: 2px solid var(--tm-linea); }
+.tm-nodo .card-check { margin-top: 1px; flex: none; }
+.tm-nodo-cuerpo { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.tm-nodo-txt { text-align: left; font-weight: 550; color: var(--text); overflow-wrap: anywhere; line-height: 1.35; padding: 1px 0; }
+.tm-nodo-txt:hover, .tm-paso-txt:hover { color: var(--accent-text); }
+.tm-nodo.is-done { opacity: 0.66; }
+.tm-nodo.is-done .tm-nodo-txt, .tm-paso.is-done .tm-paso-txt { text-decoration: line-through; color: var(--text-2); }
+.tm-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-2); }
+.tm-meta-dato { display: inline-flex; align-items: center; gap: 4px; }
+.tm-meta-dato .icon { width: 13px; height: 13px; }
+.tm-meta-dato.is-tarde { color: var(--danger-text, var(--danger)); }
+.tm-meta-dato.is-alta { color: var(--danger-text, var(--danger)); }
+.tm-barra { display: block; height: 3px; border-radius: 2px; background: var(--fill); overflow: hidden; margin-top: 2px; }
+.tm-barra i { display: block; height: 100%; background: var(--success); border-radius: inherit; transition: width 500ms var(--ease-out); }
+/* Grupos dentro de una rama (categoría, versión): su rótulo hace de origen de lo que llevan y se anidan */
+.tm-grupo { display: grid; grid-template-columns: minmax(130px, 180px) minmax(0, 1fr); column-gap: var(--tm-gap); align-items: start; }
+.tm-grupo.is-vacio { grid-template-columns: minmax(130px, 180px); }
+.tm-grupo.is-vacio > .tm-origen::after { display: none; }
+.tm-origen.is-grupo { min-height: 40px; padding: 6px 6px 6px 10px; background: color-mix(in srgb, var(--c, var(--accent)) 8%, var(--bg-elev));
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--c, var(--accent)) 70%, transparent), 0 0 0 0.5px var(--separator); }
+.tm-origen.is-grupo .tm-origen-ico { width: 22px; height: 22px; border-radius: 6px; color: var(--c, var(--accent)); background: color-mix(in srgb, var(--c, var(--accent)) 16%, transparent); }
+.tm-origen.is-grupo .tm-origen-txt { flex: 1; }
+.tm-origen.is-grupo .tm-origen-txt b { font-size: var(--fs-13); }
+.tm-grupo-menu { flex: none; margin-left: auto; }
+.tm-nodo-linea { display: flex; align-items: flex-start; gap: 4px; }
+.tm-nodo-linea .tm-nodo-txt { flex: 1; min-width: 0; }
+.tm-cat { flex: none; margin: -6px -6px -6px 0; opacity: 0; transition: opacity var(--dur) var(--ease-out); }
+.tm-nodo:is(:hover, :focus-within) .tm-cat { opacity: 1; }
+@media (hover: none) { .tm-cat { opacity: 1; } }
+.tm-pasos { gap: 6px; }
+.tm-pasos > li::before, .tm-pasos > li::after { left: calc(-1 * var(--tm-gap) / 2); }
+.tm-pasos > li::after { top: -6px; }
+.tm-pasos > li:last-child::after { height: calc(var(--tm-y) + 6px); }
+.tm-pasos > li:first-child::after { top: var(--tm-y); }
+.tm-paso { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: 6px 10px; border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--bg-elev) 70%, transparent); box-shadow: 0 0 0 0.5px var(--separator); }
+.tm-paso .card-check { flex: none; }
+.tm-paso-txt { text-align: left; font-size: var(--fs-13); color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 767px) {
+  /* Apilado: origen arriba y cada nivel sangrado con su línea */
+  .tm { --tm-gap: 28px; }
+  .tm-rama { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-2); }
+  .tm-origen::after { left: calc(var(--tm-gap) / 2); top: 100%; width: 0; height: var(--sp-2); border-top: 0; border-left: 2px solid var(--tm-linea); }
+  .tm-tareas { margin-left: var(--tm-gap); }
+  .tm-tareas > li:first-child::after { top: calc(-1 * var(--sp-2)); }
+  .tm { min-width: 0; }
+  .tm-tarea { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .tm-tarea.has-pasos > .tm-nodo::after { left: calc(var(--tm-gap) / 2); top: 100%; width: 0; height: 6px; border-top: 0; border-left: 2px solid var(--tm-linea); }
+  .tm-pasos { margin-left: var(--tm-gap); }
+  .tm-pasos > li:first-child::after { top: -6px; }
+  .tm-grupo, .tm-grupo.is-vacio { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-2); }
+}
+@media (prefers-reduced-motion: reduce) { .tm-nodo, .tm-barra i { transition: none; } }
+
+/* En la cabecera de Rutinas caben hasta cuatro acciones. Conservar su tamaño y el nombre del grupo. */
+@media (max-width: 430px) {
+  .il-group-head:has([data-act="routine-templates"]) { gap: 2px; }
+  .il-group-head > .btn:has(.hide-mobile) { width: var(--touch); padding-inline: 0; }
+}
+@media (max-width: 360px) {
+  .il-group-head:has([data-act="routine-templates"]) .col-icon { display: none; }
+  .il-group-head:has([data-act="routine-templates"]) { gap: 0; }
+  .il-group-head h2 { font-size: var(--fs-15); }
+  .il-children { margin-left: var(--sp-3); }
+  .capture-row .segmented .icon { display: none; }
+  .capture-row .segmented > button { justify-content: center; }
+}
+
+/* En tarjetas estrechas la botonera dejaba a veces solo dos letras por línea. */
+@media (max-width: 767px) {
+  .il-row:has(> .il-body > .il-editor) { flex-wrap: wrap; row-gap: 0; }
+  .il-row:has(> .il-body > .il-editor) > .il-more { margin-left: auto; }
+  .il-list > .il-item > .il-row > .il-body:has(> .il-editor) {
+    order: 1; flex: 1 0 100%; margin-right: 0; padding: 0 var(--sp-2) var(--sp-2) var(--sp-1);
+  }
+  .il-list > .il-item > .il-row > .il-body:has(> .il-editor)::before { content: none; }
+  .il-editor-fields .segmented button, .il-editor-actions .btn { flex: 1; justify-content: center; }
+  .il-editor-actions .il-ed.is-where { flex-basis: 100%; }
+}
+
+@media (max-width: 430px) and (pointer: coarse) {
+  .il-list > .il-item > .il-row:has(> :is(.il-addstep, .il-kids-fold, .il-run)) {
+    flex-wrap: wrap; row-gap: 0;
+  }
+  .il-list > .il-item > .il-row:has(> :is(.il-addstep, .il-kids-fold, .il-run)) > .il-body {
+    order: 1; flex: 1 0 100%; margin-right: 0; padding: 0 var(--sp-2) var(--sp-2) var(--sp-1);
+  }
+  .il-list > .il-item > .il-row:has(> :is(.il-addstep, .il-kids-fold, .il-run)) > .il-body::before { content: none; }
+  .il-list > .il-item > .il-row > .il-body + .btn { margin-left: auto; }
+}
+
+/* Edición en lista con el panel lateral abierto. El título crece con su contenido. */
+@media (min-width: 768px) and (pointer: fine) {
+  .tareas:not(.is-matrix) .il-editor { position: relative; }
+  .il-editor-fields .il-ed:is(.is-time, .is-short) > .icon,
+  .il-editor-fields .il-ed-in > .icon { display: none; }
+  .il-editor-fields .il-ed { padding-inline: 6px; }
+  @container (350px <= width < 635px) {
+    .tareas:not(.is-matrix) .il-editor textarea[name="text"] {
+      width: calc(100% - 120px); field-sizing: content; min-height: 34px; max-height: 8lh; padding-block: 5px;
+    }
+    .tareas:not(.is-matrix) .il-editor-fields .segmented {
+      position: absolute; top: 2px; right: 0; width: 110px;
+    }
+  }
+}
+@container (max-width: 620px) {
+  .il-editor-actions .tiny { display: none; }
+  .il-editor-actions .il-ed.is-where { flex-grow: 1; }
+}
+
+/* Cabecera de Tareas: cuando no cabe en una línea, las etiquetas pasan a icono (el nombre sigue para el lector de
+   pantalla y como globo con el ratón) antes que bajar las acciones a otra fila. Primero vistas y «Recolocar»; más
+   estrecha, también el contexto (menos el elegido), «Nueva tarea» e «Ideas». */
+@media (min-width: 768px) {
+  .page-tareas .page-header { container: cab-tareas / inline-size; }
+}
+@container cab-tareas (max-width: 1120px) {
+  .view-seg .t-cab-txt, #tRecolocar .t-cab-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .view-seg button { padding-inline: var(--sp-2); }
+}
+@container cab-tareas (max-width: 860px) {
+  #tareasCtx .ctx-switch > button[aria-checked="false"] > span, #captureOpen .t-cab-txt, #tIdeas .t-cab-estrecha {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
 }

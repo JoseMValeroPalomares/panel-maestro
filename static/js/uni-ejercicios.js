@@ -14,7 +14,6 @@
   const DIF = { 1: 'Fácil', 2: 'Media', 3: 'Difícil' };
   const VISTA_KEY = 'uni-ej-vista';
   const F = { tema: 0, estado: '', dificultad: '' };
-  let pintando = 0;
 
   const temaTitulo = (id) => Uni.V.temas.find((t) => t.id === id)?.titulo;
 
@@ -65,7 +64,8 @@
         ${seg('f-dif', 'Dificultad', [['', 'Cualquiera'], ['1', 'Fácil'], ['2', 'Media'], ['3', 'Difícil']], F.dificultad)}
         ${seg('f-vista', 'Agrupar', [['lista', 'Lista'], ['tema', 'Por tema']], vista)}
       </div><div data-ej-list aria-live="polite"><span class="skeleton skeleton-card"></span></div>`;
-    const token = ++pintando;
+    // Al cambiar de pestaña o filtro se sustituye la lista, aunque se conserve el contenedor.
+    const listEl = content.querySelector('[data-ej-list]');
     const qs = new URLSearchParams();
     if (Uni.asigFilter) qs.set('asignatura', Uni.asigFilter);
     if (F.tema) qs.set('tema', F.tema);
@@ -74,11 +74,10 @@
     if (Uni.q) qs.set('q', Uni.q);
     let r;
     try { r = await api(`/api/uni/ejercicios?${qs}`, { quiet: true }); } catch {
-      showState(content.querySelector('[data-ej-list]'), loadFailed('No se pudieron cargar los ejercicios', true), () => render(content));
+      if (listEl.isConnected) showState(listEl, loadFailed('No se pudieron cargar los ejercicios', true), () => render(content));
       return;
     }
-    if (token !== pintando || !content.isConnected) return;
-    const listEl = content.querySelector('[data-ej-list]');
+    if (!listEl.isConnected) return;
     const filtrando = F.tema || F.estado || F.dificultad || Uni.q;
     const secciones = asigs.map((a) => {
       const mios = r.ejercicios.filter((e) => e.asignatura_id === a.id);

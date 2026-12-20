@@ -27,6 +27,7 @@
 <script src="{{ asset('/static/js/theme-init.js') }}"></script>
 <link rel="stylesheet" href="{{ asset('/static/css/ds.css') }}">
 <link rel="stylesheet" href="{{ asset('/static/css/themes.css') }}">
+<link rel="stylesheet" href="{{ asset('/static/css/campos.css') }}">
 {% block head %}{% endblock %}
 </head>
 <body data-section="{{ section }}" class="{% block body_class %}{% endblock %}">
@@ -67,7 +68,11 @@
         {% block title_lead %}{% endblock %}
         <span class="tile tile-lg hide-mobile" data-section="{{ section }}" aria-hidden="true">{% block title_icon %}{{ icon('notebook-pen') }}{% endblock %}</span>
         <h1>{% block heading %}{{ page_title }}{% endblock %}</h1>
+        {# Subtítulo (resumen de una línea) junto al título y barra de la página (filtros, navegación) en la propia
+           cabecera: así no ocupan una fila suelta arriba del contenido. Solo salen si la página los rellena. #}
+        {% if self.subtitle() | trim %}<p class="page-sub">{% block subtitle %}{% endblock %}</p>{% endif %}
       </div>
+      {% if self.toolbar() | trim %}<div class="page-toolbar">{% block toolbar %}{% endblock %}</div>{% endif %}
       <div class="page-actions">{% block actions %}{% endblock %}</div>
     </header>
     <div class="page-body">{% block content %}{% endblock %}</div>
@@ -80,11 +85,11 @@
   {% for key, label, href, ic in nav_all() if key not in menu_hidden %}{% set pos = tabbar_default.index(key) if key in tabbar_default else -1 %}
   <a class="tab" href="{{ href }}" data-section="{{ key }}" {% if pos >= 0 %}data-default style="order: {{ pos }}"{% else %}hidden{% endif %} {% if key == section %}aria-current="page"{% endif %}>
     {%- if key == section %}<span class="tab-pill" aria-hidden="true"></span>{% endif %}
-    <span class="tab-icon">{{ icon(ic) }}{% if key == 'inbox' %}<span class="tab-badge" data-inbox-count hidden></span>{% endif %}</span>{{ label }}
+    <span class="tab-icon">{{ icon(ic) }}{% if key == 'inbox' %}<span class="tab-badge" data-inbox-count aria-hidden="true" hidden></span>{% endif %}</span>{{ label }}
   </a>
   {% endfor %}
-  <button type="button" class="tab tab-more" data-open-more aria-label="Más secciones y ajustes">
-    <span class="tab-icon">{{ icon('ellipsis') }}<span class="tab-badge" data-inbox-count hidden></span></span>Más
+  <button type="button" class="tab tab-more" data-open-more>
+    <span class="tab-icon">{{ icon('ellipsis') }}<span class="tab-badge" data-inbox-count aria-hidden="true" hidden></span></span>Más<span class="sr-only"> secciones y ajustes</span>
   </button>
 </nav>
 <script src="{{ asset('/static/js/tabbar-init.js') }}"></script>
@@ -161,12 +166,14 @@
 <script src="{{ asset('/static/js/auth-guard.js') }}"></script>
 <script src="{{ asset('/static/js/movimiento.js') }}"></script>
 <script src="{{ asset('/static/js/ui.js') }}"></script>
+<script src="{{ asset('/static/js/campos.js') }}"></script>
 <script src="{{ asset('/static/js/sonido.js') }}"></script>
 <script src="{{ asset('/static/js/rapido.js') }}"></script>
 <script src="{{ asset('/static/js/tema-propio.js') }}"></script>
 <script src="{{ asset('/static/js/sortable.js') }}"></script>
 <script src="{{ asset('/static/js/contexto.js') }}"></script>
 <script src="{{ asset('/static/js/items.js') }}"></script>
+<script src="{{ asset('/static/js/categorias.js') }}"></script>
 <script src="{{ asset('/static/js/routines.js') }}"></script>
 <script src="{{ asset('/static/js/plantillas-catalogo.js') }}"></script>
 <script src="{{ asset('/static/js/plantillas.js') }}"></script>

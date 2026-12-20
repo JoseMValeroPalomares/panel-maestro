@@ -11,9 +11,17 @@ sobre las mismas tareas, eventos, esquemas, notas y recursos. Decisiones y riesg
 | **Universidad** | Clases, temas, entregas y exámenes | Con una asignatura (`@gabd`) o eligiéndolo |
 | **Proyectos** | Construir cosas por versiones | Con un proyecto (`#panel-maestro`) o eligiéndolo |
 
-El selector está arriba en Tareas, Inbox, Calendario y Hoy, y en la paleta (Ctrl+K → «Contexto: …»). Se guarda en el
-servidor (preferencia `contexto`), así que la Waybar y la extensión ven el mismo. Lo nuevo que se crea desde una
-lista filtrada va a ese contexto. La asignatura o el proyecto mandan sobre el contexto, y los pasos van con su tarea.
+Inbox, Calendario, Hoy, la paleta, Waybar y la extensión comparten la preferencia `contexto`.
+Tareas recuerda su propio filtro (`tareas.contexto`), inicialmente **Puntual**. El grafo 3D empieza con
+todos los contextos y estados. Al volver a la lista recuperas los filtros de contexto y estado anteriores.
+
+En Tareas, pulsa `R` para avanzar por Lista, Cuadrícula y Mapa (de dónde sale cada tarea y sus subtareas, con casillas) o `Mayús + R` para retroceder.
+En el móvil se omite la cuadrícula. En el grafo puedes agrupar por ubicación, categoría, estado o prioridad.
+Elige una tarea en el selector o pulsa su tarjeta para abrir los detalles, añadir pasos y marcar lo terminado.
+En la lista, un clic en el texto abre el detalle y un doble clic permite editar en la fila.
+
+Pulsa `C` para escribir al pie. Puedes elegir dónde guardar, marcar **Hoy** o dar prioridad **Alta**.
+La asignatura o el proyecto mandan sobre el contexto y los pasos van con su tarea.
 En una nota lo dice su frontmatter (`contexto:`, `asignatura: GABD`, `proyecto: panel-maestro`) y sus casillas lo heredan.
 
 ## Captura con menciones
@@ -28,14 +36,17 @@ Una mención que no existe **no se crea**: se avisa (con la más parecida) y no 
 
 ## Universidad
 
-- **Portada** (`/universidad`): clases de hoy, próximas entregas y una tarjeta por asignatura (temas, prácticas,
-  documentos, ejercicios, repasados y lo próximo). Clic en una = entrar (`?asignatura=`; Atrás vuelve). Pestañas de
-  la portada: Asignaturas, Entregas y exámenes, Horario y Tareas (de todas).
-- **Dentro de una asignatura**: cabecera (profesor, aula, media, carpeta, «Organizar documentos», nota de clase, ⋯) y
-  pestañas Temas, Prácticas, Ejercicios, Entregas, Horario y Tareas. En **Temas** y **Prácticas** cada tema es una
-  sección plegable (se recuerda) con sus documentos como cuadrados (clic = lector o descarga; arrastrar a otro tema
-  = moverlo solo en el panel; ⋯ = mover, devolver a su carpeta o **quitar del tema** con deshacer), un cuadrado
-  «Añadir documentos» y sus ejercicios. Las secciones se ordenan arrastrando por el asa.
+- **Portada** (`/universidad`). Bajo las clases de hoy y las próximas fechas, la primera visita abre
+  **Entregas y exámenes** con una columna por asignatura. Pulsa su nombre para entrar o «Entrega o examen»
+  para añadir uno a esa asignatura. También puedes abrir Asignaturas, Horario y Tareas. La portada y la ficha
+  de asignatura recuerdan por separado la última pestaña elegida.
+- **Dentro de una asignatura** tienes Temas, Prácticas, Ejercicios, Entregas y exámenes, Horario, Tareas y
+  Cuaderno. En Temas y Prácticas, las tarjetas en curso aparecen antes que las repasadas. Puedes filtrar
+  por estado, buscar, plegar tarjetas y ordenarlas por el asa. El resumen muestra el progreso y da acceso
+  a documentos, ejercicios, notas de clase y cuaderno.
+- **Documentos de un tema**. Pulsa un documento para leerlo o descargarlo. Arrástralo a otro tema para
+  moverlo solo en el panel o usa el menú para moverlo, devolverlo a su carpeta o quitarlo del tema con
+  opción de deshacer. «Añadir documentos» permite incorporar otros archivos.
 - **Repartir los documentos (automático)**: por el número del nombre o de su carpeta («Chuletario_Tema3»,
   «Relación 4», «tema3 - primera parte», «lesson3», «IGV_Practica2_pr2a», «Practica 3/…»). La propuesta de temas ya
   junta lo que tiene el mismo número; al sincronizar, un documento nuevo que cae en una carpeta sin número («Teoria»)
@@ -68,8 +79,10 @@ Una mención que no existe **no se crea**: se avisa (con la más parecida) y no 
   estado (pendiente / hecho), notas o solución y el PDF y la página donde están. Pestaña «Ejercicios» (en lista o
   por tema, filtros de tema, estado y dificultad; la búsqueda de arriba también) y debajo de cada tema.
   Borrar va a la papelera.
-- **Entregas y exámenes**: las entregas son tareas (`Entrega`), los exámenes eventos del calendario; peso, nota y
-  temas que entran; media ponderada de lo evaluado.
+- Las **entregas** son tareas y los **exámenes** son eventos del calendario. La ficha los separa en dos
+  grupos y reúne las fechas en la agenda. Desde cualquiera de las dos vistas puedes editar la fecha,
+  el peso, la nota y los temas. La media ponderada y el porcentaje evaluado se calculan para la asignatura
+  completa incluso al buscar.
 - **Horario**: cada clase es un evento que se repite hasta el fin del cuatrimestre (sale en Calendario, Hoy,
   Rutinas y Waybar; no se manda a iCloud ni al ESP32). «Convertir en clases» pasa la rutina de horario a evento.
 - **Propuesta** (menú ⋯): tareas y eventos puntuales cuya categoría o sigla coincide con una asignatura, para

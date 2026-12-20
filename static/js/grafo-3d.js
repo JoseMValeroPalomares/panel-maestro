@@ -41,6 +41,24 @@ window.Grafo3D = (() => {
     const orden = [...grupos.keys()].sort();
     orden.forEach((grupo, i) => {
       const miembros = grupos.get(grupo).sort((a, b) => a.id.localeCompare(b.id));
+      if (modo === 'tareas') {
+        // Un centro por grupo. Sus tareas quedan en órbitas sucesivas a distintas profundidades.
+        const a = i * tau / orden.length - Math.PI / 2;
+        const radio = orden.length === 1 ? 0 : 0.53;
+        const centro = [radio * Math.cos(a), radio * Math.sin(a), 0.18 * Math.sin(2 * a)];
+        const tareas = miembros.filter(n => n.type !== 'category');
+        const distancia = orden.length === 1 ? 0.85 : 0.39;
+        let j = 0;
+        for (const n of miembros) {
+          if (n.type === 'category') { posiciones.set(n.id, centro); continue; }
+          const angulo = a + j * tau / Math.min(9, tareas.length) + Math.floor(j / 9) * 2.4;
+          const r = distancia * (1 - 0.7 * Math.floor(j / 9) / Math.ceil(tareas.length / 9));
+          posiciones.set(n.id, [centro[0] + r * Math.cos(angulo), centro[1] + r * Math.sin(angulo),
+            centro[2] + 0.5 * Math.sin(j * 2.4 + a)]);
+          j++;
+        }
+        return;
+      }
       const sector = Math.floor(i / 2), sectores = Math.ceil(orden.length / 2);
       miembros.forEach((n, j) => {
         // Colocar la etiqueta principal cerca del centro de su región, sin acumularlas en los polos.
@@ -64,6 +82,7 @@ window.Grafo3D = (() => {
   }
 
   function fondoEscena(modo) {
+    if (modo === 'tareas') return [];
     const azar = secuencia(81), puntos = [];
     for (let i = 0; i < 4200; i++) {
       if (modo === 'galaxia') {
@@ -78,18 +97,20 @@ window.Grafo3D = (() => {
     return puntos;
   }
 
-  function montar(contenedor, { modo, clave, paleta, todos, nodos, enlaces, pulsar, borrar, sobre }) {
+  function montar(contenedor, { modo, clave, paleta, todos, nodos, enlaces, pulsar, borrar, sobre, marcar }) {
+    const tareas = modo === 'tareas';
     const { mat4, vec3 } = window.glMatrix;
     const canvas = document.createElement('canvas');
     canvas.className = 'graph-3d';
     canvas.tabIndex = 0;
     canvas.setAttribute('role', 'application');
-    canvas.setAttribute('aria-label', (modo === 'galaxia' ? 'Galaxia' : 'Cerebro') +
-      '. Arrastra o usa las flechas para girar. Pellizca o usa + y − para acercar o alejar. Inicio para encuadrar. Usa Lista para recorrer los nodos.');
+    canvas.setAttribute('aria-label', (tareas ? 'Tareas' : modo === 'galaxia' ? 'Galaxia' : 'Cerebro') +
+      '. Arrastra o usa las flechas para girar. Pellizca o usa + y − para acercar o alejar. Inicio para encuadrar. ' +
+      (tareas ? 'Usa el selector para abrir una tarea o paso.' : 'Usa Lista para recorrer los nodos.'));
     contenedor.replaceChildren(canvas);
     const ctx = canvas.getContext('2d');
     const fuente = getComputedStyle(contenedor).fontFamily;
-    const inicial = { giro: modo === 'galaxia' ? 0 : -0.22, inclinacion: modo === 'galaxia' ? 0.78 : -0.84, zoom: 1, x: 0, y: 0 };
+    const inicial = tareas ? { giro: 0, inclinacion: -0.15, zoom: 1, x: 0, y: 0 } : { giro: modo === 'galaxia' ? 0 : -0.22, inclinacion: modo === 'galaxia' ? 0.78 : -0.84, zoom: 1, x: 0, y: 0 };
     const camara = { ...inicial }, guardada = Prefs.get(clave);
     if (guardada && Object.keys(camara).every(k => Number.isFinite(guardada[k]))) {
       for (const k of Object.keys(camara)) camara[k] = guardada[k];
@@ -100,13 +121,13 @@ window.Grafo3D = (() => {
     const puntos = nodos.map(n => ({ ...n, xyz: posiciones.get(n.id) }));
     const porId = new Map(puntos.map(p => [p.id, p]));
     const lineas = enlaces.map(e => ({ ...e, a: porId.get(e.from), b: porId.get(e.to) }));
-    let ancho, alto, unidad, elegido, cursor, pendiente, animacion;
+    let ancho, alto, unidad, aspecto, elegido, cursor, pendiente, animacion;
     const cajas = [];
     const matriz = mat4.create(), v = vec3.create();
     function proyectar(p) {
       vec3.transformMat4(v, p, matriz);
       const escala = 3.8 / (3.8 - v[2]);
-      v[0] = ancho / 2 + unidad * (camara.x + v[0] * escala * camara.zoom);
+      v[0] = ancho / 2 + unidad * (camara.x + v[0] * aspecto * escala * camara.zoom);
       v[1] = alto / 2 + unidad * (camara.y + v[1] * escala * camara.zoom);
       return escala;
     }
@@ -185,7 +206,7 @@ window.Grafo3D = (() => {
           ctx.strokeStyle = destacado ? paleta.text : paleta.accent;
           ctx.beginPath(); ctx.arc(x, y, r + 3, 0, tau); ctx.stroke();
         }
-        if (cerca || categoria || camara.zoom > 2 || puntos.length <= 14) {
+        if (tareas || cerca || categoria || camara.zoom > 2 || puntos.length <= 14) {
           etiquetas.push({ p, prioridad: destacado ? 3 : cerca ? 2 : categoria ? 1 : 0 });
         }
       }
@@ -198,6 +219,32 @@ window.Grafo3D = (() => {
       ctx.fillStyle = paleta.text;
       cajas.length = 0;
       for (const { p, prioridad } of etiquetas.sort((a, b) => b.prioridad - a.prioridad || b.p.z - a.p.z)) {
+        if (tareas && p.type !== 'category') {
+          const texto = p.label.length > 23 ? p.label.slice(0, 21) + '…' : p.label;
+          const w = Math.max(105, ctx.measureText(texto).width + 41) / 2;
+          const x = limitar(p.x, w + 3, ancho - w - 3), y = limitar(p.y, 26, alto - 26);
+          if (prioridad < 3 && cajas.some(c => Math.abs(c.x - x) < c.w + w && Math.abs(c.y - y) < 52)) continue;
+          cajas.push({ x, y, w, id: p.id, tarjeta: true });
+          ctx.save();
+          ctx.fillStyle = paleta.panel;
+          ctx.strokeStyle = prioridad === 3 ? paleta.accent : p.color;
+          ctx.lineWidth = prioridad === 3 ? 2 : 1;
+          ctx.beginPath(); ctx.roundRect(x - w, y - 22, w * 2, 44, 8); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.roundRect(x - w + 8, y - 8, 15, 15, 4); ctx.stroke();
+          if (p.hecha) {
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(x - w + 11, y); ctx.lineTo(x - w + 14, y + 3);
+            ctx.lineTo(x - w + 20, y - 4); ctx.stroke();
+          }
+          ctx.textAlign = 'left'; ctx.fillStyle = paleta.text;
+          ctx.fillText(texto, x - w + 30, y - 2);
+          ctx.font = '12px ' + fuente; ctx.fillStyle = paleta.secundario;
+          ctx.fillText(p.resumen, x - w + 30, y + 13, w * 2 - 36);
+          ctx.restore();
+          if (cajas.length >= 40) break;
+          continue;
+        }
         const texto = p.label.length > 32 ? p.label.slice(0, 30) + '…' : p.label;
         const w = ctx.measureText(texto).width / 2 + 5;
         const x = limitar(p.x, w, ancho - w), y = p.y < 28 ? p.y + p.r + 18 : p.y - p.r - 7;
@@ -212,6 +259,8 @@ window.Grafo3D = (() => {
     function ajustar() {
       ancho = canvas.clientWidth; alto = canvas.clientHeight;
       unidad = Math.max(1, Math.min(ancho, alto * (modo === 'galaxia' ? 1.08 : 1.2)) * 0.43);
+      // Separar las tarjetas en lienzos apaisados sin cambiar su tamaño ni la posición de la cámara.
+      aspecto = tareas ? limitar(ancho * 0.43 / unidad, 1, 2) : 1;
       const densidad = Math.min(2, devicePixelRatio);
       canvas.width = ancho * densidad; canvas.height = alto * densidad;
       ctx.setTransform(densidad, 0, 0, densidad, 0, 0);
@@ -238,13 +287,14 @@ window.Grafo3D = (() => {
     function centrar(id) {
       const p = porId.get(id);
       if (!p) return;
+      if (p.x === undefined) { cancelAnimationFrame(pendiente); pintar(); }
       const zoom = Math.max(1.7, camara.zoom);
       proyectar(p.xyz);
       viajar({ zoom, x: (camara.x - (v[0] - ancho / 2) / unidad) * zoom / camara.zoom,
         y: (camara.y - (v[1] - alto / 2) / unidad) * zoom / camara.zoom });
     }
     function localizar({ x, y }, tactil = false) {
-      const etiqueta = cajas.find(c => Math.abs(x - c.x) < c.w && y > c.y - 12 && y < c.y + 3);
+      const etiqueta = cajas.find(c => Math.abs(x - c.x) < c.w && (c.tarjeta ? Math.abs(y - c.y) < 22 : y > c.y - 12 && y < c.y + 3));
       if (etiqueta) return etiqueta.id;
       let distancia = tactil ? 22 : 10, id = null;
       for (const p of puntos) {
@@ -321,7 +371,12 @@ window.Grafo3D = (() => {
     canvas.onpointerup = e => {
       if (!dedos.delete(e.pointerId)) return;
       if (arrastre) guardar();
-      else pulsar(localizar(posicion(e), e.pointerType !== 'mouse'));
+      else {
+        const p = posicion(e), id = localizar(p, e.pointerType !== 'mouse');
+        const caja = marcar && cajas.find(c => c.tarjeta && c.id === id);
+        if (caja && Math.abs(p.x - (caja.x - caja.w + 15)) < 15 && Math.abs(p.y - caja.y) < 22) marcar(id);
+        else pulsar(id);
+      }
     };
     canvas.onpointercancel = canvas.onlostpointercapture = e => dedos.delete(e.pointerId);
     canvas.onpointerleave = () => resaltar(null);

@@ -1,6 +1,13 @@
 {% extends "_layout.html" %}
 {% block head %}<link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/rutas.css') }}">{% endblock %}
 {% block title_icon %}{{ icon('library') }}{% endblock %}
+{% block toolbar %}
+<div class="segmented" role="tablist" aria-label="Vista">
+  <button type="button" class="main-tab" data-maintab="library" role="tab" aria-selected="true" data-call="switchMainTab" data-args='["$el", "library"]'>Biblioteca</button>
+  <button type="button" class="main-tab" data-maintab="watchlater" role="tab" aria-selected="false" data-call="switchMainTab" data-args='["$el", "watchlater"]'>Para más tarde <span class="badge" id="wlBadge" hidden>0</span></button>
+  <button type="button" class="main-tab" data-maintab="watched" role="tab" aria-selected="false" data-call="switchMainTab" data-args='["$el", "watched"]'>Vistos <span class="badge" id="watchedBadge" hidden>0</span></button>
+</div>
+{% endblock %}
 {% block actions %}
 <div class="search hide-mobile vault-search">{{ icon('search') }}
   <input id="searchInput" class="input" type="search" placeholder="Buscar en el Baúl" aria-label="Buscar en el Baúl" autocomplete="off"></div>
@@ -9,11 +16,6 @@
 {% block content %}
 <div class="vault">
   <div class="vault-controls">
-    <div class="segmented" role="tablist" aria-label="Vista">
-      <button type="button" class="main-tab" data-maintab="library" role="tab" aria-selected="true" data-call="switchMainTab" data-args='["$el", "library"]'>Biblioteca</button>
-      <button type="button" class="main-tab" data-maintab="watchlater" role="tab" aria-selected="false" data-call="switchMainTab" data-args='["$el", "watchlater"]'>Para más tarde <span class="badge" id="wlBadge" hidden>0</span></button>
-      <button type="button" class="main-tab" data-maintab="watched" role="tab" aria-selected="false" data-call="switchMainTab" data-args='["$el", "watched"]'>Vistos <span class="badge" id="watchedBadge" hidden>0</span></button>
-    </div>
     <div class="search show-mobile">{{ icon('search') }}
       <input id="searchInputMobile" class="input" type="search" placeholder="Buscar en el Baúl" aria-label="Buscar en el Baúl" autocomplete="off"></div>
     <div id="filterBar" class="filter-bar">

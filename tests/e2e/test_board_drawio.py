@@ -51,8 +51,8 @@ def inside(n, v):
 def test_1_paleta_clic_arrastrar_y_mis_plantillas(page, server, api):
     bid = _board(api, {"nodes": []})
     _open(page, server, bid)
-    page.locator("#paneTabPlantilla").click()
-    assert page.locator("#panePlantilla").is_visible()
+    page.locator("#btnFormas").click()
+    assert page.locator("#boardFormas").is_visible()
     assert page.locator("#shapePalette .shape-tile").count() == 14
     # clic: en el centro de la vista
     page.locator(".shape-tile[data-shape=diamond]").click()
@@ -63,11 +63,11 @@ def test_1_paleta_clic_arrastrar_y_mis_plantillas(page, server, api):
         abs(n["x"] + n["w"] / 2 - (v["x"] + v["w"] / 2)) < 12 and abs(n["y"] + n["h"] / 2 - (v["y"] + v["h"] / 2)) < 12
     )
     # arrastrar: queda centrado donde se suelta
-    target = screen(page, 300, 420)
+    target = screen(page, 520, 420)  # a la derecha del panel de formas (300 px)
     drag(page, tile_center(page, ".shape-tile[data-shape=container]"), target, steps=16)
     page.wait_for_timeout(200)
     c = next(x for x in doc(page)["nodes"] if x["kind"] == "container")
-    assert abs(c["x"] + c["w"] / 2 - 300) < 2 and abs(c["y"] + c["h"] / 2 - 420) < 2
+    assert abs(c["x"] + c["w"] / 2 - 520) < 2 and abs(c["y"] + c["h"] / 2 - 420) < 2
     # una flecha suelta desde la paleta
     page.locator(".shape-tile[data-shape=arrow]").click()
     e = doc(page)["edges"][-1]
@@ -149,7 +149,7 @@ def test_4_tamano_normal_con_cualquier_zoom(page, server, api, zoom):
     page.evaluate(
         "__board.state.view.x = -4000; __board.state.view.y = -2500; __board.applyView()"
     )  # vista lejos del origen
-    page.locator("#paneTabPlantilla").click()
+    page.locator("#btnFormas").click()
     page.locator(".shape-tile[data-shape=rect]").click()
     n = doc(page)["nodes"][-1]
     assert (
@@ -305,7 +305,7 @@ def test_7_inbox_en_los_dos_sentidos(page, server, api):
             ]
         },
     )
-    _open(page, server, bid)
+    _open(page, server, bid, elementos=True)
     page.wait_for_selector("[data-id=t] .node-check")
     # editar el texto desde el tablero cambia el elemento del Inbox (y su tarjeta en la lista)
     page.mouse.dblclick(*screen(page, 180, 140).values())
@@ -508,7 +508,7 @@ def test_capturas(browser, server, api, w, h):
     try:
         page.add_init_script(
             f"localStorage.setItem('board-current', '{bid}'); localStorage.removeItem('board-view:{bid}');"
-            "localStorage.setItem('inbox-sidebar', 'open'); localStorage.setItem('board-props', 'open');"
+            "localStorage.setItem('board-elementos', '1'); localStorage.setItem('board-props', 'open');"
         )
         page.goto(server + "/inbox")
         page.wait_for_load_state("networkidle")
@@ -518,9 +518,7 @@ def test_capturas(browser, server, api, w, h):
             "document.documentElement.scrollWidth <= window.innerWidth"
         )  # sin desbordamiento horizontal
         if mobile:  # el Inbox móvil empieza en la lista: se aparta para trabajar en el tablero
-            page.evaluate(
-                "document.getElementById('inboxLayout').classList.contains('sidebar-collapsed') || document.getElementById('btnSidebar').click()"
-            )
+            page.evaluate("LienzoPaneles.poner('elementos', false, {recordar: false})")
             page.wait_for_timeout(400)
         page.evaluate("__board.state.sel = new Set(['d', 'e2']); __board.renderAll()")
         page.wait_for_timeout(100)
@@ -536,10 +534,8 @@ def test_capturas(browser, server, api, w, h):
         if SHOTS:
             Path(SHOTS).mkdir(parents=True, exist_ok=True)
             page.screenshot(path=f"{SHOTS}/tablero-{w}.png")
-        if mobile:  # la hoja con la paleta
-            page.click("#btnSidebar")
-        page.locator("#paneTabPlantilla").click()
-        page.locator("#panePlantilla").wait_for(state="visible")
+        page.click("#btnFormas")  # la paleta (en el móvil, una hoja)
+        page.locator("#boardFormas").wait_for(state="visible")
         if SHOTS:
             page.screenshot(path=f"{SHOTS}/tablero-{w}-paleta.png")
         assert not errors, errors

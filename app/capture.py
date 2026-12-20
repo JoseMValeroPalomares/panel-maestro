@@ -44,6 +44,10 @@ class CaptureIn(BaseModel):
 
 
 class OpcionesIn(BaseModel):
+    details: str | None = Field(default=None, max_length=20_000)
+    pasos: str = Field(default="", max_length=20_000)
+    version_id: int | None = Field(default=None, ge=1)
+    seccion_id: int | None = Field(default=None, ge=1)  # categoría elegida (manda sobre «+Casa» del texto)
     due_date: str | None = Field(default=None, max_length=10)
     due_time: str | None = Field(default=None, max_length=5)
     duration_min: int | None = Field(default=None, ge=0, le=1440)
@@ -481,6 +485,14 @@ def _capturar_tarea(kind: str, body: str, ctx: dict, donde: str, dry_run: bool, 
             if not p["all_day"]:
                 extra.update(due_time=p["start"].strftime("%H:%M"), duration_min=p["duration_min"])
     extra = _con_opciones(extra, op)
+    pasos = [linea.strip() for linea in op.pasos.splitlines() if linea.strip()] if op else []
+    if len(pasos) > 100:
+        return {"status": "error", "message": "Añade como máximo 100 subtareas de una vez"}
+    if op and op.version_id and not donde and ctx.get("proyecto_id"):
+        ctx["version_id"] = op.version_id
+    if op and op.seccion_id and not donde:  # una mención (@, #) lleva a otro sitio: la categoría elegida no vale allí
+        ctx["seccion_id"] = op.seccion_id
+        extra.pop("category", None)
     if leido and extra.get("due_date") == leido["start"].date().isoformat() and op is None:
         when = describe(leido).replace(" · todo el día", "")
     else:
@@ -499,7 +511,9 @@ def _capturar_tarea(kind: str, body: str, ctx: dict, donde: str, dry_run: bool, 
         + (f" · {donde}" if donde else ""),
     }
     if not dry_run:
-        out["id"] = create(ItemIn(text=title, type=type_, **extra, **ctx))
+        out["id"] = create(
+            ItemIn(text=title, type=type_, details=op.details if op else None, **extra, **ctx), pasos=pasos
+        )
     return out
 
 

@@ -22,10 +22,10 @@
   function firma(n) {
     const h = hoja(n);
     if (!h) return '|sin';
-    if (n.kind === 'ruta') return `|${h.titulo}${h.vistos}/${h.total}${h.ramas.length}${h.imagen}`;
+    if (n.kind === 'ruta') return `|${h.titulo}${h.vistos}/${h.total}${h.ramas.length}${h.imagen}${h.a_mano}`;
     if (n.kind === 'rama') { const r = rama(n); return r ? `|${r.nombre}${r.vistos}/${r.total}${r.siguiente}${r.siguiente_necesita.join()}` : '|no'; }
     const v = video(n);
-    return v ? `|${v.titulo}${v.num}${v.estado}${v.miniatura}${rama(n)?.siguiente === v.id}` : '|no';
+    return v ? `|${v.titulo}${v.num}${v.estado}${v.miniatura}${v.url}${rama(n)?.color}${rama(n)?.siguiente === v.id}` : '|no';
   }
   const barra = (n, x, color) => `<span class="rl-bar" data-pct="${pct(x)}"><span style="width:${pct(x)}%${color ? `;background:${color}` : ''}"></span></span>`;
 
@@ -34,18 +34,24 @@
     if (n.kind === 'ruta') {
       return `${h?.imagen?.startsWith('/static/') ? `<img class="rl-avatar" src="${esc(h.imagen)}" alt="" draggable="false">` : `<span class="rl-avatar rl-avatar-x">${icon('route')}</span>`}
         <span class="rl-canal"><strong>${esc(h?.titulo || n.text)}</strong>${h ? barra(n, h) : ''}
-        <span class="rl-sub tabular">${h ? `<span data-cifra>${h.vistos} de ${h.total} vistos</span> · ${plural(h.ramas.filter((r) => r.id).length, 'rama')}` : 'Hoja de ruta'}</span></span>`;
+        <span class="rl-sub tabular">${h ? `<span data-cifra>${h.vistos} de ${h.total} ${h.a_mano ? 'hechos' : 'vistos'}</span> · ${plural(h.ramas.filter((r) => r.id).length, 'rama')}` : 'Hoja de ruta'}</span></span>`;
     }
     if (n.kind === 'rama') {
       const r = rama(n), sig = r?.siguiente && h.videos.find((v) => v.id === r.siguiente);
       const antes = r?.siguiente_necesita.map((id) => h.videos.find((v) => v.id === id)?.titulo).filter(Boolean)[0];
-      const pie = !r ? '' : !r.id ? 'Muévelos a una rama desde «Hoja de ruta»' : !r.total ? 'Aún sin vídeos' : !sig ? 'Rama completada' : antes ? `Siguiente: ${sig.titulo}. Antes: ${antes}` : `Siguiente: ${sig.titulo}`;
+      const pie = !r ? '' : !r.id ? 'Muévelos a una rama desde «Hoja de ruta»' : !r.total ? (h.a_mano ? 'Vacía: añade pasos desde «Hoja de ruta»' : 'Aún sin vídeos') : !sig ? 'Rama completada' : antes ? `Siguiente: ${sig.titulo}. Antes: ${antes}` : `Siguiente: ${sig.titulo}`;
       return `<span class="rl-rama-t"><strong>${esc(r?.nombre || n.text)}</strong>${r ? `<span class="rl-n tabular" data-cifra>${r.vistos} de ${r.total}</span>` : ''}</span>
         ${r?.id ? barra(n, r, r.color) : ''}<span class="rl-pie">${esc(pie)}</span>`;
     }
     const v = video(n), estado = v?.estado || 'pendiente', sig = v && rama(n)?.siguiente === v.id;
-    const num = v ? v.num : n.num;
+    const num = v ? v.num : n.num, paso = v?.tipo === 'paso' || n.video?.startsWith('~');
     const b = (act, on, ic, label) => `<button type="button" tabindex="-1" class="rl-b" data-ruta-act="${act}" data-node="${esc(n.id)}" aria-pressed="${on}" aria-label="${label}" title="${label}">${icon(ic)}</button>`;
+    if (paso) {  // un paso escrito a mano: sin miniatura, su número grande en el color de la rama
+      return `<span class="rl-min rl-min-paso" style="--rama:${esc(rama(n)?.color || '#89b4fa')}">${icon(v?.url ? 'link' : 'list-checks')}${num ? `<span class="rl-paso-n tabular">${num}</span>` : ''}</span>
+      <span class="rl-t">${esc(v?.titulo || n.text)}</span>
+      <span class="rl-pie rl-estado"><span class="rl-dot"></span><span class="rl-estado-t">${sig && estado === 'pendiente' ? 'Siguiente' : estado === 'visto' ? 'Hecho' : estado === 'quiero' ? 'Para más tarde' : 'Pendiente'}</span>
+        ${v ? b('visto', estado === 'visto', estado === 'visto' ? 'circle-check-big' : 'circle', estado === 'visto' ? 'Marcar como no hecho' : 'Marcar como hecho') : ''}</span>`;
+    }
     return `<span class="rl-min">${v?.miniatura ? `<img src="${esc(v.miniatura)}" alt="" decoding="async" draggable="false">` : `<span class="rl-min-x">${icon('youtube')}</span>`}
         ${num ? `<span class="rl-num tabular">${num}</span>` : ''}${v?.duracion_s ? `<span class="rl-dur tabular">${Rutas.duracion(v.duracion_s)}</span>` : ''}</span>
       <span class="rl-t">${esc(v?.titulo || n.text)}</span>
@@ -54,12 +60,13 @@
   }
   function clases(n) {
     const v = n.kind === 'video' && video(n), r = n.kind === 'rama' && rama(n);
-    return `rl rl-${n.kind}${v ? ` is-${v.estado}${rama(n)?.siguiente === v.id ? ' is-siguiente' : ''}` : ''}${r && r.total && r.vistos === r.total ? ' is-completa' : ''}`;
+    return `rl rl-${n.kind}${v?.tipo === 'paso' ? ' is-paso' : ''}${v ? ` is-${v.estado}${rama(n)?.siguiente === v.id ? ' is-siguiente' : ''}` : ''}${r && r.total && r.vistos === r.total ? ' is-completa' : ''}`;
   }
   function etiqueta(n) {
     if (n.kind === 'ruta') { const h = hoja(n); return `Hoja de ruta: ${h ? `${h.titulo}, ${h.vistos} de ${h.total} vistos` : n.text}`; }
     if (n.kind === 'rama') { const r = rama(n); return `Rama: ${r ? `${r.nombre}, ${r.vistos} de ${r.total} vistos` : n.text}`; }
     const v = video(n);
+    if (v?.tipo === 'paso') return `Paso${v.num ? ` ${v.num}` : ''}: ${v.titulo} (${v.estado === 'visto' ? 'hecho' : Rutas.ESTADOS[v.estado][0].toLowerCase()})`;
     return `Vídeo${v?.num ? ` ${v.num}` : ''}: ${v?.titulo || n.text}${v ? ` (${Rutas.ESTADOS[v.estado][0].toLowerCase()})` : ''}`;
   }
   const alto = (n) => (n.kind === 'rama' ? Math.min(n.h, CABECERA) : n.h);
@@ -100,9 +107,12 @@
   async function marcar(nodos, estado) {
     for (const n of nodos) if (n && video(n) && video(n).estado !== estado) await Rutas.marcar(n.ruta, n.video, estado).catch(() => {});
   }
-  // Doble clic o Intro: el vídeo se abre, la rama se renombra y la cabecera abre la revisión
+  // Doble clic o Intro: el vídeo (o el enlace del paso) se abre, un paso sin enlace se renombra, la rama también y la
+  // cabecera abre la revisión
   function abrir(n, revisar) {
-    if (n.kind === 'video') window.open(`https://www.youtube.com/watch?v=${n.video}`, '_blank', 'noopener');
+    const v = n.kind === 'video' && video(n);
+    if (v?.tipo === 'paso') { if (v.url) window.open(v.url, '_blank', 'noopener'); else Rutas.renombrarVideo(n.ruta, v); }
+    else if (n.kind === 'video') window.open(`https://www.youtube.com/watch?v=${n.video}`, '_blank', 'noopener');
     else if (n.kind === 'rama' && rama(n)?.id) Rutas.renombrar(n.ruta, rama(n));
     else revisar();
   }

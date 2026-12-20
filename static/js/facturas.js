@@ -116,7 +116,7 @@
           <select name="movimiento_id" class="select"><option value="0">Ninguno</option>${movs.map((m) => `<option value="${m.id}" ${m.id === f.movimiento_id ? 'selected' : ''}>${esc(m.concepto || 'Gasto')} · ${money(m.importe)} · ${esc(fmtDay(m.fecha))}</option>`).join('')}</select></label>
         <label class="field"><span class="field-label">Notas</span><textarea name="notas" class="textarea" rows="2" maxlength="5000" placeholder="Garantía hasta…, nº de cliente…">${esc(f.notas || '')}</textarea></label>
       `, {
-      id: 'ecFacForm', clase: 'modal-sm ec-dialog',
+      id: 'ecFacForm', clase: 'ec-dialog',
       subtituloHtml: `<p class="modal-sub ec-fac-sub">${icon(fileIcon(f), 'icon-sm')}<span>${esc(f.nombre)} · ${size(f.bytes || 0)}</span></p>`,
       accionesHtml: `<button type="button" class="btn btn-danger" data-fac-del>${icon('trash-2', 'icon-sm')}Borrar</button>`,
       secundariaHtml: `<button type="button" class="btn" data-fac-ver>${icon('eye', 'icon-sm')}Ver</button>`,

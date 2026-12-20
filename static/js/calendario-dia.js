@@ -3,8 +3,8 @@
    Se abre al pulsar un día en /calendario (cabecera de la semana, número o hueco del mes, «+N más», fecha de la
    agenda). Enseña la línea del día en orden de reloj —primero lo de todo el día— con filtros por grupo y su
    contador (Eventos, Tareas, Universidad, Proyectos, Rutinas; recordados en Prefs `calendario.dia-filtros`) y,
-   abajo, crear en un solo campo: Evento / Examen / Entrega / Tarea, con el tipo, la asignatura y la hora leídos
-   del texto (/api/calendar/dia/crear, app/calendario_dia.py). Pulsar una fila abre el editor de siempre.
+   abajo, «Añadir a este día», que abre el formulario único del calendario (Calendar.openCreator; el título se lee
+   con /api/calendar/dia/crear). Pulsar una fila abre ese mismo formulario para editarla.
    Lee todo (contexto «todo»): aquí los filtros hacen de contexto.
    ========================================================================== */
 (function () {
@@ -15,7 +15,6 @@
     ['proyectos', 'Proyectos', 'square-kanban'], ['rutinas', 'Rutinas', 'repeat'],
   ];
   const DEF = ['eventos', 'tareas', 'universidad', 'proyectos'];  // las rutinas llenan el día: se piden a propósito
-  const TIPOS = [['evento', 'Evento'], ['examen', 'Examen'], ['entrega', 'Entrega'], ['tarea', 'Tarea']];
   const LABEL = { evento: 'Evento', examen: 'Examen', entrega: 'Entrega', clase: 'Clase', bloque: 'Bloque', tarea: 'Tarea', idea: 'Idea', rutina: 'Rutina' };
   const esc = (s) => escapeHtml(String(s ?? ''));
 
@@ -31,7 +30,7 @@
   }
   const hhmm = (s) => (s && s.length > 10 ? s.slice(11, 16) : '');
 
-  let st = null;  // { dlg, dia, cal, entries, tipo (null = el que diga el texto), previa }
+  let st = null;  // { dlg, dia, cal, entries }
 
   function abrir(dia, cal) {
     if (st?.dlg?.open) { irA(dia); return; }
@@ -46,23 +45,15 @@
         <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
       <div class="cal-dia-filtros chips" role="group" aria-label="Qué ver" id="cdFiltros"></div>
       <div class="modal-body cal-dia-body" id="cdCuerpo"><p class="small muted">Cargando…</p></div>
-      <form class="cal-dia-crear" id="cdCrear" autocomplete="off">
-        <div class="segmented cal-dia-tipos" role="group" aria-label="Tipo de lo que creas">${TIPOS.map(([k, l]) => `<button type="button" data-cd-tipo="${k}" data-type="${k}" data-kind="${k === 'tarea' ? 'task' : 'event'}" aria-pressed="false"><i class="choice-dot" aria-hidden="true"></i>${l}</button>`).join('')}</div>
-        <div class="cal-dia-campo">
-          <label class="sr-only" for="cdTexto">Qué y a qué hora</label>
-          <input id="cdTexto" class="input" maxlength="300" placeholder="Examen de física 9:00 2h · Entrega práctica 3 @gabd · Llamar al banco 17:30…" aria-describedby="cdPrevia">
-          <button type="submit" class="btn btn-primary" aria-label="Crear">${icon('plus', 'icon-sm')}<span aria-hidden="true">Crear</span></button>
-        </div>
-        <div class="cal-dia-pie"><p class="cal-dia-previa small" id="cdPrevia" aria-live="polite"></p>
-          <button type="button" class="link-btn tiny cal-dia-sinfecha" data-cd-sinfecha>${icon('calendar-plus', 'icon-sm')}Traer una tarea sin fecha</button></div>
-      </form>`;
+      <div class="cal-dia-crear" id="cdCrear">
+        <button type="button" class="cal-dia-nuevo" data-cd-nuevo aria-keyshortcuts="n">${icon('plus', 'icon-sm')}<span>Añadir a este día: evento, examen, entrega o tarea…</span><kbd class="hide-mobile">N</kbd></button>
+        <button type="button" class="link-btn tiny cal-dia-sinfecha" data-cd-sinfecha>${icon('calendar-plus', 'icon-sm')}Traer una tarea sin fecha</button>
+      </div>`
     document.body.appendChild(dlg);
     wireAllDialogs();
-    st = { dlg, dia, cal, entries: [], tipo: null, previa: null };
+    st = { dlg, dia, cal, entries: [] };
     enlazar(dlg);
-    pintarTipos();
-    pintarPrevia();
-    openModal(dlg, { focus: '#cdTexto', onClose: () => { dlg.remove(); if (st?.dlg === dlg) st = null; } });
+    openModal(dlg, { focus: '[data-cd-nuevo]', onClose: () => { dlg.remove(); if (st?.dlg === dlg) st = null; } });
     irA(dia);
   }
 
@@ -70,7 +61,6 @@
     st.dia = dia;
     st.dlg.querySelector('#cdTitulo').textContent = fechaLarga(dia);
     cargar();
-    if (st.dlg.querySelector('#cdTexto').value.trim()) previa();
   }
 
   async function cargar() {
@@ -102,7 +92,7 @@
     const cuerpo = dlg.querySelector('#cdCuerpo');
     if (!vis.length) {
       cuerpo.innerHTML = `<div class="cal-dia-vacio">${icon(total ? 'filter' : 'sun', 'icon-lg')}<p>${total ? `${plural(ocultas, 'cosa oculta', 'cosas ocultas')} por los filtros.` : 'Nada este día.'}</p>
-        ${total ? '<button type="button" class="btn btn-sm" data-cd-todo>Ver todo</button>' : '<p class="small muted">Escribe abajo para crear un evento, un examen, una entrega o una tarea.</p>'}</div>`;
+        ${total ? '<button type="button" class="btn btn-sm" data-cd-todo>Ver todo</button>' : '<p class="small muted">Añade abajo un evento, un examen, una entrega o una tarea.</p>'}</div>`;
       return;
     }
     const todo = vis.filter((e) => e.all_day), conHora = vis.filter((e) => !e.all_day);
@@ -145,67 +135,8 @@
     Calendar.refreshAll();  // y la ventana se vuelve a cargar con lo del servidor
   }
 
-  /* ---------- Crear en un campo ---------- */
-  function pintarTipos() {
-    const t = st.tipo || st.previa?.tipo || 'evento';
-    st.dlg.querySelectorAll('[data-cd-tipo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cdTipo === t)));
-  }
-  function pintarPrevia() {
-    const p = st.previa, el = st.dlg.querySelector('#cdPrevia');
-    if (!p) { el.innerHTML = '<span class="muted">Hora, tipo y asignatura se leen del texto; sin hora, va a todo el día.</span>'; return; }
-    const tipo = LABEL[p.tipo] + (!st.tipo && p.tipo_sugerido ? ' (por el texto)' : '');
-    el.innerHTML = Rapido.chips([
-      { icon: p.tipo === 'tarea' ? 'list-todo' : 'calendar', text: tipo },
-      { icon: 'clock', text: p.cuando },
-      p.otro_dia && { icon: 'arrow-right', text: `Irá al ${Calendar.parse(p.fecha).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}`, kind: 'warn' },
-      p.asignatura && { icon: 'graduation-cap', text: p.asignatura.nombre, kind: 'plain' },
-      p.proyecto && { icon: 'square-kanban', text: p.proyecto.nombre, kind: 'plain' },
-    ]) + (p.tipo !== 'tarea' ? ' <button type="button" class="link-btn" data-cd-mas>Más opciones</button>' : '');
-  }
-  const cuerpoCrear = (dry) => ({ fecha: st.dia, texto: st.dlg.querySelector('#cdTexto').value.trim(), tipo: st.tipo, dry_run: dry });
-  let previa = () => {};
-  function enlazarPrevia() {
-    previa = Rapido.preview(async () => {
-      const b = cuerpoCrear(true);
-      return b.texto ? api('/api/calendar/dia/crear', { method: 'POST', body: b, quiet: true }).catch((err) => ({ error: err.message })) : null;
-    }, (r) => {
-      if (!st) return;
-      st.previa = r && r.status === 'success' ? r : null;
-      pintarTipos();
-      pintarPrevia();
-      if (r?.error) st.dlg.querySelector('#cdPrevia').innerHTML = Rapido.chips([{ icon: 'triangle-alert', text: r.error, kind: 'warn' }]);  // «@xyz» no existe: se dice aquí, antes de crear
-    }, 200);
-  }
-
-  async function crear() {
-    const b = cuerpoCrear(false);
-    const input = st.dlg.querySelector('#cdTexto');
-    if (!b.texto) { input.focus(); return; }
-    previa.cancel?.();
-    const boton = st.dlg.querySelector('#cdCrear [type=submit]');
-    if (boton.disabled) return;  // Intro dos veces no crea dos
-    boton.disabled = true;
-    let r;
-    try { r = await api('/api/calendar/dia/crear', { method: 'POST', body: b }); } catch { return; } finally { boton.disabled = false; }
-    const dia = r.otro_dia ? ` · ${Calendar.parse(r.fecha).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' })}` : '';
-    toast(`${LABEL[r.tipo]}: ${r.titulo} · ${r.cuando}${dia}`, { type: 'success', duration: 2600 });
-    input.value = '';
-    st.tipo = null;
-    st.previa = null;
-    pintarTipos();
-    pintarPrevia();
-    input.focus();
-    Calendar.refreshAll();
-  }
-
-  function masOpciones() {
-    const p = st.previa;
-    if (!p) return;
-    const s = st;
-    closeModal(s.dlg);
-    Calendar.openEditor({ kind: 'event', type: p.tipo, isNew: true, title: p.titulo, start: p.start, end: p.end, all_day: p.all_day,
-      asignatura_id: p.asignatura?.id || null, proyecto_id: p.proyecto?.id || null, location: '' }, s.cal);
-  }
+  /* ---------- Crear: el formulario único del calendario, encima de la ventana y ya con este día ---------- */
+  function nuevo() { Calendar.openCreator({ day: st.dia }, st.cal); }
 
   // Lo que estaba en el lateral («Sin fecha»): una tarea o idea sin fecha pasa a este día
   async function traerSinFecha() {
@@ -221,10 +152,6 @@
   }
 
   function enlazar(dlg) {
-    enlazarPrevia();
-    const input = dlg.querySelector('#cdTexto');
-    input.addEventListener('input', () => { if (!input.value.trim()) { previa.cancel?.(); st.previa = null; st.tipo = null; pintarTipos(); pintarPrevia(); return; } previa(); });
-    dlg.querySelector('#cdCrear').addEventListener('submit', (e) => { e.preventDefault(); crear(); });
     dlg.addEventListener('click', (ev) => {
       const t = ev.target;
       const go = t.closest('[data-cd-go]');
@@ -239,9 +166,7 @@
         return;
       }
       if (t.closest('[data-cd-todo]')) { Prefs.set(PREF, GRUPOS.map(([k]) => k)); pintar(); return; }
-      const tipo = t.closest('[data-cd-tipo]');
-      if (tipo) { st.tipo = tipo.dataset.cdTipo; pintarTipos(); if (input.value.trim()) previa(); input.focus(); return; }
-      if (t.closest('[data-cd-mas]')) { masOpciones(); return; }
+      if (t.closest('[data-cd-nuevo]')) { nuevo(); return; }
       if (t.closest('[data-cd-sinfecha]')) { traerSinFecha(); return; }
       const m = t.closest('[data-cd-marcar]');
       if (m) { const e = st.entries.find((x) => x.key === m.dataset.cdMarcar); if (e) marcar(e); return; }
@@ -254,10 +179,7 @@
       if (st?.dlg !== dlg || [...document.querySelectorAll('dialog[open]')].pop() !== dlg) return;  // con el editor encima, nada
       if (/^(input|textarea|select)$/i.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); irA(Calendar.iso(Calendar.addDays(Calendar.parse(st.dia), e.key === 'ArrowLeft' ? -1 : 1))); }
-      else if (e.key.toLowerCase() === 'n') { e.preventDefault(); input.focus(); }
-    });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ''; input.dispatchEvent(new Event('input')); }
+      else if (e.key.toLowerCase() === 'n') { e.preventDefault(); nuevo(); }
     });
   }
 

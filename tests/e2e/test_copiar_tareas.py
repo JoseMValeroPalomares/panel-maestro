@@ -31,6 +31,8 @@ def _limpiar(api):
 @pytest.fixture()
 def datos(api):
     _limpiar(api)
+    # Tareas e Inbox comparten el formato guardado en el servidor entre sesiones de navegador.
+    api.put("/api/prefs/copy-opts", json={"value": None}).raise_for_status()
     a = _nuevo(api, "Preparar la entrega", details="Revisar el PDF\nAdjuntar la memoria")
     _nuevo(api, "Imprimir", parent_id=a)
     _nuevo(api, "Firmar", parent_id=a)
@@ -49,7 +51,9 @@ def _abrir(page, server, path="/tareas"):
 
 
 def _seleccionar_grupo(page):
-    page.click('[data-act="select-group"]')
+    # «Seleccionar» dos veces = todas las que se ven
+    page.click("#btnSelect")
+    page.click("#btnSelect")
     page.wait_for_selector(".il-bulkbar:not([hidden]) [data-bulk=copy]:not([disabled])")
 
 
@@ -67,7 +71,8 @@ def test_copiar_markdown_con_subtareas_sin_navigator_clipboard(page, server, api
         "  - [ ] Firmar",
         "- [ ] Comprar pilas",
     ]  # «Llamar al banco» está hecha: el filtro por defecto no la enseña
-    orden = page.input_value("#copyPreview").split("\n")
+    # «Seleccionar todo» lleva también las casillas de las notas que se ven: aquí solo se miran las del Inbox
+    orden = [x for x in page.input_value("#copyPreview").split("\n") if "de nota" not in x]
     assert sorted(orden) == sorted(esperado_md)  # el orden es el que se ve en pantalla
     i = orden.index("- [ ] Preparar la entrega")
     assert orden[i : i + 3] == esperado_md[:3]  # los pasos van sangrados bajo su tarea
@@ -78,7 +83,7 @@ def test_copiar_markdown_con_subtareas_sin_navigator_clipboard(page, server, api
     page.wait_for_selector("text=Copiado al portapapeles")
     copiado = page.evaluate("__copiado")
     assert copiado
-    assert sorted(copiado[-1].split("\n")) == sorted(esperado_md)
+    assert sorted(x for x in copiado[-1].split("\n") if "de nota" not in x) == sorted(esperado_md)
 
 
 def test_texto_plano_con_notas_y_solo_lo_seleccionado(page, server, api, datos):

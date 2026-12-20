@@ -23,10 +23,10 @@
     {% if not configured %}
     <p class="login-msg warn" role="alert">Aún no hay contraseña. En el servidor ejecuta <code>python -m scripts.set_password</code> y reinicia.</p>
     {% endif %}
-    {% if error %}<p class="login-msg error" role="alert">{{ error }}</p>{% endif %}
+    {% if error %}<p id="loginError" class="login-msg error" role="alert">{{ error }}</p>{% endif %}
     <label class="field">
       <span class="field-label">Contraseña</span>
-      <input id="password" name="password" class="input" type="password" autocomplete="current-password" required autofocus maxlength="512">
+      <input id="password" name="password" class="input" type="password" autocomplete="current-password" required autofocus maxlength="512"{% if error %} aria-invalid="true" aria-describedby="loginError"{% endif %}>
     </label>
     <input type="hidden" name="next" value="{{ next }}">
     <button type="submit" class="btn btn-primary btn-lg btn-block">Entrar</button>

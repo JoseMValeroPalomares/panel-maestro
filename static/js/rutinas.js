@@ -48,6 +48,7 @@
       }).join('');
   }
   function verDia(k) {
+    if (vista === 'dia' && k !== iso(day)) dirNav = k > iso(day) ? 1 : -1;
     day = parse(k);
     vista = 'dia';
     window.Prefs?.set?.('rutinas.vista', 'dia');
@@ -56,6 +57,7 @@
   }
   document.querySelectorAll('[data-periodo]').forEach(btn => btn.addEventListener('click', () => {
     const salto = Number(btn.dataset.periodo);
+    if (vista === 'dia') dirNav = salto || (iso(today) > iso(day) ? 1 : iso(today) < iso(day) ? -1 : 0);
     day = new Date(salto ? day : today);
     day.setDate(day.getDate() + salto * (vista === 'semana' ? 7 : 1));
     history.replaceState(null, '', `?vista=${vista}&dia=${iso(day)}`);
@@ -70,6 +72,11 @@
       load();
       return;
     }
+  });
+  // R / Mayús + R: Día ↔ Semana (ui.js)
+  teclaVistas(() => {
+    $('rtVista').querySelector(vista === 'semana' ? '[data-actual]' : '[data-semana]').click();
+    avisarVista(vista === 'semana' ? 'Semana' : 'Día');
   });
   $('rtDays').addEventListener('click', (e) => {
     const b = e.target.closest('[data-day]');
@@ -91,7 +98,7 @@
     const semana = cal.view === 'week';
     const entradas = cal.entries;
     const cuenta = lista => ({ total: lista.length, done: lista.filter(e => e.done).length });
-    progreso((semana ? 'Semana del ' : '') + cal.title(), entradas.length ? cuenta(entradas) : null,
+    progreso(cal.title(), entradas.length ? cuenta(entradas) : null,
       cal.view + iso(cal.range()[0]));
     $('rtHorario').hidden = !entradas.length;
     const rejilla = cal.el.querySelector('.cal-grid');
@@ -114,7 +121,6 @@
       b.querySelector('.cal-dow').textContent = DOW_LONG[(parse(fecha).getDay() + 6) % 7];
       const resumen = total ? `${done}/${total} · ${Math.round(done / total * 100)} %` : 'Sin rutinas';
       b.insertAdjacentHTML('beforeend', `<span class="rt-recuento tiny tabular">${resumen}</span>`);
-      b.setAttribute('aria-label', b.getAttribute('aria-label') + ', ' + resumen);
       const col = cal.el.querySelector(`.cal-col[data-day="${fecha}"]`);
       let fin = null;
       for (const e of lista.filter(x => !x.all_day).sort((a, b) => a.start.localeCompare(b.start))) {
@@ -140,7 +146,7 @@
     if (!calHorario) {
       calHorario = Calendar.mount($('rtHorario'), {
         view, date: iso(day), hide: ['event', 'task'], contexto: 'todo', noCreate: true,
-        routinesBg: false, checks: true, hours: horario, swipe: false, onChange: pintarHorario, onGoto: verDia,
+        routinesBg: false, checks: true, pila: true, hours: horario, swipe: false, onChange: pintarHorario, onGoto: verDia,
       });
     } else {
       calHorario.view = view;
@@ -150,6 +156,9 @@
     }
   }
 
+  // Día: el resumen de la izquierda (rtMapa) y las tarjetas salen de los mismos datos y se pintan a la vez, con una
+  // sola transición hacia el lado al que se va. Semana: el calendario de las rutinas.
+  let dirNav = 0;
   async function load() {
     if (!vista) {
       await Prefs.ready;
@@ -158,10 +167,10 @@
     paintDays();
     document.body.classList.toggle('rt-is-semana', vista === 'semana');
     $('rtPage').hidden = vista === 'semana';
-    $('rtHorario').hidden = false;
-    cargarHorario();
-    if (vista === 'dia') await cargarDetalle();
-    else data = null;
+    $('rtHorario').hidden = vista !== 'semana';
+    $('rtMapa').hidden = vista !== 'dia';
+    if (vista === 'semana') { data = null; cargarHorario(); return; }
+    await cargarDetalle();
   }
 
   let peticionDia = 0;
@@ -184,10 +193,14 @@
   function progreso(texto, cuenta, fecha) {
     const sub = $('rtSub');
     if (!sub.querySelector('.mv-ring')) {
-      sub.innerHTML = `${Mov.ringHTML('rt-prog')}<span class="rt-prog-pct tabular" aria-hidden="true"></span><span class="rt-sub-text"></span>`;
+      sub.innerHTML = `${Mov.ringHTML('rt-prog')}<span class="rt-prog-pct tabular" aria-hidden="true"></span><span class="rt-sub-n tabular"></span><span class="rt-sub-text"></span>`;
     }
     const ring = sub.querySelector('.mv-ring'), pct = sub.querySelector('.rt-prog-pct');
-    sub.querySelector('.rt-sub-text').textContent = cuenta ? `${texto} · ${cuenta.done} de ${plural(cuenta.total, 'bloque hecho', 'bloques hechos')}` : texto;
+    const largo = cuenta ? `${texto} · ${cuenta.done} de ${plural(cuenta.total, 'bloque hecho', 'bloques hechos')}` : texto;
+    // La cuenta va entera; la fecha detrás, que es lo que se corta si falta sitio
+    sub.querySelector('.rt-sub-n').textContent = cuenta ? `${cuenta.done} de ${cuenta.total} hechos` : '';
+    sub.querySelector('.rt-sub-text').textContent = cuenta ? `· ${texto}` : texto;
+    sub.title = largo;  // en la cabecera el texto va corto; entero, al pasar por encima
     ring.hidden = pct.hidden = !cuenta;
     const otroDia = progFecha !== fecha;
     progFecha = fecha;
@@ -200,6 +213,17 @@
     const isToday = data.date === data.today;
     const past = data.date < data.today;
     const nowMin = toMin(data.now);
+    // un bloque = un paso, o la rutina entera si no tiene pasos (como en el calendario de la semana)
+    const pasosDia = data.rutinas.flatMap((r) => (r.steps.length ? r.steps : [r]));
+    progreso(parse(data.date).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '').replaceAll('.', ''),
+      pasosDia.length ? { total: pasosDia.length, done: pasosDia.filter((x) => x.done).length } : null, 'day' + data.date);
+    pintarMapa(isToday, nowMin);
+    const dir = dirNav;
+    dirNav = 0;
+    if (dir && window.Mov && !Mov.reduce()) {
+      ['rtMapa', 'rtPage'].forEach((id, i) => $(id).animate([{ opacity: 0, transform: `translateX(${dir * 18}px)` }, { opacity: 1, transform: 'none' }],
+        { duration: 240, delay: i * 30, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' }));
+    }
     if (!data.rutinas.length && !data.otras.length) {
       $('rtPage').innerHTML = `<section class="panel rp-empty">${emptyState({ iconName: 'repeat', title: 'Organiza tu día en bloques',
         text: 'Una rutina es lo que haces siempre: levantarte, desayunar, la universidad… Pon cada bloque a la hora que quieras, deja huecos libres entre ellos y haz que toque solo algunos días.', compact: true })}
@@ -247,15 +271,16 @@
           <label class="sr-only" for="rp-add-${r.id}">Nuevo bloque de «${esc(r.title)}»</label>
           <input id="rp-add-${r.id}" class="input input-sm" maxlength="300" placeholder="Nuevo bloque: «ducha 10m», «18:30 cenar 30m»; pega una lista para varios" autocomplete="off">
           <label class="sr-only" for="rp-add-at-${r.id}">Hora del bloque nuevo</label>
-          <input id="rp-add-at-${r.id}" class="input input-sm rp-add-at tabular" type="text" inputmode="numeric" maxlength="5" autocomplete="off" name="at" placeholder="Inicio">
+          <input id="rp-add-at-${r.id}" class="input input-sm rp-add-at tabular" type="text" inputmode="numeric" maxlength="5" autocomplete="off" name="at" placeholder="Inicio" data-campo-hora data-campo-clase="input rp-add-at" data-vacio="Inicio">
           <label class="sr-only" for="rp-add-end-${r.id}">Hora de fin del bloque nuevo</label>
-          <input id="rp-add-end-${r.id}" class="input input-sm rp-add-at tabular" type="text" inputmode="numeric" maxlength="5" autocomplete="off" name="end" placeholder="Fin">
+          <input id="rp-add-end-${r.id}" class="input input-sm rp-add-at tabular" type="text" inputmode="numeric" maxlength="5" autocomplete="off" name="end" placeholder="Fin" data-campo-hora data-campo-clase="input rp-add-at" data-vacio="Fin">
           <button type="submit" class="btn btn-ghost btn-sm">${icon('plus', 'icon-sm')}Añadir</button>
         </form>
         ${r.otros_dias.length ? `<p class="rp-other tiny muted">Otros días: ${r.otros_dias.map((s) => `<button type="button" class="link-btn" data-step="${s.id}" data-act="edit-step">${esc(s.title)}</button> (${esc((s.days_text || '').toLowerCase())})`).join(' · ')}</p>` : ''}
       </section>`;
     };
-    const active = document.activeElement?.closest?.('.rp-time-input');
+    const act = document.activeElement;  // el botón de la hora (campos.js) va justo detrás de su campo
+    const active = act?.closest?.('.rp-time-input') || (act?.classList?.contains('rp-hora-btn') ? act.previousElementSibling : null);
     const focused = active && `[data-step="${active.closest('[data-step]').dataset.step}"] [data-time="${active.dataset.time}"]`;
     const otras = data.otras.length ? `<p class="small muted rp-others">No tocan este día: ${data.otras.map((o) => `<b>${esc(o.title)}</b> (${esc(o.repeat_text.toLowerCase())})`).join(' · ')}</p>` : '';
     const sueltas = (data.clases || []).filter((c) => !owner.has(c));
@@ -267,7 +292,10 @@
       title: isToday ? 'Hoy no toca ninguna rutina' : 'Este día no toca ninguna rutina', text: 'Elige otro día arriba o crea una rutina para este.', compact: true })}
       <div class="rp-empty-actions"><button type="button" class="btn" data-act="new">${icon('plus', 'icon-sm')}Nueva rutina</button></div></section>` : '';
     $('rtPage').innerHTML = vacio + clasesCard + data.rutinas.map(card).join('') + otras;
-    if (focused) $('rtPage').querySelector(focused)?.focus();  // poner varias horas seguidas con Tab
+    if (focused) {  // poner varias horas seguidas con Tab; lo que se esté escribiendo no se pierde al repintar
+      const nuevo = $('rtPage').querySelector(focused);
+      if (nuevo) { if (active.value !== active.defaultValue) nuevo.value = active.value; nuevo.focus(); }
+    }
     liveRail();
     // Arrastrar (o Alt + flechas): el bloque toma la hora del sitio donde cae
     $('rtPage').querySelectorAll('[data-rid] .rp-line').forEach((ol) => {  // las clases no se arrastran
@@ -279,6 +307,64 @@
       });
     });
   }
+
+  /* ---------- Día: resumen de la izquierda («Tu día») ----------
+     Una fila por rutina (y por clase suelta) en orden de reloj, con su franja, cuántos bloques lleva hechos y una barra
+     de progreso; entre medias, los huecos libres y la marca de «ahora». Pulsar una fila lleva a su tarjeta. Sustituye a la
+     rejilla de horas, donde una rutina de minutos quedaba diminuta en una esquina de un día entero. */
+  function pintarMapa(isToday, nowMin) {
+    const filas = [];
+    data.rutinas.forEach((r) => {
+      const t = r.steps.filter((x) => x.at);
+      const a = t.length ? toMin(t[0].at) : toMin(r.due_time);
+      const b = t.length ? Math.max(...t.map((x) => endMin(x) || toMin(x.at) + 1)) : a;
+      const bloques = r.steps.length ? r.steps : [r];
+      filas.push({ r, a, b: Math.max(b ?? 0, a !== null && r.duration_min ? a + r.duration_min : 0) || b, hechos: bloques.filter((x) => x.done).length, total: bloques.length });
+    });
+    (data.clases || []).forEach((c) => {
+      if (filas.some((f) => f.r && f.a !== null && f.a <= toMin(c.at) && toMin(c.at) < f.b)) return;  // va dentro de su rutina
+      filas.push({ c, a: toMin(c.at), b: c.end ? toMin(c.end) : toMin(c.at) + 60 });
+    });
+    filas.sort((x, y) => (x.a ?? 1e4) - (y.a ?? 1e4));
+    const hechos = filas.reduce((t, f) => t + (f.hechos || 0), 0), total = filas.reduce((t, f) => t + (f.total || 0), 0);
+    let html = '', prevFin = null, marcada = !isToday;
+    const ahora = () => `<li class="rt-mapa-ahora" aria-label="Ahora, ${hhmm(nowMin)}"><span class="tabular">${hhmm(nowMin)}</span></li>`;
+    filas.forEach((f) => {
+      if (f.a !== null && prevFin !== null && f.a - prevFin >= MIN_GAP) {
+        if (!marcada && nowMin < f.a) { html += ahora(); marcada = true; }
+        html += `<li class="rt-mapa-libre tiny muted">Libre ${fmtMin(f.a - prevFin)}</li>`;
+      }
+      if (!marcada && f.a !== null && nowMin < f.a) { html += ahora(); marcada = true; }
+      const rango = f.a === null ? 'Sin hora' : `${hhmm(f.a)}${f.b > f.a ? `–${hhmm(f.b)}` : ''}`;
+      if (f.c) {
+        html += `<li><a class="rt-mapa-fila is-clase" href="/universidad?asignatura=${f.c.asignatura_id || ''}" style="--c:${f.c.color && window.Ctx ? Ctx.color(f.c.color) : 'var(--tile-universidad)'}">
+          <span class="rt-mapa-hora tabular">${rango}</span><span class="rt-mapa-titulo">${esc(f.c.title)}</span><span class="rt-mapa-meta tiny muted">Clase${f.c.location ? ` · ${esc(f.c.location)}` : ''}</span></a></li>`;
+      } else {
+        const curso = isToday && f.a !== null && f.a <= nowMin && nowMin < f.b;
+        const pct = f.total ? Math.round(f.hechos / f.total * 100) : 0;
+        html += `<li><button type="button" class="rt-mapa-fila${f.r.done ? ' is-done' : ''}${curso ? ' is-now' : ''}" data-mapa="${f.r.id}" aria-label="${esc(f.r.title)}, ${rango}, ${f.hechos} de ${f.total} hechos">
+          <span class="rt-mapa-hora tabular">${rango}</span><span class="rt-mapa-titulo">${esc(f.r.title)}${curso ? ' <span class="tag rt-mapa-tag">Ahora</span>' : ''}</span>
+          <span class="rt-mapa-meta tiny muted tabular">${f.hechos}/${f.total}${f.a !== null && f.b > f.a ? ` · ${fmtMin(f.b - f.a)}` : ''}</span>
+          <span class="rt-mapa-barra" aria-hidden="true"><i style="width:${pct}%"></i></span></button></li>`;
+      }
+      if (f.a !== null) prevFin = Math.max(prevFin ?? 0, f.b);
+    });
+    if (!marcada && filas.length) html += ahora();
+    $('rtMapa').innerHTML = `<div class="rt-mapa-cab"><h2 class="rt-mapa-h">Tu día</h2><span class="tiny muted tabular">${total ? `${hechos} de ${total}` : ''}</span></div>
+      ${filas.length ? `<ol class="rt-mapa-lista">${html}</ol>` : '<p class="small muted rt-mapa-nada">Nada este día.</p>'}
+      <button type="button" class="rt-mapa-nueva" data-act="new">${icon('plus', 'icon-sm')}Nueva rutina</button>`;
+  }
+  $('rtMapa').addEventListener('click', (e) => {
+    const f = e.target.closest('[data-mapa]');
+    if (f) {
+      const card = $('rtPage').querySelector(`[data-rid="${f.dataset.mapa}"]`);
+      if (!card) return;
+      card.scrollIntoView({ behavior: window.Mov && !Mov.reduce() ? 'smooth' : 'auto', block: 'start' });
+      card.classList.remove('is-senalada'); void card.offsetWidth; card.classList.add('is-senalada');
+      return;
+    }
+    if (e.target.closest('[data-act="new"]')) nuevaRutina();
+  });
 
   /* R-2 · Línea del día viva (como la de «ahora» del calendario, C-4): hoy, la vía de cada bloque se colorea hasta la hora
      actual y el bloque en curso se rellena de izquierda a derecha según lo que lleva; avanza cada minuto, parado con la
@@ -346,6 +432,7 @@
   const timeInput = (s, field) => {
     const start = field === 'start';
     return `<input type="text" name="${start ? 'hora' : 'fin'}" inputmode="numeric" maxlength="5" autocomplete="off" class="rp-time-input tabular" data-time="${field}"
+      data-campo-hora data-campo-clase="rp-hora-btn" data-campo-sin-icono data-vacio="${start ? 'Hora' : 'Fin'}"
       value="${esc((start ? s.at : s.end) || '')}" placeholder="${start ? 'Hora' : 'Fin'}" aria-label="${start ? 'Hora' : 'Hora de fin'} de «${esc(s.title)}»"
       title="${start ? (s.at ? 'Cambiar la hora' : 'Sin hora: ponle una') : '¿A qué hora acaba?'}">`;
   };
@@ -416,6 +503,7 @@
     load();
   }
   $('rtPage').addEventListener('focusout', (e) => { if (e.target.matches('.rp-time-input')) setTime(e.target); });
+  $('rtPage').addEventListener('change', (e) => { if (e.target.matches('.rp-time-input')) setTime(e.target); });  // elegida en el reloj o arrastrando
   $('rtPage').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.matches('.rp-time-input')) { e.preventDefault(); e.target.blur(); }
   });
@@ -503,7 +591,11 @@
 
   function stepMenu(s, anchor) {
     const r = data.rutinas.find((x) => x.id === s.rid);
+    // Empezar este paso: el paso a paso de la rutina desde aquí, con su contador (solo hoy y si no está hecho ni saltado)
+    const empezable = data.date === data.today && !s.done && !s.skipped && s.on !== false;
     openMenu(anchor, [
+      empezable && { label: 'Empezar este paso', icon: 'play', onClick: async () => { await Items.ready(); Routines.run(s.rid, { paso: s.id }); } },
+      empezable && { separator: true },
       { label: 'Asociar una tarea…', icon: 'link', onClick: () => attachTask(s) },
       { label: 'Nueva tarea en este bloque…', icon: 'square-check', onClick: () => newTaskIn(s) },
       { label: 'Editar el bloque…', icon: 'pencil', onClick: () => editStep(s) },
@@ -645,105 +737,197 @@
     openModal(dlg, { focus: 'input[name=title]', onClose: () => dlg.remove() });
   }
 
-  /* ---------- Nueva rutina en una línea (P-3): «Gimnasio L X V 18:00» y los pasos, uno por línea ---------- */
-  const Q = { touched: { days: false, time: false }, last: null };
-  const SCREEN = 'rutinas';
-  function quickBody() {
-    const body = { text: $('rtqLine').value.trim(), pasos: $('rtqSteps').value };
-    if (Q.touched.days) { const rep = repeatFromDays($('rtqDays')); if (rep) body.repeat = rep; }
-    if (Q.touched.time) body.due_time = parseTime($('rtqTime').value) || '';
-    const dur = Number($('rtqDur').value);
-    if (dur > 0) body.dur_defecto = Math.min(600, Math.round(dur));
-    const where = $('rtqWhere').value;
-    if (where && window.Ctx) Object.assign(body, Ctx.whereToPatch(where));
-    return body;
+  /* ---------- Nueva rutina: un diálogo con la franja en un eje y los pasos uno a uno ----------
+     Nombre, días (L M X J V S D), la franja arrastrando sobre el eje del día (con las otras rutinas de fondo para ver
+     los huecos) y cada paso en su fila con su propio eje, que abarca solo la franja de la rutina. Un paso nuevo empieza
+     donde acaba el anterior; si se sale, la franja crece. Mover la franja mueve los pasos con ella. Intro en el nombre
+     de un paso añade el siguiente; borrar el nombre vacío lo quita. Guarda con POST /api/routines/rapida
+     (titulo_literal: el nombre tal cual). */
+  const SUGERIDOS = [['Beber agua', 2], ['Ducha', 10], ['Vestirse', 5], ['Desayunar', 15], ['Estirar', 10], ['Meditar', 10], ['Leer', 20], ['Planificar el día', 5], ['Recoger', 10], ['Lavarse los dientes', 3]];
+  const DUR_PASO = 10;
+  function nuevaRutina() {
+    const ahora = new Date();
+    const base = Math.min(23 * 60, (ahora.getHours() + 1) * 60);
+    const st = { inicio: base, fin: base + 30, pasos: [], seq: 0 };
+    const dlg = document.createElement('dialog');
+    dlg.className = 'modal modal-formulario cal-form rt-nueva';
+    dlg.setAttribute('aria-label', 'Nueva rutina');
+    dlg.innerHTML = `<form class="cal-form-body" id="rtNuevaForm" autocomplete="off" novalidate>
+        <div class="cal-form-head">
+          <span class="cal-form-pill rt-nueva-pill"><i class="choice-dot" aria-hidden="true"></i><span>Nueva rutina</span></span>
+          <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button>
+        </div>
+        <label class="sr-only" for="rtnNombre">Nombre de la rutina</label>
+        <input id="rtnNombre" name="title" class="cal-form-title" maxlength="300" required placeholder="Nombre de la rutina…">
+        <div class="rt-nueva-dias">${dayPicker({ legend: 'Días', hideLegend: true })}</div>
+        <section class="rt-nueva-franja" aria-labelledby="rtnFranjaH">
+          <div class="rt-nueva-cab"><span class="cal-form-ico" aria-hidden="true">${icon('clock', 'icon-sm')}</span>
+            <h3 id="rtnFranjaH" class="rt-nueva-h">Franja</h3><b class="tabular rt-nueva-hora" data-franja-txt></b><span class="tiny muted tabular" data-franja-dur></span></div>
+          <div data-eje-rutina></div>
+          <div class="rt-nueva-dia"><span class="tiny muted" id="rtnDiaL">Día completo</span><div data-eje-dia></div></div>
+        </section>
+        <section class="rt-nueva-pasos" aria-labelledby="rtnPasosH">
+          <div class="rt-nueva-cab"><span class="cal-form-ico" aria-hidden="true">${icon('list-ordered', 'icon-sm')}</span>
+            <h3 id="rtnPasosH" class="rt-nueva-h">Pasos</h3><span class="tiny muted tabular" data-pasos-total></span></div>
+          <ol class="rt-pasos" data-pasos></ol>
+          <button type="button" class="rt-paso-add" data-add-paso>${icon('plus', 'icon-sm')}Añadir paso</button>
+          <div class="rt-sugeridos" role="group" aria-label="Pasos habituales">${SUGERIDOS.map(([n, m]) => `<button type="button" class="chip chip-sm" data-sugerido="${esc(n)}" data-min="${m}">${esc(n)} <span class="muted tabular">${m}′</span></button>`).join('')}</div>
+        </section>
+      </form>
+      <div class="modal-footer cal-form-foot">
+        <span class="tiny muted cal-form-esc hide-mobile"><kbd>Esc</kbd> para cerrar</span>
+        <button type="button" class="btn btn-ghost btn-sm" data-plantillas>${icon('layout-template', 'icon-sm')}Desde una plantilla</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
+        <button type="submit" form="rtNuevaForm" class="btn btn-primary" data-guardar>Crear rutina</button>
+      </div>`;
+    document.body.appendChild(dlg);
+    wireAllDialogs();
+    const f = dlg.querySelector('form'), lista = dlg.querySelector('[data-pasos]');
+    const fin24 = EjeTiempo.fin24;
+    const total = () => st.pasos.reduce((t, p) => t + (p.fin - p.inicio), 0);
+    function pintarCab() {
+      dlg.querySelector('[data-franja-txt]').textContent = `${hhmm(st.inicio)} – ${fin24(st.fin)}`;
+      dlg.querySelector('[data-franja-dur]').textContent = fmtMin(st.fin - st.inicio);
+      dlg.querySelector('[data-pasos-total]').textContent = st.pasos.length ? `${plural(st.pasos.length, 'paso')} · ${fmtMin(total())}` : 'Opcional';
+      st.pasos.forEach((p) => {
+        const li = lista.querySelector(`[data-paso="${p.id}"]`);
+        if (li) li.querySelector('[data-paso-hora]').textContent = `${hhmm(p.inicio)}–${fin24(p.fin)} · ${fmtMin(p.fin - p.inicio)}`;
+      });
+    }
+    // El eje de la franja se acerca a ella (unas horas alrededor, para poder afinar) y se recoloca al soltar; la tira de
+    // debajo es el día entero: arrastrar o tocar allí lleva la franja lejos
+    const ventana = (a, b) => {
+      let lo = Math.max(0, Math.floor((a - 120) / 60) * 60), hi = Math.min(1440, Math.ceil((b + 120) / 60) * 60);
+      if (hi - lo < 300) { if (lo === 0) hi = Math.min(1440, lo + 300); else lo = Math.max(0, hi - 300); }
+      return [lo, hi];
+    };
+    let ejeDia = null;
+    const recolocar = () => { const [lo, hi] = ventana(st.inicio, st.fin); ejeRutina.rango(lo, hi); };
+    // La franja: moverla arrastra los pasos; estrecharla los encaja dentro
+    const [lo0, hi0] = ventana(st.inicio, st.fin);
+    const ejeRutina = EjeTiempo.crear(dlg.querySelector('[data-eje-rutina]'), {
+      desde: lo0, hasta: hi0, inicio: st.inicio, fin: st.fin, paso: 5, minimo: 5, marcas: 30, etiqueta: 'Franja de la rutina',
+      onCambio: (a, b, { final } = {}) => {
+        const d = a - st.inicio;
+        const movida = d !== 0 && b - st.fin === d;
+        st.inicio = a; st.fin = b;
+        ejeDia?.set(a, b);
+        st.pasos.forEach((p) => {
+          if (movida) { p.inicio += d; p.fin += d; }
+          const largo = Math.min(p.fin - p.inicio, b - a);
+          if (p.inicio < a) p.inicio = a;
+          if (p.inicio + largo > b) p.inicio = b - largo;
+          p.fin = p.inicio + Math.max(5, largo);
+          p.eje.rango(a, b);
+          p.eje.set(p.inicio, p.fin);
+        });
+        pintarCab();
+        if (final) recolocar();  // al soltar (o con el teclado), el eje se recentra alrededor de la franja
+      },
+    });
+    ejeDia = EjeTiempo.crear(dlg.querySelector('[data-eje-dia]'), {
+      desde: 0, hasta: 1440, inicio: st.inicio, fin: st.fin, paso: 15, minimo: 5, marcas: 180, compacto: true, etiqueta: 'Franja en el día completo',
+      onCambio: (a, b, { final } = {}) => { if (a !== st.inicio || b !== st.fin) { ejeRutina.set(a, b); if (final) recolocar(); } },
+    });
+    function anadirPaso(nombre = '', minutos = DUR_PASO, foco = true) {
+      const desde = st.pasos.length ? Math.max(...st.pasos.map((p) => p.fin)) : st.inicio;
+      const inicio = Math.min(desde, 1440 - 5), fin = Math.min(1440, inicio + minutos);
+      if (fin > st.fin) { ejeRutina.set(st.inicio, fin); recolocar(); }  // la franja crece hasta el paso nuevo
+      const p = { id: ++st.seq, inicio, fin };
+      lista.insertAdjacentHTML('beforeend', `<li class="rt-paso" data-paso="${p.id}">
+          <span class="rt-paso-n tabular" aria-hidden="true"></span>
+          <label class="sr-only" for="rtnPaso${p.id}">Nombre del paso</label>
+          <input id="rtnPaso${p.id}" class="rt-paso-nombre" maxlength="300" placeholder="Nombre del paso…" value="${esc(nombre)}" data-paso-nombre>
+          <span class="rt-paso-hora tiny muted tabular" data-paso-hora></span>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-quitar-paso aria-label="Quitar este paso">${icon('x', 'icon-sm')}</button>
+          <div class="rt-paso-eje" data-paso-eje></div></li>`);
+      const li = lista.lastElementChild;
+      p.eje = EjeTiempo.crear(li.querySelector('[data-paso-eje]'), {
+        desde: st.inicio, hasta: st.fin, inicio: p.inicio, fin: p.fin, paso: 1, minimo: 1, marcas: st.fin - st.inicio > 90 ? 30 : st.fin - st.inicio > 30 ? 10 : 5,
+        compacto: true, etiqueta: 'Tiempo del paso', onCambio: (a, b) => { p.inicio = a; p.fin = b; pintarCab(); },
+      });
+      st.pasos.push(p);
+      numerar();
+      pintarCab();
+      if (foco) li.querySelector('[data-paso-nombre]').focus();
+      if (window.Mov && !Mov.reduce()) li.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+      return li;
+    }
+    function quitarPaso(id) {
+      const i = st.pasos.findIndex((p) => p.id === id);
+      if (i < 0) return;
+      st.pasos[i].eje.destruir();
+      st.pasos.splice(i, 1);
+      const li = lista.querySelector(`[data-paso="${id}"]`);
+      const antes = li.previousElementSibling;
+      li.remove();
+      numerar();
+      pintarCab();
+      (antes?.querySelector('[data-paso-nombre]') || dlg.querySelector('[data-add-paso]')).focus();
+    }
+    function numerar() { [...lista.children].forEach((li, i) => { li.querySelector('.rt-paso-n').textContent = i + 1; }); }
+
+    dlg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-add-paso]')) { anadirPaso(); return; }
+      const q = e.target.closest('[data-quitar-paso]');
+      if (q) { quitarPaso(Number(q.closest('[data-paso]').dataset.paso)); return; }
+      const sug = e.target.closest('[data-sugerido]');
+      if (sug) { anadirPaso(sug.dataset.sugerido, Number(sug.dataset.min), false); return; }
+      if (e.target.closest('[data-plantillas]')) { closeModal(dlg); Plantillas.open({ tab: 'rutina' }); }
+    });
+    lista.addEventListener('keydown', (e) => {
+      const input = e.target.closest('[data-paso-nombre]');
+      if (!input) return;
+      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (input.value.trim()) anadirPaso(); }
+      else if (e.key === 'Backspace' && !input.value) { e.preventDefault(); quitarPaso(Number(input.closest('[data-paso]').dataset.paso)); }
+    });
+    f.title.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); f.requestSubmit(); } });
+    f.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); f.requestSubmit(); } });
+
+    // De fondo, lo que ya hay ese día (para ver los huecos)
+    const fondoDe = (d) => [...(d.rutinas || []).map((r) => {
+      const t = r.steps.filter((x) => x.at);
+      return t.length ? { a: toMin(t[0].at), b: Math.max(...t.map((x) => endMin(x) || toMin(x.at) + 1)), titulo: r.title } : null;
+    }), ...(d.clases || []).map((c) => ({ a: toMin(c.at), b: c.end ? toMin(c.end) : toMin(c.at) + 60, titulo: c.title }))].filter(Boolean);
+    (data && vista === 'dia' ? Promise.resolve(data) : api(`/api/routines/day?date=${iso(day)}`, { quiet: true })).then((d) => {
+      if (!dlg.isConnected) return;
+      const fondo = fondoDe(d);
+      ejeRutina.fondo(fondo);
+      ejeDia.fondo(fondo);
+      // Sin tocar nada aún: la franja empieza en el primer hueco libre desde la próxima hora
+      let a = st.inicio;
+      for (let k = 0; k < 48 && fondo.some((x) => x.a < a + 30 && x.b > a); k++) a = Math.min(1410, Math.ceil(Math.max(...fondo.filter((x) => x.a < a + 30 && x.b > a).map((x) => x.b)) / 5) * 5);
+      if (!st.pasos.length && a !== st.inicio) { ejeRutina.set(a, a + 30); recolocar(); }
+    }).catch(() => {});
+
+    let guardando = false;
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (guardando) return;
+      const nombre = f.title.value.trim();
+      if (!nombre) { toast('Escribe el nombre de la rutina', { type: 'info' }); f.title.focus(); return; }
+      const repeat = repeatFromDays(dlg);
+      if (!repeat) { toast('Elige al menos un día', { type: 'info' }); return; }
+      const pasos = st.pasos.map((p) => ({ ...p, nombre: lista.querySelector(`[data-paso="${p.id}"] [data-paso-nombre]`).value.trim() })).filter((p) => p.nombre)
+        .sort((x, y) => x.inicio - y.inicio);
+      const body = { text: nombre, titulo_literal: true, repeat, due_time: hhmm(st.inicio),
+        pasos: pasos.map((p) => `${hhmm(p.inicio)}-${hhmm(p.fin)} ${p.nombre}`).join('\n'), ...(pasos.length ? {} : { duracion: st.fin - st.inicio }) };
+      guardando = true;
+      const boton = dlg.querySelector('[data-guardar]');
+      boton.classList.add('is-loading');
+      let res;
+      try { res = await api('/api/routines/rapida', { method: 'POST', body }); } catch { return; } finally { guardando = false; boton.classList.remove('is-loading'); }
+      if (res.status === 'error') { toast(res.message, { type: 'error' }); return; }
+      toast(res.sin_hora?.length ? `Rutina creada; sin hora (chocaban con otro bloque): ${res.sin_hora.join(', ')}` : `Rutina «${res.preview.title}» creada`,
+        { type: res.sin_hora?.length ? 'info' : 'success' });
+      closeModal(dlg);
+      load();
+    });
+    pintarCab();
+    openModal(dlg, { focus: '#rtnNombre', onClose: () => { ejeRutina.destruir(); ejeDia.destruir(); st.pasos.forEach((p) => p.eje.destruir()); dlg.remove(); } });
   }
-  const quickPreview = Rapido.preview(async () => {
-    const body = quickBody();
-    if (!body.text) return null;
-    return api('/api/routines/rapida', { method: 'POST', body: { ...body, dry_run: true }, quiet: true });
-  }, paintQuick);
-  function paintQuick(res) {
-    Q.last = res && !res.error && res.status === 'success' ? res.preview : null;
-    const prev = $('rtqPrev'), list = $('rtqStepsPrev');
-    if (!res) { prev.innerHTML = ''; list.innerHTML = ''; return; }
-    if (res.error || res.status === 'error') { prev.innerHTML = Rapido.chips([{ icon: 'triangle-alert', text: res.message || res.error, kind: 'warn' }]); list.innerHTML = ''; return; }
-    const p = res.preview, last = p.pasos[p.pasos.length - 1];
-    prev.innerHTML = Rapido.chips([
-      { icon: 'repeat', text: `${p.title} · ${p.repeat_text}` },
-      p.due_time && { icon: 'clock', text: p.due_time + (last?.end ? `–${last.end}` : p.duration_min ? `–${hhmm(toMin(p.due_time) + p.duration_min)}` : '') },
-      p.duration_min && !p.pasos.length && { icon: 'timer', text: fmtMin(p.duration_min) },
-      p.pasos.length && { icon: 'list-ordered', text: `${p.pasos.length} paso${p.pasos.length > 1 ? 's' : ''}` },
-      p.donde && { icon: 'map-pin', text: p.donde, kind: 'plain' },
-      p.pasos.length && !p.due_time && { icon: 'info', text: 'Sin hora: los pasos serán flexibles', kind: 'plain' },
-    ]);
-    list.innerHTML = p.pasos.map((x) => `<li><span class="qf-step-time">${x.at ? `${x.at}${x.end ? `–${x.end}` : ''}` : '—'}</span>
-      <span>${esc(x.title)}</span><span class="qf-step-dur${x.dur_defecto ? ' is-default' : ''}">${x.duration_min ? fmtMin(x.duration_min) : ''}</span></li>`).join('');
-    // Lo escrito se refleja en «Más opciones» mientras no se toque allí
-    if (!Q.touched.days) $('rtqDays').querySelectorAll('[data-day]').forEach((c) => { c.checked = p.repeat.freq !== 'weekly' || p.repeat.days.includes(Number(c.dataset.day)); });
-    if (!Q.touched.time) $('rtqTime').value = p.due_time || '';
-  }
-  function resetQuick() {
-    $('rtQuickForm').reset();
-    Q.touched = { days: false, time: false };
-    $('rtqDays').querySelectorAll('[data-day]').forEach((c) => { c.checked = true; });
-    $('rtqDur').value = Rapido.defaults.get(SCREEN, 'dur', '') || '';
-    $('rtqWhere').value = Rapido.defaults.get(SCREEN, 'where', '') || (window.Ctx ? Ctx.forNew() : 'puntual');
-    quickPreview.cancel();
-    paintQuick(null);
-  }
-  let quickReady = false;
-  function setupQuick() {
-    if (quickReady) return;
-    quickReady = true;
-    $('rtqDays').innerHTML = dayPicker({ legend: 'Días (mandan sobre lo escrito)' });
-    // Con la lista completa se vuelve a poner la última elección (podía ser una asignatura aún sin cargar)
-    if (window.Ctx) Ctx.fillWhere($('rtqWhere')).then(() => { const w = Rapido.defaults.get(SCREEN, 'where', ''); if (w && !Q.touched.where) $('rtqWhere').value = w; });
-    else $('rtqWhere').innerHTML = '<option value="puntual">Puntual</option>';
-    Rapido.more($('rtqMore'), SCREEN);
-    resetQuick();
-    const f = $('rtQuickForm');
-    ['rtqLine', 'rtqSteps'].forEach((id) => $(id).addEventListener('input', () => quickPreview()));
-    $('rtqDays').addEventListener('change', () => { Q.touched.days = true; quickPreview(); });
-    $('rtqTime').addEventListener('input', () => { Q.touched.time = true; quickPreview(); });
-    $('rtqDur').addEventListener('input', () => quickPreview());
-    $('rtqWhere').addEventListener('change', () => { Q.touched.where = true; quickPreview(); });
-    f.addEventListener('submit', (e) => { e.preventDefault(); saveQuick(false); });
-    f.querySelectorAll('[data-qf-close]').forEach((b) => b.addEventListener('click', closeQuick));
-    Rapido.keys(f, { save: () => saveQuick(false), saveNew: () => saveQuick(true), cancel: closeQuick });
-  }
-  function openQuick() {
-    setupQuick();
-    $('rtQuick').hidden = false;
-    calHorario?.render();
-    $('rtqLine').focus();
-    $('rtQuick').scrollIntoView({ block: 'nearest' });
-  }
-  // Cerrar no borra lo escrito: al volver a abrir sigue ahí hasta que se crea
-  function closeQuick() { $('rtQuick').hidden = true; calHorario?.render(); $('rtNew').focus(); }
-  let saving = false;
-  async function saveQuick(again) {
-    if (saving) return;
-    const body = quickBody();
-    if (!body.text) { toast('Escribe el nombre de la rutina', { type: 'info' }); $('rtqLine').focus(); return; }
-    if (Q.touched.days && !repeatFromDays($('rtqDays'))) { toast('Elige al menos un día', { type: 'info' }); return; }
-    if (Q.touched.time && parseTime($('rtqTime').value) === null) { toast('Escribe la hora como 17:30', { type: 'info' }); $('rtqTime').focus(); return; }
-    saving = true;
-    $('rtqSave').classList.add('is-loading');
-    let res;
-    try { res = await api('/api/routines/rapida', { method: 'POST', body }); } catch { return; }
-    finally { saving = false; $('rtqSave').classList.remove('is-loading'); }
-    if (res.status === 'error') { toast(res.message, { type: 'error' }); return; }
-    if (body.dur_defecto) Rapido.defaults.set(SCREEN, 'dur', body.dur_defecto);
-    else if ($('rtqDur').value === '') Rapido.defaults.set(SCREEN, 'dur', null);
-    Rapido.defaults.set(SCREEN, 'where', $('rtqWhere').value);
-    toast(res.sin_hora?.length ? `Rutina creada; sin hora (chocaban con otro bloque): ${res.sin_hora.join(', ')}` : `Rutina «${res.preview.title}» creada`,
-      { type: res.sin_hora?.length ? 'info' : 'success' });
-    resetQuick();
-    if (again) $('rtqLine').focus(); else closeQuick();
-    load();
-  }
-  const newRoutine = openQuick;
+  const newRoutine = nuevaRutina;
   // «N»: nueva rutina (si no es la tecla de captura)
   document.addEventListener('keydown', (e) => {
     const t = e.target;
@@ -751,7 +935,7 @@
     if (/^(input|textarea|select)$/i.test(t.tagName) || t.isContentEditable || document.querySelector('dialog[open]')) return;
     if (Prefs.get('capture-key', 'c') === 'n') return;
     e.preventDefault();
-    openQuick();
+    nuevaRutina();
   });
 
   async function attachTask(s) {

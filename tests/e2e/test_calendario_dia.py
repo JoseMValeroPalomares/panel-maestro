@@ -1,4 +1,4 @@
-"""Ventana de un día del calendario (Uso real, tanda 3): se abre al pulsar el día, filtra con contador y crea en un campo."""
+"""Ventana de un día del calendario: se abre al pulsar el día, filtra con contador y crea con el formulario único."""
 
 from datetime import date, timedelta
 
@@ -30,22 +30,33 @@ def test_ver_filtrar_y_crear(page, server, api):
     expect(dlg.locator("[data-cd-filtro=eventos]")).to_have_attribute("aria-pressed", "false")
     dlg.locator("[data-cd-todo]").first.click()
     expect(dlg.locator(".cal-dia-titulo", has_text="Cena E2E día")).to_be_visible()
-    # crear: el tipo sale del texto y la hora va a ese día
-    dlg.locator("#cdTexto").fill("Examen final E2E 9:00 2h")
-    expect(dlg.locator("[data-cd-tipo=examen]")).to_have_attribute("aria-pressed", "true")
-    expect(dlg.locator("#cdPrevia")).to_contain_text("09:00–11:00")
-    dlg.locator("#cdTexto").press("Enter")
+    # crear: «Añadir a este día» abre el formulario único; el tipo y la hora salen del título
+    dlg.locator("[data-cd-nuevo]").click()
+    form = page.locator("dialog.cal-form[open]")
+    form.locator("#calEdTitle").fill("Examen final E2E 9:00 2h")
+    expect(form.locator("input[name=kind][value=examen]")).to_be_checked()
+    expect(form.locator("[data-hint]")).to_contain_text("09:00–11:00")
+    form.locator("#calEdTitle").press("Enter")
+    expect(form).to_have_count(0)
     expect(dlg.locator(".cal-dia-titulo", has_text="Examen final E2E")).to_be_visible()
     ev = next(
         e
         for e in api.get(f"/api/calendar/entries?start={DIA}&end={DIA}").json()["entries"]
         if "Examen final E2E" in e["title"]
     )
-    assert (ev["type"], ev["start"], ev["end"]) == ("examen", f"{DIA}T09:00", f"{DIA}T11:00")
-    # el tipo elegido manda: una tarea sin hora
-    dlg.locator("[data-cd-tipo=tarea]").click()
-    dlg.locator("#cdTexto").fill("Repasar apuntes E2E")
-    dlg.locator("#cdTexto").press("Enter")
+    assert (ev["title"], ev["type"], ev["start"], ev["end"]) == (
+        "Examen final E2E",
+        "examen",
+        f"{DIA}T09:00",
+        f"{DIA}T11:00",
+    )
+    # el tipo elegido manda: una tarea de todo el día (sin hora)
+    page.keyboard.press("n")
+    form = page.locator("dialog.cal-form[open]")
+    form.locator("label.cal-form-tipo[data-type=tarea]").click()
+    form.locator("[name=all_day]").check()
+    form.locator("#calEdTitle").fill("Repasar apuntes E2E")
+    form.locator("[data-guardar]").click()
     expect(dlg.locator(".cal-dia-titulo", has_text="Repasar apuntes E2E")).to_be_visible()
     it = next(i for i in api.get("/api/items").json()["items"] if i["text"] == "Repasar apuntes E2E")
     assert it["due_date"] == DIA and not it["due_time"]

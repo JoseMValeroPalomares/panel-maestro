@@ -105,6 +105,75 @@ def leer_canal(
     return _Web(progreso, cancelado, dormir).leer(url, conocidos, listas)
 
 
+# ── Un vídeo suelto ───────────────────────────────────────────────────────────
+
+_ENLACE_VIDEO = re.compile(r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:[^\s#]*&)?v=|shorts/|live/))([\w-]{11})")
+
+
+@dataclass
+class Ficha:
+    """Lo que dice la página de un vídeo. `sugeridos`: los que el autor enlaza desde él (tarjetas «i»/«?» y pantalla
+    final) y `en_descripcion`: los que pone en la descripción, en el orden en que aparecen."""
+
+    id: str
+    titulo: str = ""
+    duracion_s: int | None = None
+    publicado: float | None = None
+    canal_id: str = ""
+    autor: str = ""
+    sugeridos: list[str] = field(default_factory=list)
+    en_descripcion: list[str] = field(default_factory=list)
+
+
+def respuesta_reproductor(html: str) -> dict:
+    """El JSON (`ytInitialPlayerResponse`) de la página de un vídeo: título, duración, fecha, tarjetas y pantalla final."""
+    m = re.search(r"ytInitialPlayerResponse\s*=\s*(?=\{)", html)
+    if not m:
+        raise YouTubeError("YouTube no ha devuelto la página del vídeo como se esperaba.")
+    try:
+        return json.JSONDecoder().raw_decode(html, m.end())[0]
+    except ValueError as e:
+        raise YouTubeError("La página del vídeo llegó cortada.") from e
+
+
+def ficha_de(datos: dict, vid: str) -> Ficha:
+    det = datos.get("videoDetails") or {}
+    micro = (datos.get("microformat") or {}).get("playerMicroformatRenderer") or {}
+    f = Ficha(
+        id=vid,
+        titulo=(det.get("title") or "").strip()[:500],
+        duracion_s=int(det["lengthSeconds"]) if str(det.get("lengthSeconds") or "").isdigit() else None,
+        publicado=_epoch(micro.get("publishDate") or micro.get("uploadDate")),
+        canal_id=det.get("channelId") or "",
+        autor=(det.get("author") or "").strip(),
+    )
+    vistos = {vid}
+    for zona in ("cards", "endscreen"):
+        for w in buscar(datos.get(zona) or {}, "watchEndpoint"):
+            otro = (w or {}).get("videoId") or ""
+            if _ID_VIDEO.match(otro) and otro not in vistos:
+                vistos.add(otro)
+                f.sugeridos.append(otro)
+    for otro in _ENLACE_VIDEO.findall(det.get("shortDescription") or ""):
+        if otro not in vistos:
+            vistos.add(otro)
+            f.en_descripcion.append(otro)
+    return f
+
+
+def leer_video(vid: str) -> Ficha:
+    """La página pública de un vídeo (una petición, sin clave). YouTubeError si no se puede leer."""
+    if not _ID_VIDEO.match(vid or ""):
+        raise YouTubeError("Ese no es un vídeo de YouTube.")
+    try:
+        _r, cuerpo = safe_get(
+            f"https://www.youtube.com/watch?v={vid}", max_bytes=MAX_PAGINA, headers=YT_HEADERS, cookies=YT_COOKIES
+        )
+    except (httpx.HTTPError, ValueError) as e:
+        raise YouTubeError("No se pudo leer la página del vídeo.") from e
+    return ficha_de(respuesta_reproductor(cuerpo.decode("utf-8", errors="replace")), vid)
+
+
 # ── Páginas públicas ──────────────────────────────────────────────────────────
 
 

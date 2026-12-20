@@ -73,11 +73,31 @@ class YouTube:
         }
         self.pedidas = []
         self.fallo = None
+        self.fichas = {}  # vídeo → {"fecha": "2020-01-02", "tarjetas": [...], "descripcion": "…", "titulo": "…"}
+
+    def ficha(self, v):
+        f = self.fichas.get(v, {})
+        tarjetas = [
+            {"cardRenderer": {"content": {"x": {"watchEndpoint": {"videoId": o}}}}} for o in f.get("tarjetas", [])
+        ]
+        datos = {
+            "videoDetails": {
+                "videoId": v,
+                "title": f.get("titulo", self.videos.get(v, "")),
+                "lengthSeconds": "600",
+                "shortDescription": f.get("descripcion", ""),
+            },
+            "microformat": {"playerMicroformatRenderer": {"publishDate": f.get("fecha", "")}},
+            "cards": {"cardCollectionRenderer": {"cards": tarjetas}},
+        }
+        return f"<script>var ytInitialPlayerResponse = {json.dumps(datos)};</script>".encode()
 
     def safe_get(self, url, **_):
         self.pedidas.append(url)
         if self.fallo:
             raise self.fallo
+        if "/watch?v=" in url:
+            return None, self.ficha(url.rsplit("=", 1)[1])
         if url.endswith("/videos"):
             cuerpo = pagina([lockup(i, t) for i, t in self.videos.items()], sigue=True)
         elif url.endswith("/playlists"):
@@ -94,6 +114,7 @@ def yt(client, monkeypatch):
     monkeypatch.delenv("YOUTUBE_API_KEY", raising=False)
     monkeypatch.setattr(yc, "safe_get", y.safe_get)
     monkeypatch.setattr(yc._Web, "__init__", _sin_esperas)
+    monkeypatch.setattr(yc, "PAUSA_S", 0)
     monkeypatch.setattr(rutas, "cache_thumbnail", lambda url, d: f"/static/uploads/thumbs/{url.split('/')[4]}.webp")
     monkeypatch.setattr(vault, "do_scrape_and_save", lambda *a: None)
     monkeypatch.setattr("app.extension.do_scrape_and_save", lambda *a: None)
@@ -601,3 +622,140 @@ def test_lienzo_de_cientos_de_videos():
     assert time.perf_counter() - t < 1.5 and not solapes(doc) and not solapes(doc2)
     w, h = max(n["x"] + n["w"] for n in doc["nodes"]), max(n["y"] + n["h"] for n in doc["nodes"])
     assert 0.8 < w / h < 3.5
+
+
+# ── Hojas a mano ──────────────────────────────────────────────────────────────
+
+
+def test_hoja_a_mano_con_videos_enlaces_y_pasos(client, yt):
+    h = client.post("/api/rutas", json={"titulo": "Aprender Rust", "ramas": ["Básico", "Avanzado"]}).json()
+    assert h["a_mano"] and h["board_id"] and [r["nombre"] for r in h["ramas"]] == ["Básico", "Avanzado"]
+    rid, basico = h["id"], rama(h, "Básico")["id"]
+    texto = "\n".join(
+        [
+            "https://www.youtube.com/watch?v=abcdefghijk",
+            "Leer el libro https://doc.rust-lang.org/book/",
+            "Hacer los ejercicios",
+            "",
+        ]
+    )
+    r = client.post(f"/api/rutas/{rid}/videos", json={"texto": texto, "rama_id": basico}).json()
+    assert len(r["anadidos"]) == 3
+    vs = [v for v in r["videos"] if v["rama_id"] == basico]
+    assert [(v["tipo"], v["titulo"], v["url"], v["num"]) for v in vs] == [
+        ("video", "Vídeo de YouTube", None, 1),
+        ("paso", "Leer el libro", "https://doc.rust-lang.org/book/", 2),
+        ("paso", "Hacer los ejercicios", None, 3),
+    ]
+    paso = vs[2]["id"]
+    assert paso.startswith(rutas.PASO) and len(paso) == 11
+    # delante de otro; repetido = 409
+    r = client.post(f"/api/rutas/{rid}/videos", json={"texto": "Instalar", "rama_id": basico, "antes_de": vs[0]["id"]})
+    assert [v["titulo"] for v in r.json()["videos"] if v["rama_id"] == basico][0] == "Instalar"
+    assert client.post(f"/api/rutas/{rid}/videos", json={"texto": "https://youtu.be/abcdefghijk"}).status_code == 409
+    # un paso se marca aquí; un vídeo, como siempre (aunque su canal no esté en el Baúl)
+    h = client.patch(f"/api/rutas/{rid}/videos/{paso}", json={"estado": "visto", "titulo": "Ejercicios 1–10"}).json()
+    v = next(x for x in h["videos"] if x["id"] == paso)
+    assert (v["estado"], v["titulo"], h["vistos"]) == ("visto", "Ejercicios 1–10", 1)
+    assert client.patch(f"/api/rutas/{rid}/videos/abcdefghijk", json={"estado": "visto"}).status_code == 422
+    r = client.put("/api/resources/youtube/abcdefghijk/estado", json={"estado": "visto", "ruta_id": rid})
+    assert r.status_code == 200 and client.get(f"/api/rutas/{rid}").json()["vistos"] == 2
+    # dependencias entre pasos, título y color
+    assert client.put(f"/api/rutas/{rid}/deps", json={"video": paso, "necesita": vs[1]["id"]}).status_code == 200
+    h = client.patch(f"/api/rutas/{rid}", json={"titulo": "Rust en serio"}).json()
+    assert h["titulo"] == "Rust en serio"
+    h = client.patch(f"/api/rutas/{rid}/ramas/{basico}", json={"color": "#FF0000"}).json()
+    assert rama(h, "Básico")["color"] == "#ff0000"
+    assert client.get("/api/rutas").json()["rutas"][0]["a_mano"]
+    # el tablero se pone al día con lo añadido
+    client.post(f"/api/rutas/{rid}/tablero", json={})
+    doc, _ = tablero(client, h["board_id"])
+    assert f"ruta_v:{paso}" in {n["id"] for n in doc["nodes"]}
+
+
+def test_lo_renombrado_a_mano_no_lo_pisa_importar(client, yt):
+    rid = importar(client)["ruta_id"]
+    client.patch(f"/api/rutas/{rid}", json={"titulo": "Mi canal favorito"})
+    client.patch(f"/api/rutas/{rid}/videos/{vid(1)}", json={"titulo": "La primera"})
+    yt.videos[vid(1)] = "Cuántica: lección 1 (nuevo título)"
+    importar(client)
+    h = client.get(f"/api/rutas/{rid}").json()
+    assert (
+        h["titulo"] == "Mi canal favorito"
+        and next(v for v in h["videos"] if v["id"] == vid(1))["titulo"] == "La primera"
+    )
+
+
+# ── Lo que sugiere el autor, fechas exactas y categorías de las notas ─────────
+
+
+def test_ficha_de_un_video():
+    datos = {
+        "videoDetails": {
+            "title": "Uno",
+            "lengthSeconds": "61",
+            "channelId": UC,
+            "shortDescription": "Antes: https://youtu.be/bbbbbbbbbbb y https://www.youtube.com/watch?v=ccccccccccc&t=3",
+        },
+        "microformat": {"playerMicroformatRenderer": {"publishDate": "2021-03-04T10:00:00-08:00"}},
+        "cards": {"x": [{"watchEndpoint": {"videoId": "ddddddddddd"}}, {"watchEndpoint": {"videoId": "aaaaaaaaaaa"}}]},
+        "endscreen": {"y": {"watchEndpoint": {"videoId": "eeeeeeeeeee"}}},
+    }
+    f = yc.ficha_de(datos, "aaaaaaaaaaa")
+    assert (f.titulo, f.duracion_s, f.canal_id) == ("Uno", 61, UC) and f.publicado
+    assert f.sugeridos == ["ddddddddddd", "eeeeeeeeeee"] and f.en_descripcion == ["bbbbbbbbbbb", "ccccccccccc"]
+
+
+def test_lo_que_enlaza_el_autor_y_la_fecha_exacta(client, yt):
+    # el 3 enlaza al 1 (más antiguo: va antes) y al 21 (más nuevo: es su continuación); el 13, en la descripción, al 2
+    yt.fichas = {
+        vid(1): {"fecha": "2020-01-01"},
+        vid(3): {"fecha": "2020-06-01", "tarjetas": [vid(1), vid(21)]},
+        vid(21): {"fecha": "2022-01-01"},
+        vid(13): {"fecha": "2021-01-01", "descripcion": f"Mira antes https://youtu.be/{vid(2)}"},
+        vid(2): {"fecha": "2020-02-01"},
+    }
+    rid = importar(client)["ruta_id"]
+    h = client.get(f"/api/rutas/{rid}").json()
+    deps = {(d["video"], d["necesita"]): d["motivo"] for d in h["deps"]}
+    assert (vid(21), vid(3)) in deps and deps[(vid(21), vid(3))].startswith("Continuación")
+    assert (vid(13), vid(2)) in deps and "descripción" in deps[(vid(13), vid(2))]
+    assert (vid(3), vid(1)) not in deps  # ya lo dice el orden de la rama Cuántica
+    v1 = next(v for v in h["videos"] if v["id"] == vid(1))
+    assert time.localtime(v1["publicado"]).tm_year == 2020 and v1["duracion_s"] == 600
+    # se leen una vez: importar otra vez no vuelve a pedir las páginas de los vídeos
+    yt.pedidas.clear()
+    importar(client)
+    assert not [u for u in yt.pedidas if "/watch?v=" in u]
+    # una dependencia del autor quitada a mano no vuelve
+    client.delete(f"/api/rutas/{rid}/deps/{vid(21)}/{vid(3)}")
+    with get_db() as conn:
+        conn.execute("UPDATE ruta_videos SET sugeridos=NULL WHERE ruta_id=?", (rid,))
+    importar(client)
+    assert (vid(21), vid(3)) not in {
+        (d["video"], d["necesita"]) for d in client.get(f"/api/rutas/{rid}").json()["deps"]
+    }
+
+
+def test_un_video_anadido_a_mano_toma_titulo_y_fecha_de_su_pagina(client, yt):
+    yt.fichas = {"abcdefghijk": {"titulo": "El de verdad", "fecha": "2019-05-05"}}
+    rid = client.post("/api/rutas", json={"titulo": "A mano", "dibujar": False}).json()["id"]
+    client.post(f"/api/rutas/{rid}/videos", json={"texto": "https://youtu.be/abcdefghijk"})
+    v = client.get(f"/api/rutas/{rid}").json()["videos"][0]
+    assert v["titulo"] == "El de verdad" and time.localtime(v["publicado"]).tm_year == 2019
+
+
+def test_categorias_de_las_notas_como_ramas():
+    vs = {
+        "a1": rc.Vid("a1", "Qué es la entropía de verdad", 1),
+        "a2": rc.Vid("a2", "La entropía y el tiempo", 2),
+        "a3": rc.Vid("a3", "Un viaje a Marte", 3),
+        "a4": rc.Vid("a4", "Volcanes de Marte", 4),
+        "a5": rc.Vid("a5", "Recetas fáciles", 5),
+    }
+    res = rc.incorporar(list(vs), vs, [], [], categorias=["Ciencia/Física/Entropía", "Espacio/Marte"])
+    assert {r.nombre: r.videos for r in res.ramas} == {"Entropía": ["a1", "a2"], "Marte": ["a3", "a4"]}
+    assert res.sueltos == ["a5"]
+    # una rama de categoría que borraste no vuelve
+    res = rc.incorporar(list(vs), vs, [], [], quitadas={"nota:entropia"}, categorias=["Ciencia/Física/Entropía"])
+    assert "Entropía" not in {r.nombre for r in res.ramas}

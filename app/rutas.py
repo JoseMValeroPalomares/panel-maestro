@@ -11,6 +11,7 @@ Un canal → sus vídeos en ramas ordenadas, con dependencias, dibujados en un t
 """
 
 import json
+import re
 import threading
 import time
 import uuid
@@ -36,7 +37,14 @@ router = APIRouter()
 
 MAX_TRABAJOS = 30
 HILOS_MINIATURAS = 4
-_EN_MARCHA = ("cola", "leyendo", "ordenando", "miniaturas")
+_EN_MARCHA = ("cola", "leyendo", "ordenando", "miniaturas", "sugeridos")
+MAX_FICHAS = 60  # páginas de vídeo por importación (fecha exacta y sugeridos del autor); las demás, la próxima vez
+MAX_FALLOS = 3  # seguidos: YouTube no responde, se deja para otra vez
+MAX_DEPS_AUTOR = 3  # dependencias que salen de lo que enlaza el autor, por vídeo
+TITULO_PROVISIONAL = "Vídeo de YouTube"
+MANUAL = "manual:"  # clave de una hoja hecha a mano (sin canal): nunca se importa
+PASO = "~"  # id de un paso escrito a mano: «~» + 10 cifras (11, como un vídeo; «~» no existe en los de YouTube)
+MAX_A_LA_VEZ = 200  # líneas de una vez al añadir
 
 _lock = threading.Lock()  # la lista de trabajos
 _escritura = threading.RLock()  # cambios de una hoja: importar, corregir y dibujar, de uno en uno
@@ -49,7 +57,7 @@ class Trabajo:
     resource_id: int
     titulo: str
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
-    estado: str = "cola"  # cola | leyendo | ordenando | miniaturas | listo | error | cancelado
+    estado: str = "cola"  # cola | leyendo | ordenando | miniaturas | sugeridos | listo | error | cancelado
     texto: str = "En cola"
     hecho: int = 0
     total: int = 0
@@ -95,7 +103,8 @@ def _hoja(conn, ruta_id: int) -> dict:
     filas = conn.execute(
         "SELECT * FROM ruta_videos WHERE ruta_id=? ORDER BY posicion, publicado, id", (ruta_id,)
     ).fetchall()
-    estado = estados(conn, [f["video_id"] for f in filas])
+    estado = estados(conn, [f["video_id"] for f in filas if f["tipo"] != "paso"])
+    estado |= {f["video_id"]: f["estado"] or "pendiente" for f in filas if f["tipo"] == "paso"}
     visibles = {f["video_id"]: f for f in filas if not f["oculto"]}
     deps = [
         {"video": d["video_id"], "necesita": d["necesita"], "motivo": d["motivo"], "manual": bool(d["manual"])}
@@ -136,6 +145,9 @@ def _hoja(conn, ruta_id: int) -> dict:
                 "num": k if r["id"] else 0,
                 "estado": estado[f["video_id"]],
                 "manual": bool(f["manual"]),
+                "tipo": f["tipo"],
+                "url": f["url"],
+                "publicado": f["publicado"],
             }
             for k, f in enumerate(suyos, 1)
         ]
@@ -145,6 +157,7 @@ def _hoja(conn, ruta_id: int) -> dict:
         "id": ruta["id"],
         "clave": ruta["clave"],
         "titulo": ruta["titulo"],
+        "a_mano": ruta["clave"].startswith(MANUAL),
         "imagen": canal["image"] if canal else None,
         "url": canal["url"] if canal else None,
         "resource_id": canal["id"] if canal else None,
@@ -169,9 +182,12 @@ def listar():
             "SELECT r.*, EXISTS (SELECT 1 FROM boards b WHERE b.id = r.board_id) AS tiene FROM rutas r ORDER BY r.id"
         ).fetchall()
         por_ruta: dict[int, list[str]] = {}
-        for f in conn.execute("SELECT ruta_id, video_id FROM ruta_videos WHERE oculto=0"):
+        pasos: dict[str, str] = {}
+        for f in conn.execute("SELECT ruta_id, video_id, tipo, estado FROM ruta_videos WHERE oculto=0"):
             por_ruta.setdefault(f["ruta_id"], []).append(f["video_id"])
-        estado = estados(conn, [v for vs in por_ruta.values() for v in vs])
+            if f["tipo"] == "paso":
+                pasos[f["video_id"]] = f["estado"] or "pendiente"
+        estado = estados(conn, [v for vs in por_ruta.values() for v in vs if v not in pasos]) | pasos
         recursos = {
             _canal_clave(r["url"]): r["id"]
             for r in conn.execute("SELECT id, url FROM resources WHERE url LIKE '%youtube.com/%' ORDER BY id DESC")
@@ -184,6 +200,7 @@ def listar():
             {
                 "id": r["id"],
                 "titulo": r["titulo"],
+                "a_mano": r["clave"].startswith(MANUAL),
                 "resource_id": recursos.get(r["clave"]),
                 "board_id": r["board_id"] if r["tiene"] else None,
                 "total": len(por_ruta.get(r["id"], [])),
@@ -290,6 +307,7 @@ def _importar(t: Trabajo, url: str) -> None:
     with _escritura, get_db() as conn:
         t.ruta_id, t.nuevos = _guardar(conn, t, canal, listas)
     _miniaturas(t)
+    _fichas(t)
     with get_db() as conn:
         con_tablero = _hoja(conn, t.ruta_id)["board_id"]
     if con_tablero:
@@ -328,10 +346,13 @@ def _guardar(conn, t: Trabajo, canal: youtube_canal.Canal, listas_antes: dict) -
     for v in canal.videos.values():  # los títulos cambian; el sitio, no
         f = previos.get(v.id)
         if f and (
-            v.titulo != f["titulo"] or (v.duracion_s and not f["duracion_s"]) or (v.publicado and not f["publicado"])
+            (v.titulo != f["titulo"] and not f["titulo_manual"])
+            or (v.duracion_s and not f["duracion_s"])
+            or (v.publicado and not f["publicado"])
         ):
             conn.execute(
-                "UPDATE ruta_videos SET titulo=?, duracion_s=COALESCE(duracion_s, ?), publicado=COALESCE(publicado, ?) WHERE id=?",
+                """UPDATE ruta_videos SET titulo=CASE WHEN titulo_manual THEN titulo ELSE ? END,
+                   duracion_s=COALESCE(duracion_s, ?), publicado=COALESCE(publicado, ?) WHERE id=?""",
                 (v.titulo, v.duracion_s, v.publicado, f["id"]),
             )
     nuevos = [v for v in canal.videos if v not in previos]
@@ -355,6 +376,7 @@ def _guardar(conn, t: Trabajo, canal: youtube_canal.Canal, listas_antes: dict) -
         ramas,
         quitadas=set(json.loads(ruta["quitadas"])) - {c for r in ramas for c in r.claves},
         temas=not previos or len(nuevos) >= 20,
+        categorias=_categorias_de_notas(conn),
     )
     _colocar_nuevos(conn, rid, res, canal, set(nuevos))
     descartadas = {
@@ -367,10 +389,18 @@ def _guardar(conn, t: Trabajo, canal: youtube_canal.Canal, listas_antes: dict) -
     )
     listas = {**listas_antes, **{li.id: li.total for li in canal.listas if li.total >= 0}}
     conn.execute(
-        "UPDATE rutas SET canal_id=COALESCE(NULLIF(?, ''), canal_id), titulo=?, fuente=?, completa=?, listas=?, synced_at=? WHERE id=?",
+        """UPDATE rutas SET canal_id=COALESCE(NULLIF(?, ''), canal_id), titulo=CASE WHEN titulo_manual THEN titulo ELSE ? END,
+           fuente=?, completa=?, listas=?, synced_at=? WHERE id=?""",
         (canal.id, titulo, canal.fuente, int(canal.completa), json.dumps(listas), time.time(), rid),
     )
     return rid, len(nuevos)
+
+
+def _categorias_de_notas(conn) -> list[str]:
+    """Las categorías de las notas («Ciencia/Física»): muchas nacen de vídeos, así que son buenas ramas."""
+    return [
+        r[0] for r in conn.execute("SELECT DISTINCT category FROM notes WHERE category IS NOT NULL AND category <> ''")
+    ]
 
 
 def _colocar_nuevos(conn, rid: int, res: clasificar.Resultado, canal: youtube_canal.Canal, nuevos: set[str]) -> None:
@@ -435,7 +465,7 @@ def _miniaturas(t: Trabajo) -> None:
         faltan = [
             r[0]
             for r in conn.execute(
-                "SELECT video_id FROM ruta_videos WHERE ruta_id=? AND miniatura IS NULL", (t.ruta_id,)
+                "SELECT video_id FROM ruta_videos WHERE ruta_id=? AND miniatura IS NULL AND tipo='video'", (t.ruta_id,)
             )
         ]
         del_baul = {
@@ -459,6 +489,126 @@ def _miniaturas(t: Trabajo) -> None:
         listas = [(img, t.ruta_id, vid) for vid, img in hilos.map(una, faltan) if img]
     with get_db() as conn:
         conn.executemany("UPDATE ruta_videos SET miniatura=? WHERE ruta_id=? AND video_id=?", listas)
+
+
+def _fichas(t: Trabajo, limite: int = MAX_FICHAS) -> None:
+    """Lee la página de los vídeos que aún no se han leído: fecha exacta (las páginas del canal solo dicen «hace 2
+    años»), duración, el título si no se sabía y los vídeos que el autor enlaza desde él (tarjetas «?», pantalla final y
+    descripción). Con eso propone dependencias y ordena por fecha las ramas que salieron de un tema. Si YouTube no
+    responde, se deja para la próxima vez: no es imprescindible."""
+    with get_db() as conn:
+        faltan = [
+            r[0]
+            for r in conn.execute(
+                """SELECT video_id FROM ruta_videos WHERE ruta_id=? AND tipo='video' AND oculto=0 AND sugeridos IS NULL
+                   ORDER BY rama_id IS NULL, posicion LIMIT ?""",
+                (t.ruta_id, limite),
+            )
+        ]
+    if not faltan:
+        return
+    t.estado, t.texto, t.hecho, t.total = "sugeridos", "Leyendo los vídeos que sugiere el autor", 0, len(faltan)
+    fallos = 0
+    for vid in faltan:
+        if t.cancelar.is_set() or fallos >= MAX_FALLOS:
+            break
+        try:
+            f = youtube_canal.leer_video(vid)
+            fallos = 0
+        except youtube_canal.YouTubeError:
+            fallos += 1
+            continue
+        finally:
+            t.hecho += 1
+        with _escritura, get_db() as conn:
+            conn.execute(
+                """UPDATE ruta_videos SET sugeridos=?, publicado=COALESCE(?, publicado), duracion_s=COALESCE(duracion_s, ?),
+                   titulo=CASE WHEN titulo_manual=0 AND titulo=? AND ?<>'' THEN ? ELSE titulo END
+                   WHERE ruta_id=? AND video_id=?""",
+                (
+                    json.dumps({"s": f.sugeridos, "d": f.en_descripcion}),
+                    f.publicado,
+                    f.duracion_s,
+                    TITULO_PROVISIONAL,
+                    f.titulo,
+                    f.titulo,
+                    t.ruta_id,
+                    vid,
+                ),
+            )
+        time.sleep(youtube_canal.PAUSA_S)
+    with _escritura, get_db() as conn:
+        _deps_del_autor(conn, t.ruta_id)
+        _por_fecha(conn, t.ruta_id)
+
+
+def _deps_del_autor(conn, rid: int) -> None:
+    """Lo que el autor enlaza desde un vídeo suele ser lo que hay que ver antes («primero mira este»); si lo enlazado es
+    más nuevo, es su continuación. Solo entre vídeos de la hoja, sin círculos, sin repetir lo que ya implica el orden de
+    la rama y sin volver a proponer lo que quitaste."""
+    filas = conn.execute(
+        "SELECT video_id, titulo, publicado, sugeridos FROM ruta_videos WHERE ruta_id=? AND oculto=0", (rid,)
+    ).fetchall()
+    por_id = {f["video_id"]: f for f in filas}
+    ya = {(d[0], d[1]) for d in conn.execute("SELECT video_id, necesita FROM ruta_deps WHERE ruta_id=?", (rid,))}
+    ramas: dict[int, list[str]] = {}
+    for f in conn.execute(
+        "SELECT video_id, rama_id FROM ruta_videos WHERE ruta_id=? AND rama_id IS NOT NULL AND oculto=0 ORDER BY posicion, publicado, id",
+        (rid,),
+    ):
+        ramas.setdefault(f["rama_id"], []).append(f["video_id"])
+    aristas = clasificar.cadena(list(ramas.values()))
+    for d in conn.execute("SELECT video_id, necesita FROM ruta_deps WHERE ruta_id=? AND quitada=0", (rid,)):
+        aristas.setdefault(d["video_id"], set()).add(d["necesita"])
+    nuevas = []
+    for f in filas:
+        if not f["sugeridos"]:
+            continue
+        enlaces = json.loads(f["sugeridos"])
+        puestas = 0
+        for origen, otros in (("tarjeta", enlaces.get("s") or []), ("descripcion", enlaces.get("d") or [])):
+            for otro in otros:
+                o = por_id.get(otro)
+                if not o or puestas >= MAX_DEPS_AUTOR:
+                    continue
+                despues = bool(o["publicado"] and f["publicado"] and o["publicado"] > f["publicado"] + 86400)
+                video, necesita = (otro, f["video_id"]) if despues else (f["video_id"], otro)
+                if (video, necesita) in ya or (necesita, video) in ya:
+                    continue
+                if clasificar.alcanza(aristas, video, necesita) or clasificar.alcanza(aristas, necesita, video):
+                    continue  # ya lo dice el orden (o sería un círculo)
+                desde = f["titulo"]
+                motivo = (
+                    f"Continuación: «{desde}» lo enlaza y es más nuevo"
+                    if despues
+                    else f"El autor lo enlaza desde «{desde}»"
+                    if origen == "tarjeta"
+                    else f"Enlazado en la descripción de «{desde}»"
+                )
+                nuevas.append((rid, video, necesita, motivo[:300]))
+                ya.add((video, necesita))
+                aristas.setdefault(video, set()).add(necesita)
+                puestas += 1
+    conn.executemany("INSERT INTO ruta_deps (ruta_id, video_id, necesita, motivo) VALUES (?, ?, ?, ?)", nuevas)
+
+
+def _por_fecha(conn, rid: int) -> None:
+    """Las ramas que salieron de un tema (no de una lista ni de una serie numerada) y que nadie ha tocado se ordenan por
+    fecha: un vídeo más nuevo suele continuar a uno anterior. Ahora que la fecha es exacta, el orden mejora."""
+    for r in conn.execute("SELECT id, claves FROM ruta_ramas WHERE ruta_id=?", (rid,)).fetchall():
+        claves = json.loads(r["claves"] or "[]")
+        if not claves or not all(c.startswith(("tema:", "nota:")) for c in claves):
+            continue
+        filas = conn.execute(
+            "SELECT id, publicado, manual FROM ruta_videos WHERE rama_id=? ORDER BY posicion, id", (r["id"],)
+        ).fetchall()
+        if any(f["manual"] for f in filas) or not all(f["publicado"] for f in filas):
+            continue
+        orden = sorted(filas, key=lambda f: f["publicado"])
+        if [f["id"] for f in orden] != [f["id"] for f in filas]:
+            conn.executemany(
+                "UPDATE ruta_videos SET posicion=? WHERE id=?", [(k, f["id"]) for k, f in enumerate(orden, 1)]
+            )
 
 
 # ── Tablero ───────────────────────────────────────────────────────────────────
@@ -538,6 +688,163 @@ def dibujar(ruta_id: int, data: TableroIn):
     return _dibujar(ruta_id, data.recolocar)
 
 
+# ── Hojas hechas a mano ───────────────────────────────────────────────────────
+
+
+class HojaIn(BaseModel):
+    titulo: str = Field(min_length=1, max_length=200)
+    ramas: list[str] = Field(default_factory=list, max_length=40)  # nombres de las primeras ramas, en orden
+    dibujar: bool = True  # crear ya su tablero
+
+
+@router.post("/api/rutas")
+def crear(data: HojaIn):
+    """Una hoja de ruta sin canal: sus ramas y sus pasos (vídeos de YouTube, enlaces o texto) se ponen a mano."""
+    titulo = data.titulo.strip()
+    if not titulo:
+        raise HTTPException(422, "Ponle un título a la hoja de ruta")
+    with _escritura, get_db() as conn:
+        rid = conn.execute(
+            "INSERT INTO rutas (clave, titulo, fuente, completa, titulo_manual, synced_at) VALUES (?, ?, 'manual', 1, 1, ?)",
+            (f"{MANUAL}{uuid.uuid4().hex[:12]}", titulo, time.time()),
+        ).lastrowid
+        nombres = [n.strip()[:120] for n in data.ramas if n.strip()]
+        conn.executemany(
+            "INSERT INTO ruta_ramas (ruta_id, nombre, posicion, color) VALUES (?, ?, ?, ?)",
+            [(rid, n, k, lienzo.COLORES[(k - 1) % len(lienzo.COLORES)]) for k, n in enumerate(nombres, 1)],
+        )
+    if data.dibujar:
+        _dibujar(rid)
+    with get_db() as conn:
+        return _hoja(conn, rid)
+
+
+class HojaCambio(BaseModel):
+    titulo: str = Field(min_length=1, max_length=200)
+
+
+@router.patch("/api/rutas/{ruta_id}")
+def cambiar_hoja(ruta_id: int, data: HojaCambio):
+    """Cambia el título (también el de un canal: importar otra vez ya no lo pisa)."""
+    with _escritura, get_db() as conn:
+        _ruta(conn, ruta_id)
+        conn.execute("UPDATE rutas SET titulo=?, titulo_manual=1 WHERE id=?", (data.titulo.strip(), ruta_id))
+        return _hoja(conn, ruta_id)
+
+
+def _enlace(url: str) -> str | None:
+    url = (url or "").strip()
+    if not url:
+        return None
+    if not url.lower().startswith(("http://", "https://")):
+        raise HTTPException(422, "El enlace tiene que empezar por http:// o https://")
+    return url[:2000]
+
+
+class AnadirIn(BaseModel):
+    texto: str = Field(min_length=1, max_length=40_000)  # una línea por cosa: dirección de YouTube, enlace o texto
+    rama_id: int | None = Field(default=None, ge=0)  # 0 o nada = sin clasificar
+    antes_de: str | None = Field(default=None, max_length=11)
+
+
+def _que_es(linea: str, conn) -> tuple[str, str, str | None, str | None]:
+    """(tipo, id, título, enlace) de una línea: «https://youtu.be/…», «Título https://…», «https://…» o texto."""
+    m = re.search(r"https?://\S+", linea)
+    url = m.group(0).rstrip(".,;)»\"'") if m else None
+    resto = (linea[: m.start()] + linea[m.end() :]).strip(" -–—:·|\t") if m else linea.strip()
+    vid = youtube_video_id(url) if url else None
+    if vid:
+        ti = resto
+        if not ti:
+            r = vault.find_video(conn, vid)
+            r = r and conn.execute("SELECT title FROM resources WHERE id=?", (r["id"],)).fetchone()
+            ti = (r["title"] if r and r["title"] and not r["title"].startswith("http") else "") or ""
+        if not ti:
+            r = conn.execute("SELECT title FROM yt_vistos WHERE video_id=?", (vid,)).fetchone()
+            ti = (r and r["title"]) or ""
+        if not ti:
+            r = conn.execute(
+                "SELECT titulo FROM ruta_videos WHERE video_id=? AND titulo_manual=0 LIMIT 1", (vid,)
+            ).fetchone()
+            ti = (r and r["titulo"]) or ""
+        return "video", vid, ti[:500] or TITULO_PROVISIONAL, None
+    if url:
+        corto = re.sub(r"^https?://(www\.)?", "", url).split("?")[0].rstrip("/")
+        return "paso", PASO + uuid.uuid4().hex[:10], (resto or corto)[:500], _enlace(url)
+    return "paso", PASO + uuid.uuid4().hex[:10], resto[:500], None
+
+
+@router.post("/api/rutas/{ruta_id}/videos")
+def anadir(ruta_id: int, data: AnadirIn, background_tasks: BackgroundTasks):
+    """Añade vídeos de YouTube (por su dirección) y pasos escritos o con enlace, una línea por cada uno, al final de la
+    rama o antes de `antes_de`. Un vídeo que ya estaba quitado vuelve; uno que ya está a la vista no se repite."""
+    lineas = [x.strip() for x in data.texto.splitlines() if x.strip()][:MAX_A_LA_VEZ]
+    if not lineas:
+        raise HTTPException(422, "Escribe algo: un título o la dirección de un vídeo")
+    nuevos_videos = []
+    with _escritura, get_db() as conn:
+        _ruta(conn, ruta_id)
+        rama = data.rama_id or None
+        if rama and not conn.execute("SELECT 1 FROM ruta_ramas WHERE id=? AND ruta_id=?", (rama, ruta_id)).fetchone():
+            raise HTTPException(404, "Esa rama ya no existe")
+        ya = {
+            f["video_id"]: f for f in conn.execute("SELECT * FROM ruta_videos WHERE ruta_id=?", (ruta_id,)).fetchall()
+        }
+        entran, repetidos = [], 0
+        for linea in lineas:
+            tipo, vid, titulo, url = _que_es(linea, conn)
+            previo = ya.get(vid)
+            if previo and not previo["oculto"]:
+                repetidos += 1
+                continue
+            if previo:  # quitado antes: vuelve, aquí
+                conn.execute("UPDATE ruta_videos SET oculto=0, manual=1 WHERE id=?", (previo["id"],))
+            else:
+                conn.execute(
+                    """INSERT INTO ruta_videos (ruta_id, video_id, titulo, rama_id, posicion, manual, tipo, url)
+                       VALUES (?, ?, ?, ?, 0, 1, ?, ?)""",
+                    (ruta_id, vid, titulo, rama, tipo, url),
+                )
+                if tipo == "video":
+                    nuevos_videos.append(vid)
+            entran.append(vid)
+            ya[vid] = conn.execute(
+                "SELECT * FROM ruta_videos WHERE ruta_id=? AND video_id=?", (ruta_id, vid)
+            ).fetchone()
+        if not entran:
+            raise HTTPException(409, "Ya está en la hoja" if repetidos == 1 else "Ya estaban todos en la hoja")
+        ids = [
+            r["video_id"]
+            for r in conn.execute(
+                "SELECT video_id FROM ruta_videos WHERE ruta_id=? AND rama_id IS ? ORDER BY posicion, publicado, id",
+                (ruta_id, rama),
+            )
+            if r["video_id"] not in entran
+        ]
+        sitio = ids.index(data.antes_de) if data.antes_de in ids else len(ids)
+        ids[sitio:sitio] = entran
+        conn.executemany(
+            "UPDATE ruta_videos SET rama_id=?, posicion=? WHERE ruta_id=? AND video_id=?",
+            [(rama, k, ruta_id, v) for k, v in enumerate(ids, 1)],
+        )
+        hoja = _hoja(conn, ruta_id)
+    if nuevos_videos:
+        background_tasks.add_task(_miniaturas_sueltas, ruta_id)
+    return {**hoja, "anadidos": entran, "repetidos": repetidos}
+
+
+def _miniaturas_sueltas(ruta_id: int) -> None:
+    """Miniatura, título, fecha y sugeridos de lo añadido a mano (en segundo plano: la hoja ya se ve con el icono de
+    YouTube y se pone al día sola)."""
+    t = Trabajo(clave="", resource_id=0, titulo="")
+    t.ruta_id = ruta_id
+    try:
+        _miniaturas(t)
+        _fichas(t, limite=MAX_A_LA_VEZ)
+    except Exception:
+        log.exception("Hoja de ruta %s: no se pudieron completar los vídeos añadidos", ruta_id)
+
+
 @router.get("/api/rutas/{ruta_id}")
 def ver(ruta_id: int):
     with _escritura, get_db() as conn:
@@ -552,6 +859,9 @@ class VideoIn(BaseModel):
     rama_id: int | None = Field(default=None, ge=0)  # 0 = sin clasificar
     antes_de: str | None = Field(default=None, max_length=11)  # vídeo de esa rama; "" = al final
     oculto: bool | None = None
+    titulo: str | None = Field(default=None, max_length=500)  # cambiarlo a mano: importar otra vez no lo pisa
+    estado: str | None = Field(default=None, pattern="^(visto|quiero|pendiente)$")  # solo pasos (los vídeos: el Baúl)
+    url: str | None = Field(default=None, max_length=2000)  # solo pasos; "" = sin enlace
 
 
 @router.patch("/api/rutas/{ruta_id}/videos/{video_id}")
@@ -564,6 +874,15 @@ def mover_video(ruta_id: int, video_id: str, data: VideoIn):
             raise HTTPException(404, "Ese vídeo no está en la hoja")
         if data.oculto is not None:
             conn.execute("UPDATE ruta_videos SET oculto=?, manual=1 WHERE id=?", (int(data.oculto), f["id"]))
+        if data.titulo is not None and data.titulo.strip() and data.titulo.strip() != f["titulo"]:
+            conn.execute("UPDATE ruta_videos SET titulo=?, titulo_manual=1 WHERE id=?", (data.titulo.strip(), f["id"]))
+        if data.estado is not None or data.url is not None:
+            if f["tipo"] != "paso":
+                raise HTTPException(422, "El estado de un vídeo es el del Baúl: márcalo como visto desde la hoja")
+            if data.estado is not None:
+                conn.execute("UPDATE ruta_videos SET estado=? WHERE id=?", (data.estado, f["id"]))
+            if data.url is not None:
+                conn.execute("UPDATE ruta_videos SET url=? WHERE id=?", (_enlace(data.url), f["id"]))
         if data.rama_id is None and data.antes_de is None:
             return _hoja(conn, ruta_id)
         rama = f["rama_id"] if data.rama_id is None else data.rama_id or None
@@ -592,6 +911,7 @@ def mover_video(ruta_id: int, video_id: str, data: VideoIn):
 class RamaIn(BaseModel):
     nombre: str | None = Field(default=None, min_length=1, max_length=120)
     antes_de: int | None = Field(default=None, ge=0)  # id de rama; 0 = al final
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
 
 @router.post("/api/rutas/{ruta_id}/ramas")
@@ -606,7 +926,7 @@ def crear_rama(ruta_id: int, data: RamaIn):
         ).fetchone()
         conn.execute(
             "INSERT INTO ruta_ramas (ruta_id, nombre, posicion, color) VALUES (?, ?, ?, ?)",
-            (ruta_id, nombre, pos + 1, lienzo.COLORES[n % len(lienzo.COLORES)]),
+            (ruta_id, nombre, pos + 1, (data.color or lienzo.COLORES[n % len(lienzo.COLORES)]).lower()),
         )
         return _hoja(conn, ruta_id)
 
@@ -621,6 +941,8 @@ def cambiar_rama(ruta_id: int, rama_id: int, data: RamaIn):
             raise HTTPException(404, "Esa rama ya no existe")
         if data.nombre and data.nombre.strip():
             conn.execute("UPDATE ruta_ramas SET nombre=? WHERE id=?", (data.nombre.strip(), rama_id))
+        if data.color:
+            conn.execute("UPDATE ruta_ramas SET color=? WHERE id=?", (data.color.lower(), rama_id))
         if data.antes_de is not None:
             ids.remove(rama_id)
             ids.insert(ids.index(data.antes_de) if data.antes_de in ids else len(ids), rama_id)
@@ -766,7 +1088,13 @@ def cambiar_estado(video_id: str, data: EstadoIn, background_tasks: BackgroundTa
     if data.estado == "visto":
         r = youtube_visto(VistoIn(video_id=video_id, channel=ruta["clave"], title=f["titulo"]), background_tasks)
         if not r["tracked"] and not previo:
-            raise HTTPException(409, "El canal ya no está en el Baúl: vuelve a guardarlo para marcar sus vídeos")
+            if not ruta["clave"].startswith(MANUAL):
+                raise HTTPException(409, "El canal ya no está en el Baúl: vuelve a guardarlo para marcar sus vídeos")
+            with get_db() as conn:  # hoja a mano: vídeos de cualquier canal, que no tiene por qué estar en el Baúl
+                conn.execute(
+                    "INSERT OR IGNORE INTO yt_vistos (video_id, channel, title) VALUES (?, ?, ?)",
+                    (video_id, ruta["clave"], f["titulo"]),
+                )
         return {"status": "success", "estado": "visto"}
     with get_db() as conn:
         conn.execute("DELETE FROM yt_vistos WHERE video_id=?", (video_id,))

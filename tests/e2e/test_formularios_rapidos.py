@@ -16,65 +16,80 @@ def _pasos(api, rid):
     return sorted(((k["text"], k["due_time"], k["duration_min"]) for k in kids), key=lambda k: k[1] or "99")
 
 
-def test_rutina_con_pasos_solo_con_teclado(page, server, api):
+def _franja(page, desde, hasta):
+    """Lleva la franja del eje de la rutina a [desde, hasta) con el teclado (← → de 5 en 5, Mayús = 30)."""
+    dlg = page.locator("dialog.rt-nueva")
+    for lado, meta in (("b", hasta), ("a", desde), ("b", hasta)):
+        asa = dlg.locator(f"[data-eje-rutina] [data-eje-asa='{lado}']")
+        actual = int(asa.get_attribute("aria-valuenow"))
+        asa.focus()
+        while actual != meta:
+            paso = 30 if abs(meta - actual) >= 30 else 5
+            page.keyboard.press(("Shift+" if paso == 30 else "") + ("ArrowRight" if meta > actual else "ArrowLeft"))
+            nuevo = int(asa.get_attribute("aria-valuenow"))
+            if nuevo == actual:
+                break
+            actual = nuevo
+
+
+def test_rutina_con_pasos_en_el_dialogo(page, server, api):
     _limpiar(api)
-    page.goto(f"{server}/rutinas?dia=2026-11-16")  # un lunes
+    page.goto(f"{server}/rutinas?vista=dia&dia=2026-11-16")  # un lunes
     page.wait_for_selector("#rtPage:not(:has(.skeleton))")
     page.keyboard.press("n")
-    expect(page.locator("#rtqLine")).to_be_focused()
-    page.keyboard.type("Gimnasio lxv 18h")
-    expect(page.locator("#rtqPrev")).to_contain_text("Los lunes, miércoles, viernes")
-    page.keyboard.press("Tab")
-    expect(page.locator("#rtqSteps")).to_be_focused()
-    for line in ("calentar 10m", "pesas 40m", "estiramientos 10m"):
-        page.keyboard.type(line)
-        page.keyboard.press("Enter")
-    expect(page.locator("#rtqStepsPrev li")).to_have_count(3)
-    expect(page.locator("#rtqStepsPrev li").nth(1)).to_contain_text("18:10–18:50")
-    page.keyboard.press("Enter")  # Intro en la línea vacía: crea
-    expect(page.locator("#rtQuick")).to_be_hidden()
-    page.locator(".rp-card", has_text="Gimnasio").wait_for()
-    r = _rutina(api, "Gimnasio")
+    dlg = page.locator("dialog.rt-nueva")
+    expect(dlg.locator("#rtnNombre")).to_be_focused()
+    page.keyboard.type("Gimnasio de mañana")  # el nombre va tal cual («mañana» no es una fecha)
+    for d in (1, 3, 5, 6):  # deja L X V
+        dlg.locator(f"label:has([data-day='{d}'])").click()
+    _franja(page, 18 * 60, 18 * 60 + 30)
+    expect(dlg.locator("[data-franja-txt]")).to_have_text("18:00 – 18:30")
+    dlg.locator("[data-add-paso]").click()
+    page.keyboard.type("Calentar")
+    page.keyboard.press("Enter")  # Intro: otro paso, que empieza donde acaba el anterior
+    page.keyboard.type("Pesas")
+    expect(dlg.locator(".rt-paso")).to_have_count(2)
+    expect(dlg.locator(".rt-paso").nth(1).locator("[data-paso-hora]")).to_contain_text("18:10–18:20")
+    # el paso se estira con su eje: 18:10–18:50
+    asa = dlg.locator(".rt-paso").nth(1).locator("[data-eje-asa='b']")
+    asa.focus()
+    for _ in range(30):
+        page.keyboard.press("ArrowRight")
+    expect(dlg.locator(".rt-paso").nth(1).locator("[data-paso-hora]")).to_contain_text("18:10–18:30")
+    _franja(page, 18 * 60, 19 * 60)  # la franja crece y el paso puede seguir
+    asa.focus()
+    for _ in range(20):
+        page.keyboard.press("ArrowRight")
+    expect(dlg.locator(".rt-paso").nth(1).locator("[data-paso-hora]")).to_contain_text("18:10–18:50")
+    dlg.locator("[data-sugerido='Estirar']").click()  # 10 min tras el último
+    expect(dlg.locator("[data-pasos-total]")).to_contain_text("3 pasos")
+    dlg.locator("[data-guardar]").click()
+    expect(page.locator("dialog.rt-nueva")).to_have_count(0)
+    page.locator(".rp-card", has_text="Gimnasio de mañana").wait_for()
+    r = _rutina(api, "Gimnasio de mañana")
     assert r["repeat"] == {"freq": "weekly", "days": [0, 2, 4]} and r["due_time"] == "18:00"
-    assert _pasos(api, r["id"]) == [("Calentar", "18:00", 10), ("Pesas", "18:10", 40), ("Estiramientos", "18:50", 10)]
+    assert _pasos(api, r["id"]) == [("Calentar", "18:00", 10), ("Pesas", "18:10", 40), ("Estirar", "18:50", 10)]
 
 
-def test_ctrl_intro_crea_y_deja_otra_lista_y_esc_cierra(page, server, api):
+def test_sin_pasos_la_franja_es_la_duracion_y_esc_cierra(page, server, api):
     _limpiar(api)
-    page.goto(f"{server}/rutinas?dia=2026-11-16")
+    page.goto(f"{server}/rutinas?vista=dia&dia=2026-11-16")
     page.wait_for_selector("#rtPage:not(:has(.skeleton))")
-    page.keyboard.press("n")
-    page.keyboard.type("Leer L-V 22:30 30m")
+    page.locator("#rtNew").click()
+    expect(page.locator("#rtnNombre")).to_be_focused()
+    page.keyboard.type("Leer")
+    _franja(page, 22 * 60 + 30, 23 * 60)
     page.keyboard.press("Control+Enter")
-    expect(page.locator("#rtqLine")).to_have_value("")
-    expect(page.locator("#rtqLine")).to_be_focused()
+    expect(page.locator("dialog.rt-nueva")).to_have_count(0)
     page.locator(".rp-card", has_text="Leer").wait_for()
-    assert _rutina(api, "Leer")["duration_min"] == 30
+    r = _rutina(api, "Leer")
+    assert r["duration_min"] == 30 and r["due_time"] == "22:30" and r["repeat"] == {"freq": "daily"}
+    page.keyboard.press("n")
+    expect(page.locator("#rtnNombre")).to_be_focused()
     page.keyboard.type("Lo que no se crea")
     page.keyboard.press("Escape")
-    expect(page.locator("#rtQuick")).to_be_hidden()
+    expect(page.locator("dialog.rt-nueva")).to_have_count(0)
     assert not any(i["text"] == "Lo que no se crea" for i in _items(api).values())
-
-
-def test_mas_opciones_se_recuerda_y_manda(page, server, api):
-    _limpiar(api)
-    page.goto(f"{server}/rutinas?dia=2026-11-21")  # un sábado
-    page.wait_for_selector("#rtPage:not(:has(.skeleton))")
-    page.keyboard.press("n")
-    page.keyboard.type("Limpieza L 10:00")
-    page.locator("#rtqMore summary").click()
-    expect(page.locator("#rtqDays [data-day='1']")).not_to_be_checked()  # lo escrito («L») se refleja
-    expect(page.locator("#rtqDays [data-day='0']")).to_be_checked()
-    page.locator("#rtqDays label:has([data-day='0'])").click()
-    page.locator("#rtqDays label:has([data-day='5'])").click()
-    page.locator("#rtqLine").focus()
-    page.keyboard.press("Enter")
-    page.locator(".rp-card", has_text="Limpieza").wait_for()
-    assert _rutina(api, "Limpieza")["repeat"] == {"freq": "weekly", "days": [5]}
-    page.reload()
-    page.wait_for_selector("#rtPage:not(:has(.skeleton))")
-    page.keyboard.press("n")
-    expect(page.locator("#rtqMore")).to_have_attribute("open", "")
 
 
 def test_nombre_y_dias_en_el_sitio_y_pegar_bloques(page, server, api):
@@ -184,9 +199,9 @@ def test_mas_opciones_de_la_tarea_con_el_teclado(page, server, api):
     page.locator("#tareasCapture [data-opt-prio='media']").focus()
     page.keyboard.press("Space")
     page.locator("#tareasCapture [data-opt-time]").focus()
-    page.keyboard.type("1830")
+    page.keyboard.type("1830")  # el control propio de la hora también se escribe con cifras
     expect(page.locator("#tareasCapture [data-capture-preview]")).to_contain_text("18:30")
-    page.keyboard.press("Enter")
+    page.locator("#tareasCapture-text").press("Enter")
     page.locator(".il-item", has_text="Preparar la mochila").first.wait_for()
     it = _item(api, "Preparar la mochila")
     assert it["due_time"] == "18:30" and it["priority"] == "media" and it["due_date"]
@@ -224,26 +239,41 @@ def test_fecha_y_prioridad_en_el_sitio(page, server, api):
     assert _items(api)[tid]["priority"] == "alta"
 
 
-def test_evento_mas_opciones_sin_crear_antes(page, server, api):
-    page.goto(f"{server}/calendario?dia=2026-11-20")
+def test_evento_desde_el_formulario_unico(page, server, api):
+    page.goto(f"{server}/calendario?vista=week&dia=2026-11-20")
     page.wait_for_load_state("networkidle")
-    page.locator("#calQuickText").focus()
-    expect(page.locator("#calQuickText")).to_be_focused()
+    # «N» abre el formulario único; el título se lee mientras se escribe y se guarda limpio
+    page.keyboard.press("n")
+    form = page.locator("dialog.cal-form[open]")
+    expect(form.locator("#calEdTitle")).to_be_focused()
     page.keyboard.type("Fisio 20/11 12:00 45m")
-    expect(page.locator("#calQuickHint")).to_contain_text("12:00–12:45")
-    page.keyboard.press("Alt+Enter")
-    expect(page.locator("#calEdLoc")).to_be_focused()
-    page.keyboard.type("Centro Norte")
+    expect(form.locator("[data-hint]")).to_contain_text("12:00–12:45")
+    form.locator("#calEdLoc").fill("Centro Norte")
     page.keyboard.press("Control+Enter")
-    page.wait_for_selector("dialog[open]", state="detached")
-    # y el lugar en la propia línea: el foco ha vuelto a la línea rápida y lo escrito entra
-    expect(page.locator("#calQuickText")).to_be_focused()
-    page.keyboard.type("Revisión 20/11 17:00 30m en Clínica Sur")
-    expect(page.locator("#calQuickHint")).to_contain_text("Clínica Sur")
-    page.keyboard.press("Enter")
-    page.keyboard.type("algo que no quiero")
+    expect(page.locator("dialog.cal-form")).to_have_count(0)  # ya quitado del documento
+    # lo que eliges a mano no lo pisa el título
+    page.keyboard.press("n")
+    form = page.locator("dialog.cal-form[open]")
+    form.locator("#calEdDay").fill("2026-11-20")
+    form.locator("#calEdT0").fill("17:00")
+    form.locator("#calEdT0").dispatch_event("change")
+    form.locator("#calEdT1").fill("17:30")
+    form.locator("#calEdT1").dispatch_event("change")
+    form.locator("#calEdTitle").fill("Revisión 9:00")
+    page.wait_for_timeout(400)
+    expect(form.locator("#calEdT0")).to_have_value("17:00")
+    form.locator("#calEdTitle").fill("Revisión")
     page.keyboard.press("Escape")
-    expect(page.locator("#calQuickText")).to_have_value("")
+    expect(page.locator("dialog.cal-form")).to_have_count(0)  # ya quitado del documento
+    page.keyboard.press("n")
+    form = page.locator("dialog.cal-form[open]")
+    form.locator("#calEdDay").fill("2026-11-20")
+    form.locator("#calEdDay").dispatch_event("change")
+    form.locator("#calEdTitle").fill("Revisión 17:00 30m")
+    expect(form.locator("[data-hint]")).to_contain_text("17:00–17:30")
+    form.locator("#calEdLoc").fill("Clínica Sur")
+    form.locator("[data-guardar]").click()
+    expect(page.locator("dialog.cal-form")).to_have_count(0)  # ya quitado del documento
     evs = api.get("/api/calendar/entries", params={"start": "2026-11-20", "end": "2026-11-21"}).json()["entries"]
     got = {(e["title"], e["start"], e["end"], e.get("location")) for e in evs if e["kind"] == "event"}
     assert ("Fisio", "2026-11-20T12:00", "2026-11-20T12:45", "Centro Norte") in got

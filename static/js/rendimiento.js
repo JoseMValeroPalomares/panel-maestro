@@ -20,7 +20,11 @@
 
   const params = new URLSearchParams(location.search);
   let fecha = params.get('fecha') || today();
-  let tab = ['hoy', 'semana', 'examenes', 'correlaciones', 'auditoria'].includes(params.get('vista')) ? params.get('vista') : 'hoy';
+  const TABS = ['registro', 'hoy', 'semana', 'examenes', 'correlaciones', 'auditoria'];
+  // Registro es la pestaña de partida; la pregunta de la noche (notificación) está en Hoy, y la de la mañana
+  // abre «Registrar» (el sueño se apunta ahí)
+  const vista = params.get('vista') === 'reto' ? 'registro' : params.get('vista');
+  let tab = TABS.includes(vista) ? vista : params.get('pregunta') === 'noche' ? 'hoy' : 'registro';
   let rango = params.get('rango') === '30' ? 30 : 7;
   let P = null; // panel del día
 
@@ -42,10 +46,18 @@
   function syncUrl() {
     const q = new URLSearchParams();
     if (fecha !== today()) q.set('fecha', fecha);
-    if (tab !== 'hoy') q.set('vista', tab);
+    if (tab !== 'registro') q.set('vista', tab);
     if (tab === 'semana' && rango === 30) q.set('rango', '30');
     history.replaceState(null, '', q.toString() ? `?${q}` : location.pathname);
   }
+  // R / Mayús + R: la pestaña siguiente o la anterior (ui.js)
+  teclaVistas((dir) => {
+    const tabs = [...document.querySelectorAll('[role=tab][data-tab]')];
+    const t = vistaEnRueda(tabs.map((b) => b.dataset.tab), tab, dir);
+    setTab(t);
+    const b = document.querySelector(`[role=tab][data-tab="${t}"]`);
+    avisarVista((b?.querySelector('.hide-mobile') || b)?.textContent.trim());
+  });
   function setTab(t, focus = false, load = true) {
     tab = t;
     document.querySelectorAll('[role=tab][data-tab]').forEach((b) => {
@@ -59,7 +71,8 @@
     if (load) loadTab();
   }
   function loadTab() {
-    if (tab === 'hoy') loadToday();
+    if (tab === 'registro') window.RegistroTab?.load(fecha);
+    else if (tab === 'hoy') loadToday();
     else if (tab === 'semana') loadWeek();
     else if (tab === 'examenes') loadExams();
     else if (tab === 'auditoria') loadAudit();
@@ -90,7 +103,7 @@
     const sinRegistro = !P.registrado && !preguntas ? `<div class="rd-callout">
         <span class="rd-callout-ico" aria-hidden="true">${icon('pencil', 'icon-sm')}</span>
         <div class="grow"><p class="rd-callout-title">${fecha === today() ? 'Aún no has registrado hoy' : 'Este día no tiene registro'}</p>
-        <p class="small muted">Dos minutos: lo que se repite viene ya relleno de tu último registro y de las rutinas que marcaste.</p></div>
+        <p class="small muted">${P.automatico ? 'Los semáforos ya salen de tus rutinas marcadas y del contador. Registra para añadir sueño, energía y lo que falte.' : 'Dos minutos: lo que se repite viene ya relleno de tu último registro y de las rutinas que marcaste.'}</p></div>
         <button type="button" class="btn btn-primary btn-sm" data-log>${icon('pencil', 'icon-sm')}Registrar</button></div>` : '';
     const ayer = P.registrado || P.ayer_registrado || fecha !== today() ? '' : `<p class="small muted rd-yesterday">¿Te faltó ayer? <button type="button" class="link-btn" data-log-day="${addDays(fecha, -1)}">Registrar ayer</button></p>`;
     $('rdToday').innerHTML = `${preguntas}${sinRegistro}${ayer}
@@ -105,7 +118,9 @@
 
   function pintarSub() {
     const s = P.resumen;
-    $('rdSub').textContent = `${cap(longDay(fecha))} · ` + (P.registrado
+    // En la cabecera, la fecha corta («dom 20 dic»); entera al pasar por encima
+    $('rdSub').title = cap(longDay(fecha));
+    $('rdSub').textContent = `${cap(asDate(fecha).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '').replaceAll('.', ''))} · ` + (P.registrado
       ? [P.horas_sueno != null ? `${dur(P.horas_sueno * 60)} de sueño` : null, s.n ? `${dur(s.minutos)} de enfoque en ${s.n} bloque${s.n > 1 ? 's' : ''}` : 'sin bloques de estudio']
         .filter(Boolean).join(' · ')
       : 'sin registrar');
@@ -113,7 +128,7 @@
   }
 
   /* ---------- Dos preguntas de 30 s (tanda 6): mañana y noche; lo demás sale del contador y las rutinas ---------- */
-  let pedida = ['manana', 'noche'].includes(params.get('pregunta')) ? params.get('pregunta') : null;
+  let pedida = params.get('pregunta') === 'noche' ? 'noche' : null;
   const PALABRAS = ['Fatal', 'Mal', 'Normal', 'Bien', 'Genial'];
   const escala5 = (name, val, label, palabras = PALABRAS) => `<div class="choice-chips choice-chips-sm rd-q-escala" role="radiogroup" aria-label="${esc(label)}">${[1, 2, 3, 4, 5].map((n) =>
     `<label class="choice-chip"><input type="radio" name="${name}" value="${n}" ${Number(val) === n ? 'checked' : ''}><span><b class="tabular">${n}</b><small class="rd-q-palabra">${palabras[n - 1]}</small></span></label>`).join('')}</div>`;
@@ -121,18 +136,14 @@
     if (!Q) return '';
     const h = new Date().getHours();
     const esHoy = fecha === today();
-    const ver = {
-      manana: Q.manana.pendiente || pedida === 'manana',
-      noche: (Q.noche.pendiente && (!esHoy || h >= 18)) || pedida === 'noche',
-    };
-    if (!ver.manana && !ver.noche) return '';
+    // Solo la de la noche: el sueño se apunta con «Registrar» (y se deduce de la rutina de la noche)
+    const ver = { noche: (Q.noche.pendiente && (!esHoy || h >= 18)) || pedida === 'noche' };
+    if (!ver.noche) return '';
     const bloque = (momento, titulo, ic, cuerpo, hecho) => `<form class="rd-q${hecho ? ' is-hecha' : ''}" data-momento="${momento}" aria-labelledby="rdQ-${momento}">
         <div class="rd-q-head">${icon(ic, 'icon-sm')}<h3 id="rdQ-${momento}">${titulo}</h3>${hecho ? `<span class="rd-q-ok" role="status">${icon('check', 'icon-sm')}Apuntado</span>` : ''}</div>
         ${cuerpo}</form>`;
-    const m = Q.manana.valores, n = Q.noche.valores;
-    return `<section class="rd-preguntas" aria-label="Preguntas de 30 segundos">
-      ${ver.manana ? bloque('manana', '¿Qué tal has dormido?', 'sunrise', `${escala5('calidad_sueno', m.calidad_sueno, 'Calidad del sueño de 1 a 5')}
-          <label class="rd-q-hora"><span>Te acostaste a las</span>${time('acostarse', m.acostarse, 'Hora de acostarte')}</label>`, !Q.manana.pendiente) : ''}
+    const n = Q.noche.valores;
+    return `<section class="rd-preguntas" aria-label="Pregunta de 30 segundos">
       ${ver.noche ? bloque('noche', '¿Cómo ha ido el día?', 'moon-star', `<div class="rd-q-filas">
           <div class="rd-q-fila"><span>Energía</span>${escala5('energia', n.energia, 'Energía de 1 a 5')}</div>
           <div class="rd-q-fila"><span>Niebla mental <small class="muted">(5 = mucha)</small></span>${escala5('niebla', n.niebla, 'Niebla mental de 1 a 5, más alto es peor', ['Nada', 'Poca', 'Algo', 'Bastante', 'Mucha'])}</div>
@@ -212,7 +223,13 @@
     const known = vals.filter((v) => v != null).concat(refs.map((r) => r.v));
     if (lo == null) lo = Math.min(...known);
     if (hi == null) hi = Math.max(...known);
-    if (cfg.pad) { lo = Math.floor((lo - cfg.pad) / cfg.pad) * cfg.pad; hi = Math.ceil((hi + cfg.pad) / cfg.pad) * cfg.pad; }
+    if (!Number.isFinite(lo)) lo = 0;  // sin ningún dato: una escala cualquiera (no NaN)
+    if (!Number.isFinite(hi)) hi = lo + 1;
+    if (cfg.pad) {
+      const nonneg = lo >= 0;  // una medida que no puede ser negativa no baja de 0 por el margen
+      lo = Math.floor((lo - cfg.pad) / cfg.pad) * cfg.pad; hi = Math.ceil((hi + cfg.pad) / cfg.pad) * cfg.pad;
+      if (nonneg) lo = Math.max(0, lo);
+    }
     if (hi === lo) hi = lo + 1;
     const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
     const cx = (i) => L + step * i + step / 2;
@@ -223,7 +240,19 @@
     svg += ticks.map((t) => `<line class="rd-grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="rd-axis" x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${esc((cfg.tickFmt || fmt)(t))}</text>`).join('');
     svg += pts.map((p, i) => i % every === 0
       ? `<text class="rd-axis" x="${cx(i)}" y="${H - 6}" text-anchor="middle">${esc(xLabel(p.fecha, n))}</text>` : '').join('');
-    if (cfg.kind === 'bar') {
+    if (cfg.kind === 'stack') {  // barras apiladas: cfg.parts(p) = [{ v, cls }] en orden fijo; 2 px de aire entre tramos
+      const bw = Math.min(28, step * 0.62);
+      pts.forEach((p, i) => {
+        const parts = (cfg.parts(p) || []).filter((q) => q.v > 0);
+        let acc = 0;
+        parts.forEach((q, j) => {
+          const y0 = y(acc), y1 = y(acc + q.v), x = cx(i) - bw / 2, last = j === parts.length - 1;
+          const h = Math.max(1, y0 - y1 - (j ? 2 : 0)), top = y0 - (j ? 2 : 0) - h, r = last ? Math.min(4, bw / 2, h) : 0;
+          svg += `<path class="rd-bar rd-seg ${q.cls || ''}" d="M${x},${top + h} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${top + h} Z"/>`;
+          acc += q.v;
+        });
+      });
+    } else if (cfg.kind === 'bar') {
       const bw = Math.min(28, step * 0.62), base = y(Math.max(lo, 0));
       vals.forEach((v, i) => {
         if (v == null) return;
@@ -233,6 +262,15 @@
     } else {
       let d = '', pen = false;
       vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${cx(i)},${y(v)} `; pen = true; });
+      if (cfg.trend) {  // tendencia: media de los últimos 3 días con dato, en trazo discontinuo y por debajo de la serie
+        let t = '', on = false;
+        vals.forEach((v, i) => {
+          const prev = vals.slice(0, i + 1).filter((x) => x != null).slice(-3);
+          if (v == null || prev.length < 2) { on = on && v != null; return; }
+          t += `${on ? 'L' : 'M'}${cx(i)},${y(prev.reduce((a, b) => a + b, 0) / prev.length)} `; on = true;
+        });
+        if (t) svg += `<path class="rd-trend" d="${t}"/>`;
+      }
       svg += `<path class="rd-line" d="${d}"/>`;
       vals.forEach((v, i) => { if (v != null) svg += `<circle class="rd-dot${cfg.flag && cfg.flag(pts[i]) ? ' is-flag' : ''}" cx="${cx(i)}" cy="${y(v)}" r="4"/>`; });
     }
@@ -282,6 +320,8 @@
         <div class="rd-chart" id="${id}" role="group" aria-label="${esc(title)}"></div>
         ${rows ? `<details class="rd-table"><summary>${icon('table', 'icon-sm')}Ver como tabla</summary>${rows}</details>` : ''}</div></section>`;
   }
+  // Lo que usa la pestaña Registro (static/js/registro.js): los mismos gráficos, tarjetas y tablas
+  window.RdCharts = { mountChart, chartCard, table: (...a) => table(...a), num, dur, cap, longDay, asDate, addDays, today, hideTip };
   const table = (head, rows) => `<div class="table-wrap"><table class="rd-tbl"><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead>
     <tbody>${rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td class="tabular">${c}</td>` : `<th scope="row">${c}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`;
 
@@ -299,7 +339,7 @@
     $('rdRangeLabel').textContent = `${asDate(S.desde).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} – ${asDate(S.hasta).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`;
     const t = S.totales, o = S.objetivos;
     if (!t.registrados) {
-      $('rdWeek').innerHTML = emptyState({ iconName: 'chart-line', title: 'Sin registros en este periodo', text: 'Registra unos días y aquí verás tu sueño, tu enfoque y tu estado.', compact: true });
+      $('rdWeek').innerHTML = emptyState({ iconName: 'chart-line', title: 'Sin datos en este periodo', text: 'Marca tus rutinas, usa el contador o registra unos días y aquí verás tu sueño, tu enfoque y tu estado.', compact: true });
       return;
     }
     const D = S.dias;
@@ -307,7 +347,7 @@
     const kpi = (label, value, hint = '') => `<div class="rd-kpi"><dt>${label}</dt><dd class="tabular">${value}</dd>${hint ? `<span class="tiny muted">${hint}</span>` : ''}</div>`;
     $('rdWeek').innerHTML = `
       <dl class="rd-kpis">
-        ${kpi('Días registrados', `${t.registrados}/${D.length}`)}
+        ${kpi('Días con datos', `${t.registrados}/${D.length}`, 'registrados o de tus rutinas')}
         ${kpi('Sueño medio', t.media_sueno != null ? `${num(t.media_sueno)}${NB}h` : '—', `objetivo ${num(o.sueno_h)}${NB}h`)}
         ${kpi('Enfoque medio', t.media_minutos != null ? dur(t.media_minutos) : '—', `${dur(t.minutos)} en total`)}
         ${kpi('Con Anki previo', t.pct_recall != null ? `${num(t.pct_recall, 0)}${NB}%` : '—', 'de los bloques')}
@@ -584,7 +624,8 @@
     `<label class="choice-chip"><input type="radio" name="${name}" value="${v}" ${String(val) === String(v) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
   const scale = (name, val, from, to, label) => chips(name, Array.from({ length: to - from + 1 }, (_, i) => [from + i, String(from + i)]), val, label);
   const yesno = (name, val, label) => chips(name, [[1, 'Sí'], [0, 'No']], val == null ? '' : Number(val), label);
-  const time = (name, val, label) => `<input type="text" class="input input-sm tabular rd-time" name="${name}" inputmode="numeric" maxlength="5" autocomplete="off" value="${esc(val || '')}" placeholder="23:30" aria-label="${esc(label)}">`;
+  const time = (name, val, label) => `<input type="text" class="input input-sm tabular rd-time" name="${name}" inputmode="numeric" maxlength="5" autocomplete="off" value="${esc(val || '')}" placeholder="23:30" aria-label="${esc(label)}" data-campo-hora data-vacio="Sin hora">`;
+  const numero = (name, val, label) => `<input class="input input-sm tabular rd-min" name="${name}" type="number" inputmode="numeric" autocomplete="off" min="0" max="1000" step="1" value="${val ?? ''}" aria-label="${esc(label)}">`;
   const row = (label, html, src) => `<div class="rd-row"><span class="rd-row-label">${label}${src ? `<span class="rd-src" title="Precargado desde ${esc(src)}">${esc(src)}</span>` : ''}</span><div class="rd-row-body">${html}</div></div>`;
 
   function blockHTML(b, asignaturas) {
@@ -611,9 +652,13 @@
   async function openLog(f = fecha) {
     let D;
     try { D = await api(`/api/rendimiento/dia?fecha=${f}`); } catch { return; }
-    const r = D.registro || {}, s = D.sugerencia || {}, src = D.registro ? {} : D.fuentes;
-    const v = (k) => (k in r ? r[k] : s[k]);
-    const bloques = r.bloques || [];
+    // Lo guardado manda; lo que falte sale de la sugerencia (tus rutinas marcadas, el contador, el último registro)
+    const r = D.registro || {}, s = D.sugerencia || {};
+    const v = (k) => (r[k] != null ? r[k] : s[k]);
+    const src = Object.fromEntries(Object.entries(D.fuentes || {}).filter(([k]) => r[k] == null && s[k] != null));
+    // Sin bloques guardados, entran solos los del contador (con recall si ese día hubo flashcards o recuerdo activo)
+    const auto = !(r.bloques || []).length;
+    const bloques = auto ? (D.bloques_propuestos || []).map((b) => ({ asignatura: b.asignatura, minutos: b.minutos, recall: D.recall })) : r.bloques;
     const dlg = document.createElement('dialog');
     dlg.className = 'modal rd-dialog';
     dlg.setAttribute('aria-labelledby', 'rdDlgTitle');
@@ -621,7 +666,7 @@
         <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
       <form class="modal-body rd-form" id="rdForm" novalidate>
         <datalist id="rdSubjects">${D.asignaturas.map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
-        ${!D.registro && Object.keys(src).length ? `<p class="small muted rd-prefill">${icon('sparkles', 'icon-sm')}Precargado de tu último registro y de las rutinas marcadas: revisa y cambia lo que no cuadre.</p>` : ''}
+        ${Object.keys(src).length || (auto && bloques.length) ? `<p class="small muted rd-prefill">${icon('sparkles', 'icon-sm')}Precargado de tus rutinas marcadas, el contador y tu último registro (lo marcado lleva su origen): revisa y cambia lo que no cuadre.</p>` : ''}
         <section class="rd-sec"><h3>${icon('moon', 'icon-sm')}Anoche</h3>
           ${row('Me acosté', time('acostarse', v('acostarse'), 'Hora de acostarte'), src.acostarse)}
           ${row('Apagué pantallas', time('pantallas_off', v('pantallas_off'), 'Hora de apagar pantallas'), src.pantallas_off)}
@@ -634,8 +679,9 @@
           ${row('Luz solar directa', yesno('luz_solar', v('luz_solar'), 'Luz solar directa'), src.luz_solar)}
         </section>
         <section class="rd-sec"><h3>${icon('graduation-cap', 'icon-sm')}Bloques de estudio</h3>
-          ${(D.bloques_propuestos || []).length ? `<div class="rd-proposed"><p class="small muted">${icon('timer', 'icon-sm')}Cronometrado este día con el contador:</p>
+          ${!auto && (D.bloques_propuestos || []).length ? `<div class="rd-proposed"><p class="small muted">${icon('timer', 'icon-sm')}Cronometrado este día con el contador:</p>
             <div class="chips">${D.bloques_propuestos.map((b, i) => `<button type="button" class="chip" data-proposed="${i}" title="${esc(b.de.join(' · '))}">${icon('plus', 'icon-sm')}${esc(b.asignatura)} · ${b.minutos} min</button>`).join('')}</div></div>` : ''}
+          ${auto && bloques.length ? `<p class="tiny muted rd-auto-bloques">${icon('timer', 'icon-sm')}Del contador de este día.</p>` : ''}
           <div id="rdBlocks">${bloques.map((b) => blockHTML(b, D.asignaturas)).join('')}</div>
           <button type="button" class="btn btn-tinted btn-sm" id="rdAddBlock">${icon('plus', 'icon-sm')}Añadir bloque</button>
         </section>
@@ -655,6 +701,7 @@
           ${row('Niebla mental', scale('niebla', v('niebla'), 1, 5, 'Niebla mental de 1 a 5, más alto es peor'))}
           ${row('Dolor de cabeza', scale('dolor_cabeza', v('dolor_cabeza'), 0, 3, 'Dolor de cabeza de 0 a 3'))}
           ${row('Humor', scale('humor', v('humor'), 1, 5, 'Humor de 1 a 5'))}
+          ${row('Palacio de la memoria', `<span class="rd-palacio">${numero('palacio', v('palacio'), 'Elementos recordados del palacio')}<span class="small muted">de</span>${numero('palacio_de', v('palacio_de'), 'Elementos que había en el palacio')}</span><span class="tiny muted">opcional</span>`)}
           <label class="field"><span class="field-label">Nota</span><textarea class="textarea" name="nota" rows="2" maxlength="4000" autocomplete="off" placeholder="Opcional: lo que quieras recordar de hoy…">${esc(r.nota || '')}</textarea></label>
         </section>
       </form>
@@ -710,7 +757,7 @@
         deleteDay(dlg, f);
       }
     });
-    form.addEventListener('submit', (e) => { e.preventDefault(); submit(dlg, form, f); });
+    form.addEventListener('submit', (e) => { e.preventDefault(); submit(dlg, form, f, r); });
     guardUnsaved(dlg, form);
     openModal(dlg, { focus: D.registro ? '[data-close]' : 'input[name=acostarse]', onClose: () => dlg.remove() });
   }
@@ -741,7 +788,7 @@
       pausas: val('pau'), estado: val('est'), caida: parseTime(val('cai')) || null };
   }
 
-  async function submit(dlg, form, f) {
+  async function submit(dlg, form, f, prev = {}) {
     const E = form.elements;
     const bad = [...form.querySelectorAll('.rd-time')].find((t) => parseTime(t.value) === null);
     if (bad) { bad.setAttribute('aria-invalid', 'true'); bad.focus(); toast('Escribe la hora como 23:30', { type: 'error' }); return; }
@@ -760,6 +807,9 @@
       dopamina: b('dopamina'), dopamina_hora: t('dopamina_hora'), siesta: E.siesta.value || null, comida_tarde: E.comida_tarde.value || null,
       entreno: b('entreno'), entreno_fin: t('entreno_fin'), entreno_min: i('entreno_min'), entreno_intensidad: i('entreno_intensidad'),
       energia: i('energia'), niebla: i('niebla'), dolor_cabeza: i('dolor_cabeza'), humor: i('humor'), nota: E.nota.value, bloques: blocks,
+      palacio: i('palacio'), palacio_de: i('palacio_de'),
+      // Medidas que ya no se piden (memoria de trabajo): se conservan tal cual
+      mt_digitos: prev.mt_digitos ?? null, mt_nback: prev.mt_nback ?? null,
     };
     const btn = dlg.querySelector('[type=submit]');
     btn.classList.add('is-loading');
@@ -789,11 +839,12 @@
     dlg.setAttribute('aria-labelledby', 'rdSetTitle');
     const inp = (c) => {
       const v = A.ajustes[c.clave];
-      const attrs = c.tipo === 'hora' ? `type="text" inputmode="numeric" maxlength="5" class="input input-sm tabular rd-time"`
+      const attrs = c.tipo === 'hora' ? `type="text" inputmode="numeric" maxlength="5" class="input input-sm tabular rd-time" data-campo-hora data-vacio="Sin hora"`
         : `type="number" class="input input-sm tabular rd-num" autocomplete="off" ${c.rango ? `min="${c.rango[0]}" max="${c.rango[1]}"` : ''} step="${c.tipo === 'float' ? '0.5' : '1'}"`;
       return `<label class="rd-set"><span>${esc(c.etiqueta)}</span><input name="${c.clave}" ${attrs} value="${esc(v)}" data-default="${esc(A.defaults[c.clave])}"></label>`;
     };
-    const opts = (sel) => `<option value="0"${sel === 0 ? ' selected' : ''}>Ninguna</option>` + A.rutinas.map((r) => `<option value="${r.id}"${r.id === sel ? ' selected' : ''}>${esc(r.content)}</option>`).join('');
+    // Sin elegir = automático: lo deducen los pasos de tus rutinas por su nombre (app/registro.py)
+    const opts = (sel) => `<option value=""${sel == null ? ' selected' : ''}>Automático (por los pasos)</option><option value="0"${sel === 0 ? ' selected' : ''}>Ninguna</option>` + A.rutinas.map((r) => `<option value="${r.id}"${r.id === sel ? ' selected' : ''}>${esc(r.content)}</option>`).join('');
     dlg.innerHTML = `<div class="modal-header"><h2 id="rdSetTitle">Ajustes de Rendimiento</h2>
         <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
       <form class="modal-body rd-form" id="rdSetForm" novalidate>
@@ -806,8 +857,8 @@
             <a class="btn btn-sm" href="/api/rendimiento/exportar?formato=csv&amp;tabla=bloques" download>${icon('download', 'icon-sm')}CSV de bloques</a></div>
         </section>
         <section class="rd-sec"><h3>${icon('repeat', 'icon-sm')}Precarga desde Rutinas</h3>
-          <p class="small muted">Si marcas esta rutina, el registro del día viene con el campo ya relleno.</p>
-          ${A.rutinas_campos.map((c) => `<label class="rd-set"><span>${esc(c.etiqueta)}</span><select class="select input-sm" name="rut-${c.clave}">${opts(A.rutinas_mapa[c.clave] ?? 0)}</select></label>`).join('')}
+          <p class="small muted">Por defecto, el registro del día se rellena solo con los pasos que marcas en tus rutinas (se reconocen por su nombre). Elige una rutina para fijarla o «Ninguna» para no precargar ese campo.</p>
+          ${A.rutinas_campos.map((c) => `<label class="rd-set"><span>${esc(c.etiqueta)}</span><select class="select input-sm" name="rut-${c.clave}">${opts(A.rutinas_mapa[c.clave] ?? (A.ajustes.rutinas?.[c.clave] === 0 ? 0 : null))}</select></label>`).join('')}
         </section>
       </form>
       <div class="modal-footer"><button type="button" class="btn btn-ghost" data-reset>${icon('rotate-ccw', 'icon-sm')}Valores por defecto</button><span class="spacer"></span>
@@ -827,7 +878,7 @@
           body[c.clave] = p;
         } else body[c.clave] = el.value;
       }
-      A.rutinas_campos.forEach((c) => { body.rutinas[c.clave] = Number(form.elements[`rut-${c.clave}`].value); });
+      A.rutinas_campos.forEach((c) => { const x = form.elements[`rut-${c.clave}`].value; if (x !== '') body.rutinas[c.clave] = Number(x); });
       try { await api('/api/rendimiento/ajustes', { method: 'PUT', body }); } catch { return; }
       closeModal(dlg);
       toast('Ajustes guardados');
@@ -895,5 +946,6 @@
   paintRange();
   setTab(tab, false, false);  // sin cargar: setDay carga la pestaña (antes se pedía dos veces, V-2)
   setDay(fecha);
-  if (params.get('registrar')) { openLog(); history.replaceState(null, '', location.pathname); }
+  // «Registrar el día» desde Hoy y la notificación de la mañana (¿qué tal has dormido?) abren el registro
+  if (params.get('registrar') || params.get('pregunta') === 'manana') { openLog(); syncUrl(); }
 })();

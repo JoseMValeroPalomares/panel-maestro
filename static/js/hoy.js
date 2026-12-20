@@ -126,14 +126,15 @@
   /* ---------- Tu día: tira de la semana y línea del día ---------- */
   function paintTira() {
     const lunes = parse(hoy()); lunes.setDate(lunes.getDate() - ((lunes.getDay() + 6) % 7));
-    $('hoyTira').innerHTML = DOW.map((l, i) => {
+    $('hoyTira').innerHTML = DOW.map((_, i) => {
       const d = new Date(lunes); d.setDate(lunes.getDate() + i);
       const k = iso(d), list = entriesDe(k);
       const marcas = list.filter((e) => e.kind !== 'routine').length;
+      const corto = d.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '');
       const fuerte = list.some((e) => e.kind === 'event' && (e.type === 'examen' || e.type === 'entrega'));
       return `<button type="button" class="hoy-tira-dia${k === hoy() ? ' is-today' : ''}${k < hoy() ? ' is-past' : ''}" data-dia="${k}" aria-pressed="${k === dia}"
-        aria-label="${esc(d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' }))}${marcas ? `: ${plural(marcas, 'cosa')}` : ''}">
-        <span class="hoy-tira-dow" aria-hidden="true">${l}</span><span class="hoy-tira-num tabular" aria-hidden="true">${d.getDate()}</span>
+        aria-description="${esc(d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }))}${marcas ? `: ${plural(marcas, 'cosa')}` : ''}">
+        <span class="hoy-tira-dow">${corto}</span><span class="hoy-tira-num tabular">${d.getDate()}</span>
         <span class="hoy-tira-marca${fuerte ? ' is-fuerte' : ''}" aria-hidden="true">${marcas ? '<i></i>'.repeat(Math.min(3, marcas)) : ''}</span></button>`;
     }).join('');
     $('hoyDiaLink').href = `/calendario?vista=day&dia=${dia}`;
@@ -312,15 +313,6 @@
     const corta = matchMedia('(max-width: 767px)').matches ? d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' }).replace(/\.$/, '') : fecha;
     $('hoyTitle').textContent = corta.charAt(0).toUpperCase() + corta.slice(1);
     if (corta === fecha) $('hoyTitle').removeAttribute('title'); else $('hoyTitle').title = fecha.charAt(0).toUpperCase() + fecha.slice(1);
-    const tareas = data.tareas.filter((t) => !t.done).length, eventos = data.eventos.length, vence = data.vence.length;
-    const partes = [
-      tareas ? plural(tareas, 'tarea pendiente', 'tareas pendientes') : '',
-      eventos ? plural(eventos, 'evento') : '',
-      data.atrasadas.length ? plural(data.atrasadas.length, 'atrasada') : '',
-      vence ? `${vence} ${vence === 1 ? 'cosa vence' : 'cosas vencen'} esta semana` : '',
-    ].filter(Boolean);
-    const sub = partes.length ? partes.join(' · ') : (data.hechas_hoy ? `Todo hecho por hoy · ${plural(data.hechas_hoy, 'hecha')}` : 'Día despejado');
-    if ($('hoySub').textContent !== sub) $('hoySub').textContent = sub;  // región viva: solo se anuncia si cambia
 
     // Copias: solo cuando no están al día (antigua, error o ninguna)
     const cp = data.copias, box = $('hoyCopias');

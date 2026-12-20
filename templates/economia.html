@@ -2,75 +2,82 @@
 {% block head %}<link rel="stylesheet" href="{{ asset('/static/css/hoy.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/economia.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/pdf-visor.css') }}">{% endblock %}
 {% block body_class %}page-economia{% endblock %}
 {% block title_icon %}{{ icon('wallet') }}{% endblock %}
+{% block subtitle %}<span id="ecSub" aria-live="polite"></span>{% endblock %}
 {% block actions %}
 <div class="cal-nav ec-month">
   <button type="button" class="btn btn-ghost btn-icon" data-month="-1" aria-label="Mes anterior">{{ icon('chevron-left') }}</button>
   <button type="button" class="btn btn-sm" data-month="0" id="ecMonthLabel">Este mes</button>
   <button type="button" class="btn btn-ghost btn-icon" data-month="1" aria-label="Mes siguiente">{{ icon('chevron-right') }}</button>
 </div>
+<button type="button" class="btn btn-ghost btn-sm hide-mobile" id="ecRecolocar" hidden title="Recolocar todos los paneles: cada uno al primer hueco, sin cambiar su tamaño">{{ icon('wand-sparkles', 'icon-sm') }}<span>Recolocar</span></button>
 <button type="button" class="btn btn-ghost btn-sm hide-mobile" id="ecColocar" aria-pressed="false" title="Colocar los paneles: cada uno del tamaño y en el sitio que quieras (R)">{{ icon('layout-grid', 'icon-sm') }}<span>Colocar</span></button>
 <button type="button" class="btn btn-primary btn-sm" id="ecNew">{{ icon('plus', 'icon-sm') }}<span>Apuntar</span></button>
 {% endblock %}
 {% block content %}
-<p class="hoy-sub small muted" id="ecSub" aria-live="polite"></p>
 <div class="ec" id="ec">
   {# «Colocar» (R): los paneles pasan aquí, a una rejilla donde cada uno tiene su tamaño y su sitio (rejilla.js) #}
   <div class="ec-rejilla" id="ecRejilla" hidden></div>
   <div class="ec-grid">
     <div class="ec-col">
       <section class="panel hoy-card" aria-labelledby="ecMoneyH" data-panel="dinero">
-      <div class="panel-header"><h2 id="ecMoneyH">{{ icon('wallet', 'icon-sm') }}Tu dinero</h2><span class="grow"></span>
-        <button type="button" class="btn btn-ghost btn-sm" data-add="account">{{ icon('plus', 'icon-sm') }}Cuenta</button></div>
-      <div class="panel-body" id="ecMoney"><span class="skeleton skeleton-card"></span></div>
-    </section>
-    <section class="panel hoy-card" aria-labelledby="ecWishH" data-panel="deseos">
-      <div class="panel-header"><h2 id="ecWishH">{{ icon('shopping-bag', 'icon-sm') }}Quiero comprar</h2><span class="grow"></span>
-        <button type="button" class="btn btn-ghost btn-sm" data-add="wish">{{ icon('plus', 'icon-sm') }}Añadir</button></div>
-      <div class="panel-body" id="ecWishes"></div>
-    </section>
+        <div class="panel-header"><h2 id="ecMoneyH">{{ icon('wallet', 'icon-sm') }}Tu dinero</h2><span class="grow"></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-add="account">{{ icon('plus', 'icon-sm') }}Cuenta</button></div>
+        <div class="panel-body" id="ecMoney"><span class="skeleton skeleton-card"></span></div>
+      </section>
     </div>
     <div class="ec-col">
-    <section class="panel hoy-card" aria-labelledby="ecMonthH" data-panel="mes">
-      <div class="panel-header"><h2 id="ecMonthH">{{ icon('receipt', 'icon-sm') }}<span id="ecMonthTitle">Este mes</span></h2><span class="grow"></span>
-        <button type="button" class="btn btn-ghost btn-sm" data-budgets>{{ icon('target', 'icon-sm') }}Presupuestos</button></div>
-      <div class="panel-body" id="ecMonth"></div>
-    </section>
+      <section class="panel hoy-card" aria-labelledby="ecMonthH" data-panel="mes">
+        <div class="panel-header"><h2 id="ecMonthH">{{ icon('receipt', 'icon-sm') }}<span id="ecMonthTitle">Este mes</span></h2><span class="grow"></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-budgets aria-label="Presupuestos" title="Presupuestos">{{ icon('target', 'icon-sm') }}<span>Presupuestos</span></button></div>
+        <div class="panel-body" id="ecMonth"></div>
+      </section>
+      <section class="panel hoy-card" aria-labelledby="ecWishH" data-panel="deseos">
+        <div class="panel-header"><h2 id="ecWishH">{{ icon('shopping-bag', 'icon-sm') }}Quiero comprar</h2><span class="grow"></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-add="wish">{{ icon('plus', 'icon-sm') }}Añadir</button></div>
+        <div class="panel-body" id="ecWishes"></div>
+      </section>
     </div>
     <div class="ec-col">
-    <section class="panel hoy-card" aria-labelledby="ecDebtH" data-panel="deudas">
-      <div class="panel-header"><h2 id="ecDebtH">{{ icon('hand-coins', 'icon-sm') }}Deudas</h2><span class="grow"></span>
-        <button type="button" class="btn btn-ghost btn-sm" data-add="debt">{{ icon('plus', 'icon-sm') }}Añadir</button></div>
-      <div class="panel-body" id="ecDebts"></div>
-    </section>
-    <section class="panel hoy-card" aria-labelledby="ecRecH" data-panel="cada-mes">
-      <div class="panel-header"><h2 id="ecRecH">{{ icon('repeat', 'icon-sm') }}Cada mes</h2><span class="grow"></span>
-        <button type="button" class="btn btn-ghost btn-sm" data-add="recurring">{{ icon('plus', 'icon-sm') }}Añadir</button></div>
-      <div class="panel-body" id="ecRecurring"></div>
-    </section>
+      <section class="panel hoy-card" aria-labelledby="ecRecH" data-panel="cada-mes">
+        <div class="panel-header"><h2 id="ecRecH">{{ icon('repeat', 'icon-sm') }}Cada mes</h2><span class="grow"></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-add="recurring">{{ icon('plus', 'icon-sm') }}Añadir</button></div>
+        <div class="panel-body" id="ecRecurring"></div>
+      </section>
     </div>
+    <div class="ec-col">
+      <section class="panel hoy-card" aria-labelledby="ecDebtH" data-panel="deudas">
+        <div class="panel-header"><h2 id="ecDebtH">{{ icon('hand-coins', 'icon-sm') }}Deudas</h2><span class="grow"></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-add="debt">{{ icon('plus', 'icon-sm') }}Añadir</button></div>
+        <div class="panel-body" id="ecDebts"></div>
+      </section>
+    </div>
+    {# Facturas: PDF o fotos guardadas para verlas o descargarlas cuando haga falta (app/facturas.py) #}
+    <section class="panel ec-movs ec-facturas" aria-labelledby="ecFacH" data-panel="facturas">
+      <div class="panel-header"><h2 id="ecFacH">{{ icon('file-text', 'icon-sm') }}Facturas<span class="count tabular" id="ecFacN"></span></h2></div>
+      <div class="panel-body">
+        <div class="ec-tools">
+          <label class="sr-only" for="ecFacYear">Año</label><select id="ecFacYear" class="select input-sm"><option value="">Todos los años</option></select>
+          <label class="search ec-search">{{ icon('search') }}<span class="sr-only">Buscar facturas</span>
+            <input id="ecFacQ" class="input input-sm" type="search" placeholder="Buscar facturas" autocomplete="off"></label>
+          <label class="btn btn-tinted btn-sm ec-fac-up">{{ icon('file-up', 'icon-sm') }}<span>Subir</span><input type="file" class="sr-only" id="ecFacFile" multiple accept="application/pdf,image/*,.pdf"></label>
+        </div>
+        <label class="ec-fac-drop" data-drop for="ecFacFile" id="ecFacDrop">{{ icon('file-up', 'icon-sm') }}<span class="hide-mobile">Arrastra aquí el PDF de una factura o <u>elígelo</u> · se guarda para verlo o descargarlo cuando quieras (hasta 25 MB)</span><span class="show-mobile">Toca para guardar el PDF o la foto de una factura</span></label>
+        <div id="ecFacList"><span class="skeleton skeleton-card"></span></div>
+      </div>
+    </section>
+    <section class="panel ec-movs" aria-labelledby="ecMovH" data-panel="movimientos">
+      <div class="panel-header"><h2 id="ecMovH">Movimientos</h2></div>
+      <div class="panel-body">
+        <div class="ec-tools">
+          <div class="chips chips-scroll" id="ecCats" role="group" aria-label="Categoría"></div>
+          <a class="btn btn-ghost btn-sm" id="ecExport" href="/api/finance/export.csv" download title="Descargar los movimientos del mes en CSV (hoja de cálculo)">{{ icon('download', 'icon-sm') }}<span class="hide-mobile">CSV</span></a>
+          <label class="search ec-search">{{ icon('search') }}<span class="sr-only">Buscar movimientos</span>
+            <input id="ecQ" class="input input-sm" type="search" placeholder="Buscar" autocomplete="off"></label>
+        </div>
+        <div id="ecMovs"></div>
+      </div>
+    </section>
   </div>
-  {# Facturas: PDF o fotos guardadas para verlas o descargarlas cuando haga falta (app/facturas.py) #}
-  <section class="panel ec-movs ec-facturas" aria-labelledby="ecFacH" data-panel="facturas">
-    <div class="panel-header"><h2 id="ecFacH">{{ icon('file-text', 'icon-sm') }}Facturas<span class="count tabular" id="ecFacN"></span></h2><span class="grow"></span>
-      <label class="sr-only" for="ecFacYear">Año</label><select id="ecFacYear" class="select input-sm"><option value="">Todos los años</option></select>
-      <label class="search ec-search">{{ icon('search') }}<span class="sr-only">Buscar facturas</span>
-        <input id="ecFacQ" class="input input-sm" type="search" placeholder="Buscar facturas" autocomplete="off"></label>
-      <label class="btn btn-tinted btn-sm ec-fac-up">{{ icon('file-up', 'icon-sm') }}<span>Subir</span><input type="file" class="sr-only" id="ecFacFile" multiple accept="application/pdf,image/*,.pdf"></label></div>
-    <div class="panel-body">
-      <label class="ec-fac-drop" data-drop for="ecFacFile" id="ecFacDrop">{{ icon('file-up', 'icon-sm') }}<span class="hide-mobile">Arrastra aquí el PDF de una factura o <u>elígelo</u> · se guarda para verlo o descargarlo cuando quieras (hasta 25 MB)</span><span class="show-mobile">Toca para guardar el PDF o la foto de una factura</span></label>
-      <div id="ecFacList"><span class="skeleton skeleton-card"></span></div>
-    </div>
-  </section>
-  <section class="panel ec-movs" aria-labelledby="ecMovH" data-panel="movimientos">
-    <div class="panel-header"><h2 id="ecMovH">Movimientos</h2><span class="grow"></span>
-      <a class="btn btn-ghost btn-sm" id="ecExport" href="/api/finance/export.csv" download title="Descargar los movimientos del mes en CSV (hoja de cálculo)">{{ icon('download', 'icon-sm') }}<span class="hide-mobile">CSV</span></a>
-      <label class="search ec-search">{{ icon('search') }}<span class="sr-only">Buscar movimientos</span>
-        <input id="ecQ" class="input input-sm" type="search" placeholder="Buscar" autocomplete="off"></label></div>
-    <div class="panel-body">
-      <div class="chips chips-scroll" id="ecCats" role="group" aria-label="Categoría"></div>
-      <div id="ecMovs"></div>
-    </div>
-  </section>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ asset('/static/js/pdf-visor.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script><script src="{{ asset('/static/js/economia.js') }}"></script><script src="{{ asset('/static/js/facturas.js') }}"></script>{% endblock %}

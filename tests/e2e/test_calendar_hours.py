@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 
 import pytest
+from playwright.sync_api import expect
 
 
 def medir(page):
@@ -64,3 +65,55 @@ def test_abre_en_la_hora_actual_o_en_lo_primero(page, server, api):
     page.locator(".cal-ev", has_text="Tarde E2E").wait_for()
     page.wait_for_load_state("networkidle")
     assert medir(page)["top"] > 0
+
+
+@pytest.mark.parametrize("ancho", [375, 768, 1280, 1440])
+def test_barra_y_captura_del_calendario(page, server, ancho):
+    page.set_viewport_size({"width": ancho, "height": 900})
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(f"{server}/calendario?vista=week&dia=2032-03-08")
+    page.locator(".cal-col").first.wait_for()
+    fecha = page.locator("#calTitle").bounding_box()
+    filtro = page.locator(".cal-toolbar .ctx-switch").bounding_box()
+    vistas = page.locator(".cal-views").bounding_box()
+    agenda = page.locator("[data-cal-view=agenda]").bounding_box()
+    menu = page.locator("#calMenuBtn").bounding_box()
+    assert agenda["x"] + agenda["width"] <= menu["x"]
+    assert menu["y"] <= agenda["y"] + agenda["height"] / 2 <= menu["y"] + menu["height"]
+    assert page.locator(".page-body").evaluate("el => el.scrollWidth <= el.clientWidth")
+
+    mini = page.locator(".cal-mini-panel").bounding_box()
+    colores = page.locator(".cal-colores").bounding_box()
+    horas = page.locator("#calHoursBtn").bounding_box()
+    assert page.locator("#calQuick, #calRoutinesBtn").count() == 0
+    if ancho >= 1024:
+        assert fecha["x"] + fecha["width"] < filtro["x"]
+        # el horario visible va entre los contextos y las vistas
+        assert filtro["x"] + filtro["width"] < horas["x"] and horas["x"] + horas["width"] < vistas["x"]
+        assert filtro["y"] <= fecha["y"] + fecha["height"] / 2 <= filtro["y"] + filtro["height"]
+        assert mini["y"] + mini["height"] < colores["y"]
+        assert mini["x"] == colores["x"]
+        principal = page.locator(".cal-main").bounding_box()
+        pie = principal["y"] + principal["height"]
+        assert abs(colores["y"] + colores["height"] - pie) < 12
+    else:
+        page.locator("[data-mini-fold]").click()
+        assert page.locator(".cal-mini-day:visible").count() == 42
+        page.locator("[data-mini-fold]").click()
+        assert page.locator(".cal-mini-day:visible").count() == 7
+    page.keyboard.press("n")
+    expect(page.locator("dialog.cal-form[open] #calEdTitle")).to_be_focused()
+
+
+def test_flechas_del_filtro_conservan_la_fecha(page, server):
+    page.goto(f"{server}/calendario?vista=week&dia=2032-03-08")
+    page.locator(".cal-col").first.wait_for()
+    activo = page.locator(".cal-toolbar [data-ctx][aria-checked=true]")
+    anterior = activo.get_attribute("data-ctx")
+    try:
+        activo.press("ArrowRight")
+        assert activo.get_attribute("data-ctx") != anterior
+        page.wait_for_load_state("networkidle")
+        assert page.url.endswith("?vista=week&dia=2032-03-08")
+    finally:
+        page.locator(f'.cal-toolbar [data-ctx="{anterior}"]').click()

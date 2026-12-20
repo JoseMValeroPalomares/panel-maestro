@@ -58,6 +58,7 @@ def test_1_plegados_persisten_en_el_servidor(browser, server, api):
     a = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
     pa = a.new_page()
     _tareas(pa, server)
+    pa.click("#tIdeas")  # Tareas enseña las ideas con su botón (se recuerda)
     pa.click('[data-il-fold="page:g:ideas"]')
     pa.wait_for_timeout(700)  # se guarda en el servidor
     pa.reload()
@@ -236,8 +237,9 @@ def test_8_evento_en_nota_inbox_y_rutina_en_todos(page, server, api):
     # en el Inbox (agenda y grupo de próximos eventos)
     page.goto(server + "/inbox")
     page.locator('[data-group="calendario"] .il-evlink', has_text="Evento E2E visible").wait_for()
-    page.locator("#paneTabAgenda").click()
-    page.locator("#inboxAgenda .cal-chip", has_text="Evento E2E visible").wait_for()
+    page.locator(".dock-tipos label", has_text="Eventos").click()
+    page.locator("#dockQ").fill("Evento E2E visible")  # y en el buscador de «Elementos», para llevarlo al lienzo
+    page.locator("#dockRes .dock-card", has_text="Evento E2E visible").wait_for()
     # completar la rutina desde el calendario → se ve hecha en Tareas y suma a la racha
     page.goto(server + f"/calendario?vista=day&dia={_hoy()}")
     page.locator(f'.cal-chip[data-key="r{rid}@{_hoy()}"] [data-cal-check]').click()
@@ -247,7 +249,7 @@ def test_8_evento_en_nota_inbox_y_rutina_en_todos(page, server, api):
     page.wait_for_timeout(400)
     it = _items(api)[rid]
     assert it["done"] and it["streak"]["actual"] == 1
-    _tareas(page, server)
+    page.goto(server + "/inbox")  # las rutinas ya no salen en Tareas (tienen su página)
     assert page.locator(f"{CARD.format(rid)} > .il-row [data-act=done]").get_attribute("aria-checked") == "true"
     api.delete("/api/notes/nota-con-agenda")
 

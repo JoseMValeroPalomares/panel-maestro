@@ -164,7 +164,7 @@ def test_movil_ficha_como_hoja(browser, server, proyecto):
 
 
 def test_por_version_con_subtareas_a_la_vista(page, server, api, proyecto):
-    api.put("/api/prefs/proyecto.vista-tareas", json={"value": "versiones"})  # la de por defecto es Esquema
+    api.put("/api/prefs/proyecto.vista-tareas", json={"value": "versiones"})  # por si otra prueba dejó otra
     pid = proyecto["id"]
     v2 = api.post(f"/api/proyectos/{pid}/versiones", json={"nombre": "v0.2"}).json()["id"]
     t = api.post(

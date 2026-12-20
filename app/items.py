@@ -408,6 +408,7 @@ def list_items() -> dict:
         from app.contador import tiempo_por_item
 
         tiempo = tiempo_por_item(conn)  # P-2: lo cronometrado con el contador
+        cats = [secciones._row(c) for c in conn.execute("SELECT * FROM secciones ORDER BY orden, id")]
     out = [serialize(r, notes, links, routines.get(r["id"]), labels, conts) for r in rows]
     for it in out:
         if it["id"] in tiempo:
@@ -415,6 +416,7 @@ def list_items() -> dict:
     return {
         "items": out,
         "counts": counts_of(rows),
+        "secciones": cats,  # las categorías de todos los sitios (pocas): el front las agrupa
     }
 
 
@@ -598,7 +600,22 @@ def _place(conn, item_id: int, target: str, parent_id: int | None, before_id: in
 # ─────────────────────────────────────────────
 
 
-def create(data: ItemIn) -> int:
+def _cuadrar_categoria(conn, item_id: int, *, por_categoria: bool) -> None:
+    """Una categoría que vive dentro de una versión lleva a sus tareas en esa versión. Si se acaba de elegir la
+    categoría, la tarea toma su versión; si se cambió la versión a otra, la tarea sale de esa categoría."""
+    r = _get(conn, item_id)
+    v = secciones.version_de(conn, r["seccion_id"])
+    if not v or v == r["version_id"]:
+        return
+    if por_categoria:
+        conn.execute("UPDATE inbox SET version_id=? WHERE id=?", (v, item_id))
+    else:
+        conn.execute("UPDATE inbox SET seccion_id=NULL WHERE id=?", (item_id,))
+
+
+def create(data: ItemIn, *, pasos: list[str] | None = None) -> int:
+    if pasos and (data.parent_id is not None or data.note_id or data.type not in ("tarea", "idea")):
+        raise HTTPException(status_code=422, detail="Solo una tarea o idea nueva admite subtareas al crearla")
     with get_db() as conn:
         parent = _get(conn, data.parent_id) if data.parent_id is not None else None
     if parent is not None and parent["parent_id"] is not None:
@@ -666,6 +683,9 @@ def create(data: ItemIn) -> int:
             ctx, asig, proy = contextos.resolve(conn, data.contexto, data.asignatura_id, data.proyecto_id)
         version = _check_version(conn, data.version_id, proy)
         seccion = secciones.check(conn, data.seccion_id, proy, asig) if parent is None else None
+        if parent is None and seccion is None and category and type_ != "rutina":  # «+Casa»: su categoría
+            seccion = secciones.buscar_o_crear(conn, category, proy, asig)
+        version = secciones.version_de(conn, seccion) or version  # una categoría dentro de una versión manda
         cur = conn.execute(
             "INSERT INTO inbox (content, item_type, parent_id, priority, category, due_date, details, due_time, "
             "duration_min, repeat, reminder_min, contexto, asignatura_id, proyecto_id, version_id, uni_tipo, peso, "
@@ -698,6 +718,13 @@ def create(data: ItemIn) -> int:
         routines.log(conn, _get(conn, new_id), "created")
         # Lo nuevo arriba del todo; un paso nuevo, al final de los pasos
         _place(conn, new_id, target, data.parent_id, data.before_id, top=parent is None and not data.al_final)
+        if pasos:
+            # El grupo acaba de nacer. Guardar todo en orden en la misma transacción, también al recuperar la cola.
+            conn.executemany(
+                "INSERT INTO inbox (content, item_type, parent_id, sort_order, contexto, asignatura_id, proyecto_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(texto, TYPE_DB[type_], new_id, len(pasos) - i, ctx, asig, proy) for i, texto in enumerate(pasos)],
+            )
     return new_id
 
 
@@ -747,11 +774,13 @@ def _update_context(item_id: int, data: "ItemPatch") -> None:
             )
         if data.seccion_id is not None:
             if cur["parent_id"] is not None and data.seccion_id:
-                raise HTTPException(status_code=422, detail="Un paso va en la sección de su tarea")
+                raise HTTPException(status_code=422, detail="Un paso va en la categoría de su tarea")
             conn.execute(
                 "UPDATE inbox SET seccion_id=? WHERE id=?",
                 (secciones.check(conn, data.seccion_id, cur["proyecto_id"], cur["asignatura_id"]), item_id),
             )
+        if data.seccion_id is not None or data.version_id is not None:
+            _cuadrar_categoria(conn, item_id, por_categoria=bool(data.seccion_id))
         if data.uni_tipo is not None:
             conn.execute("UPDATE inbox SET uni_tipo=? WHERE id=?", (data.uni_tipo or None, item_id))
         if data.peso is not None:
@@ -1091,6 +1120,7 @@ def move(item_id: int, data: MoveIn) -> None:
                 "UPDATE inbox SET seccion_id=? WHERE id=?",
                 (secciones.check(conn, data.seccion_id, r["proyecto_id"], r["asignatura_id"]), item_id),
             )
+            _cuadrar_categoria(conn, item_id, por_categoria=bool(data.seccion_id))
     if docs.docs:
         docs.save()
 
@@ -1165,6 +1195,7 @@ BULK_ACTIONS = (
     "due",
     "archivar",
     "desarchivar",
+    "seccion",
 )
 
 
@@ -1200,6 +1231,10 @@ def bulk(data: BulkIn) -> dict:
                 if origin(r) == "nota":
                     raise HTTPException(status_code=422, detail="Una tarea de una nota lleva la categoría de su nota")
                 update(i, ItemPatch(category=data.value or ""))
+            elif data.action == "seccion":  # id de la categoría; "" la quita (los pasos van con su tarea)
+                if r["parent_id"] is not None:
+                    continue
+                update(i, ItemPatch(seccion_id=int(data.value) if (data.value or "").isdigit() else 0))
             elif data.action == "priority":
                 update(i, ItemPatch(priority=data.value or ""))
             elif data.action == "due":  # nueva fecha (la hora, si la tiene, se conserva); "" la quita

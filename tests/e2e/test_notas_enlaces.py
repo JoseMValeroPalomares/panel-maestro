@@ -98,13 +98,16 @@ def test_mes_sin_desbordes_y_donde_va(page, server, api):
     assert piezas.evaluate("(c) => c.closest('.cal-mcell').dataset.day") == dia
     vacia = page.locator(".cal-mcell:not(.is-out):not(:has(.cal-chip))").first
     vacia.click(position={"x": 12, "y": 60})
-    page.locator("#cdTexto").fill("Reunión del proyecto 12:00")
-    page.locator("[data-cd-mas]").click()
+    page.locator("[data-cd-nuevo]").click()
+    page.locator("#calEdTitle").fill("Reunión del proyecto 12:00")
+    expect(page.locator("dialog.cal-form [data-hint]")).to_contain_text("12:00")
     donde = page.locator("#calEdWhere")
     expect(donde.locator(f'option[value="p:{pid}"]')).to_have_text("Proyecto del mes")
-    expect(page.locator("#calEdTitle")).to_have_value("Reunión del proyecto")
     donde.select_option(f"p:{pid}")
-    page.get_by_role("button", name="Crear", exact=True).click()
+    page.get_by_role("button", name="Guardar evento", exact=True).click()
+    expect(page.locator("dialog.cal-form")).to_have_count(0)
+    page.keyboard.press("Escape")  # el formulario se abre encima de la ventana del día: se cierra también
+    expect(page.locator("dialog.cal-dia")).to_have_count(0)
     page.locator(".cal-chip", has_text=re.compile("Reunión")).click()
     expect(page.locator("#calEdWhere")).to_have_value(f"p:{pid}")
     api.delete(f"/api/items/{iid}")

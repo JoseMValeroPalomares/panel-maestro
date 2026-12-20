@@ -12,14 +12,14 @@ tu propio equipo, funciona sin nube ni cuentas externas y lo usas desde el naveg
 | **Hoy** | El resumen del día: lo siguiente que toca, agenda, rutinas, tareas, comida y gasto. |
 | **Calendario** | Vistas de día, semana, mes y agenda. Se puede sincronizar con iCloud. |
 | **Rutinas** | Horario de día o semana con huecos libres, duración, casillas independientes por fecha y progreso. Abre un día para editar sus pasos y las tareas vinculadas. |
-| **Tareas e Inbox** | Una sola lista de tareas e ideas, en lista o en cuadrícula con tarjetas que cambian de tamaño como ventanas, con prioridades, fechas y tableros para organizar proyectos. En los tableros puedes añadir listas con casillas, indicadores de progreso, conceptos y hexágonos desde Plantilla o con <kbd>/</kbd>. Arriba eliges el contexto: **Puntual**, **Universidad**, **Proyectos** o **Todo** (el mismo filtro en Calendario, Hoy, paleta, Waybar y extensión). |
-| **Universidad** | Como el Baúl, una sección por asignatura con sus temas sacados de su carpeta (solo lectura), estado de cada tema, apuntes con plantilla, entregas y exámenes con cuenta atrás y media, horario de clases y sus tareas ([docs/contextos.md](docs/contextos.md)). |
+| **Tareas e Inbox** | Tareas tiene lista, cuadrícula y grafo 3D. Puedes capturar al pie, editar el detalle y completar subtareas. En los tableros del Inbox puedes añadir listas con casillas, indicadores de progreso, conceptos y hexágonos desde Plantilla o con <kbd>/</kbd>. |
+| **Universidad** | Entregas y exámenes por asignatura, agenda y media ponderada. Los temas en curso y los repasados se muestran por separado, con acceso a documentos, ejercicios y apuntes. También tienes horario, tareas y cuaderno ([docs/contextos.md](docs/contextos.md)). |
 | **Proyectos** | Tarjetas con progreso, tareas en varias vistas, versiones, ideas, esquemas y Git de solo lectura. El cuaderno permite traer la bitácora anterior y conservar la nota original. |
 | **Notas** | Archivos Markdown con LaTeX, código, enlaces entre notas, flashcards y repaso. |
 | **Grafo** | Las notas y sus enlaces en Normal, Galaxia y Cerebro. En 3D, arrastra para girar y usa la rueda o dos dedos para acercarte. La lista y la edición de enlaces se comparten. Las posiciones se fijan y guardan en Normal. |
 | **Baúl** | Enlaces y vídeos guardados, con su miniatura y por categorías. Cada canal de YouTube se convierte en una hoja de ruta: sus vídeos en ramas, en orden y con lo que llevas visto ([docs/hojas-de-ruta.md](docs/hojas-de-ruta.md)). |
 | **Comidas** | Ingredientes y platos con macros, generador del menú semanal y lista de la compra. |
-| **Economía** | Cuentas, gastos, presupuestos, deudas, gastos fijos y lista de deseos. |
+| **Economía** | Cuentas, presupuesto mensual, compras pendientes, gastos fijos y deudas. Debajo tienes las facturas y los movimientos. Con «Colocar» puedes reorganizar los siete paneles. |
 | **Rendimiento** | Registro del día en dos minutos, semáforos, reglas, exámenes y auditoría con IA gratuita ([docs/rendimiento.md](docs/rendimiento.md)). |
 | **Copias** | Copias de seguridad automáticas cada noche, que se restauran desde la propia web. |
 

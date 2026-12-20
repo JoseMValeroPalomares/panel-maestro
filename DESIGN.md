@@ -198,7 +198,10 @@ tabular-nums` (clase `.tabular`). Monoespaciada solo para código y para mostrar
 ## Layout
 
 - Escritorio (≥1024 px): barra lateral de 232 px translúcida + contenido con cabecera de página (título grande a la
-  izquierda, acciones a la derecha) y `page-body` con 24 px de margen. Herramientas con ancho de lectura limitado
+  izquierda, acciones a la derecha; entre medias, el subtítulo de una línea y la barra propia de la página: periodo,
+  pestañas, contexto) y `page-body` con 24 px de margen (16 px arriba). Nada de filas sueltas de botones encima del
+  contenido: van a la cabecera. Si no caben, las etiquetas pasan a icono (con nombre accesible y `title`) antes que
+  partir la cabecera; el subtítulo nunca pide ancho (se corta con «…»). Herramientas con ancho de lectura limitado
   (Tareas y Buscar 820 px, Copias 880 px, Repaso 960 px, Gestión 1180 px).
 - Tablet (768–1023 px): carril de iconos en lugar de la barra lateral.
 - Móvil (<768 px): barra de pestañas inferior con 4 destinos elegibles en Ajustes (por defecto Hoy, Calendario,
@@ -211,6 +214,19 @@ tabular-nums` (clase `.tabular`). Monoespaciada solo para código y para mostrar
   no cambia el aspecto; dentro de algo que recorta (`overflow`), el hueco va en el relleno del contenedor
   (`.chips-scroll`, `.il-meta`) o la zona cuelga de un antecesor (`.yt-info`, la tarjeta de un evento). Se mide con
   `elementFromPoint` en una rejilla, no con la caja del elemento.
+- **Calendario** reúne el periodo, el contexto y la vista en la misma barra. En escritorio, el lateral
+  contiene el mes, la captura y la leyenda al pie. Por debajo de 1024 px se puede plegar a una semana.
+  Los eventos con poco espacio conservan primero el título y después el horario.
+- **Economía** adapta la vista normal al ancho útil. A partir de 960 px tiene cuatro columnas con
+  Tu dinero, el mes y Quiero comprar juntos, Cada mes y Deudas. Facturas y Movimientos se reparten a partes iguales
+  la fila inferior. Entre 600 y 959 px hay dos columnas y por debajo de 600 px una.
+  Colocar conserva su propia rejilla. En escritorio los movimientos, los gastos o ingresos recurrentes
+  y las facturas usan el diálogo de 560 px. Los demás formularios de Economía usan el de 400 px.
+- **Tareas** mantiene la captura al pie de la columna. El detalle se abre a la derecha a partir de
+  1120 px y en un diálogo por debajo de ese ancho. El grafo incluye un selector de tareas para teclado.
+- **Universidad** distribuye las asignaturas en una, dos, tres o cuatro columnas según el espacio útil,
+  con saltos a 600, 860 y 960 px. La ficha coloca el resumen a la derecha desde 860 px y debajo en
+  pantallas más estrechas. Cada indicador circular lleva cifras legibles junto a él.
 - **Tareas en el móvil** (< 768 px): chips de la tarjeta en una sola fila que se desplaza (fundida al final si no cabe),
   notas a dos líneas con «Más», copiar en el menú «…», y la captura plegada en «Nueva tarea o idea»
   cuando ya hay tareas. Al menos tres tareas a la vista a 375 × 812.
@@ -248,6 +264,11 @@ modales 22 px; chips en píldora; azulejos 7 px (9 px el grande). Iconos Lucide 
   conecta sus controles, valida y guarda. Después de conectar los controles, se abre con `openModal`,
   indicando el foco inicial y la retirada del diálogo en `onClose`. Los nombres largos se parten y las
   acciones pueden ocupar varias líneas. El desplazamiento vertical queda dentro del cuerpo del diálogo.
+- Los filtros de contexto usan un grupo de opciones con una sola parada de tabulación. Las flechas
+  cambian la selección. Los controles segmentados desplazan el resaltado en 190 ms al pulsarlos con
+  el puntero. Con el teclado la selección se muestra directamente.
+- Los campos de formulario conservan el aro de foco al corregir un error. En los diálogos, los textos
+  largos se parten y las acciones se adaptan al espacio disponible.
 - **Toast** con acción opcional («Deshacer» tras borrar en lote, 12 s). Es un HUD oscuro igual en todos los temas
   (`#313244`, filo `#45475a`) con texto claro fijo (`#e6e9f5`) y la acción en el acento aclarado con blanco: así se lee
   también en los temas claros. Un error puede sonar (`sonido.js`, apagado de serie).
@@ -268,10 +289,10 @@ modales 22 px; chips en píldora; azulejos 7 px (9 px el grande). Iconos Lucide 
   zona (`aria-controls` o `[data-il-fold]`) y los `<details>` abren con altura + fundido (220 ms, curva exponencial) y
   cierran en 160 ms; en zonas más altas que la ventana se anima solo lo visible (1,2 pantallas). Los menús entran (160 ms)
   y salen (110 ms; el que sale lleva `aria-hidden`). Entre secciones solo se mueve `.main` (la anterior se va en 90 ms,
-  la nueva sube 10 px en 240 ms); el marco no se anima. Nada de esto con «reducir movimiento».
+  la nueva sube 10 px en 240 ms); la selección viaja en 260 ms y el resto del marco se mantiene estable. La hoja de ajustes entra como una pieza. Nada de esto con «reducir movimiento».
 - **Página 404** (`templates/404.html`): el estado «sin resultados» centrado, con la ruta pedida y tres salidas (Hoy,
   Buscar, Volver). Solo para navegaciones del navegador; la API sigue respondiendo JSON.
-- **Estado vacío** (`emptyState`) con icono en círculo, título y una frase de qué hacer; **skeletons** al cargar.
+- **Estado vacío** (`emptyState`) con icono en círculo, título y una frase de qué hacer; **skeletons** al cargar con tres cambios suaves de opacidad como máximo.
 - **Estados ilustrados** (`stateView` / `showState` / `loadFailed`): vacío, hecho, sin resultados, error y sin
   conexión, con ilustración propia (`static/ilustraciones.svg`) cuyo acento dice el tono; error y sin conexión llevan
   «Reintentar» y se anuncian.
@@ -281,8 +302,9 @@ modales 22 px; chips en píldora; azulejos 7 px (9 px el grande). Iconos Lucide 
 - **Acciones** (`data-call="nombre"` + `data-args='[…]'` en JSON, `"$el"` = el propio botón; varias con `;`): la CSP
   no permite JS en línea, así que ningún HTML lleva `onclick`. Lo interpreta `ui.js:runCall`; el contenido de
   notas y tareas se sanea sin atributos `data-*`.
-- **Barra de filtros** (Tareas): estado, tipo, categoría y búsqueda en una fila; en el móvil, tipo y categoría tras
-  «Filtros (n)».
+- **Barra de Tareas**: el buscador lleva dentro Pendientes/Hechas/Todas (a la izquierda del «/»; en el móvil, iconos),
+  seguido de «Categoría» y «Seleccionar» (una pulsación elige, dos eligen todo); contexto e Ideas en la cabecera.
+- **Recolocar** (varita): en toda cuadrícula de tarjetas, solo visible con ella; rellena huecos en orden de lectura.
 - **Insignia de estado** (`.status` + `.status-dot[data-status]`) y **etiqueta** (`.tag`).
 
 ## Do's and Don'ts

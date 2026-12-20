@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from app.database import get_db
 from app.enlaces import aristas
 from app.notes_core import today_str
+from app.registro import log_actividad
 
 router = APIRouter()
 
@@ -83,6 +84,7 @@ def review_flashcard(card_id: int, data: ReviewInput):
         """,
             (reps, ef, interval, next_review, card_id),
         )
+        log_actividad("flashcard", str(card_id), quality, conn=conn)  # repasadas y aciertos por día (Registro)
         conn.commit()
     register_study_day()
     return {"status": "success", "next_review_in_days": interval}

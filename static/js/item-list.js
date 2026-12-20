@@ -144,6 +144,7 @@
     constructor(root, opts = {}) {
       this.root = root;
       this.variant = opts.variant || 'page';
+      this.tiposBase = opts.tiposBase || [];
       // contexto: el activo (Ctx, el mismo en todas las pantallas) salvo que la vista lo fije (Universidad, un proyecto)
       this.followCtx = !(opts.filters && 'contexto' in opts.filters);
       this.filters = { status: 'pending', type: 'all', category: '', q: '', contexto: window.Ctx ? Ctx.active() : 'todo',
@@ -167,9 +168,11 @@
       this.grupos = opts.grupos;    // solo estos grupos: ['inbox'] o (g, cuántos) => bool (se puede cambiar después)
       this.titulos = opts.titulos || {};  // otro título para un grupo ({ inbox: 'Tareas' })
       this.iconos = opts.iconos || {};    // y otro icono ({ inbox: 'list-todo' })
+      // Grupos sin cabecera (Tareas: ni «Tareas» ni «Notas»; su contenido siempre abierto y sin «seleccionar» ni «+» propios)
+      this.sinCabecera = opts.sinCabecera || [];
       this.libre = opts.libre || null;    // rejilla con sitio propio (rejilla.js → Sortable `libre`)
       /* Subgrupos de un grupo (las versiones de un proyecto en su cuadrícula, Hoy / Esta semana… en Tareas): { grupo:
-         'inbox', lista: () => [{ key, titulo, icono, meta, siempre, vacio }], de: (it) => key, alSoltar: async (id, key,
+         'inbox', lista: () => [{ key, titulo, icono, meta, siempre, vacio, sinTitulo }], de: (it) => key, alSoltar: async (id, key,
          desde) => {}, orden?: (a, b), activo?: (view) => bool, vacio? }. Cada uno es su propia lista (data-sub) */
       this.subgrupos = opts.subgrupos || null;
       root.classList.add('il', `il-${this.variant}`);
@@ -204,7 +207,8 @@
 
     setFilters(f) { Object.assign(this.filters, f); this.render(); }
 
-    filtering() { return !!(this.filters.q || this.filters.category || !['all', 'inbox'].includes(this.filters.type)); }
+    // tiposBase: tipos que la página enseña como vista propia y no como filtro (Tareas: tareas o ideas)
+    filtering() { return !!(this.filters.q || this.filters.category || !['all', 'inbox', ...this.tiposBase].includes(this.filters.type)); }
 
     /* ---------- Qué se ve ---------- */
     // Recién completada en «Pendientes»: sigue a la vista ~900 ms para que se vea marcarse y luego se va sola
@@ -230,7 +234,7 @@
       if (this.filtro && !this.filtro(it)) return false;
       if (f.q) {
         const q = norm(f.q);
-        const hay = [it.text, it.details, it.note_title, it.category, ...Items.children(it.id).map((k) => k.text)].map(norm).join(' ');
+        const hay = [it.text, it.details, it.note_title, it.category, it.seccion_id && window.Categorias?.nombre(it.seccion_id), ...Items.children(it.id).map((k) => k.text)].map(norm).join(' ');
         if (!q.split(/\s+/).every((w) => hay.includes(w))) return false;
       }
       return true;
@@ -243,6 +247,8 @@
     /* ---------- Pintado ---------- */
     render() {
       if (!Items.state.loaded) return;
+      // Una escena alternativa puede pintar directamente desde Items sin crear las tarjetas ocultas.
+      if (this.root.hidden && this.vistaAlternativa) return this.vistaAlternativa();
       if (this.editing !== null && !Items.get(this.editing)) this.editing = null;
       const drafts = this.saveDrafts();
       const focusId = document.activeElement?.closest?.('.il-item')?.dataset.id;
@@ -360,7 +366,8 @@
       const meta = GROUP_META[g];
       const items = this.topOf(g);
       const key = `${this.variant}:g:${g}`;
-      const open = !folded[key];
+      const desnudo = this.sinCabecera.includes(g);
+      const open = desnudo || !folded[key];
       let body;
       const emptyText = this.filtering() ? 'Nada coincide con el filtro' : meta.empty[this.filters.status];
       if (g === 'nota') body = this.notesHTML(items);
@@ -368,6 +375,11 @@
       else if (g === 'rutinas') body = this.routinesTodayHTML() + this.listHTML(items.sort((a, b) => (b.today - a.today) || (a.due_time || '99').localeCompare(b.due_time || '99')), { target: g }, emptyText);
       else if (this.subgrupos?.grupo === g && (this.subgrupos.activo?.(this) ?? true)) body = this.subgruposHTML(g, items, emptyText);
       else body = this.listHTML(items, { target: g }, emptyText);
+      if (desnudo) {
+        if (g === 'nota' && !items.length) return '';  // sin título, un «no hay tareas en notas» suelto no se entendería
+        return `<section class="il-group is-sin-cabecera" data-group="${g}" aria-label="${esc(this.titulos[g] || meta.title)}">
+          <div class="il-group-body">${body}</div></section>`;
+      }
       return `<section class="il-group" data-group="${g}" aria-labelledby="il-h-${this.variant}-${g}">
         <header class="il-group-head">
           ${this.foldBtn(key, this.titulos[g] || meta.title, open)}
@@ -519,10 +531,15 @@
       if (!subs.length) return `<p class="il-empty">${esc(emptyText || '')}</p>`;
       return subs.map((x) => {
         const key = `${this.variant}:s:${g}:${x.key}`;
-        const open = !folded[key];
+        const open = x.sinTitulo || !folded[key];
+        // `sinTitulo`: la lista sola (Tareas sin categorías: un título «Tareas» repetiría lo que ya dice la página)
+        if (x.sinTitulo) return `<div class="il-cat il-subgroup is-sin-titulo" data-sub="${esc(x.key)}">${this.listHTML(x.items, { target: g, sub: x.key, label: x.titulo }, x.vacio || sg.vacio || '')}</div>`;
         return `<div class="il-cat il-subgroup" data-sub="${esc(x.key)}">
           <div class="il-cat-head">${this.foldBtn(key, x.titulo, open)}${icon(x.icono || 'milestone', 'icon-sm il-sub-icon')}<h3>${esc(x.titulo)}</h3>
-            <span class="badge tabular">${this.contar(x.items)}</span>${x.meta ? `<span class="tiny muted tabular">${esc(x.meta)}</span>` : ''}</div>
+            <span class="badge tabular">${this.contar(x.items)}</span>${x.meta ? `<span class="tiny muted tabular">${esc(x.meta)}</span>` : ''}
+            ${x.mas || x.menu ? '<span class="grow"></span>' : ''}
+            ${x.mas ? `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="sub-add" data-sub="${esc(x.key)}" aria-label="Nueva en «${esc(x.titulo)}»" title="Nueva aquí">${icon('plus', 'icon-sm')}</button>` : ''}
+            ${x.menu ? `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="sub-menu" data-sub="${esc(x.key)}" aria-label="Opciones de «${esc(x.titulo)}»" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button>` : ''}</div>
           <div class="il-cat-body" ${open ? '' : 'hidden'}>${this.listHTML(x.items, { target: g, sub: x.key, label: x.titulo }, x.vacio || sg.vacio || 'Suelta aquí para pasarla a esta versión')}</div></div>`;
       }).join('');
     }
@@ -579,8 +596,11 @@
       if (it.routine_label) meta.push(`<a class="il-chip il-routine no-drag" href="/rutinas" title="Va en este bloque de una rutina">${icon('repeat', 'icon-sm')}${esc(it.routine_label)}</a>`);
       if (it.tiempo_s >= 60 || window.Timer?.isRunning(it.id)) meta.push(window.Timer ? Timer.chip(it) : '');
       if (it.priority) meta.push(`<button type="button" class="tag prio no-drag" data-prio="${esc(it.priority)}" data-act="prio" aria-haspopup="menu" title="Cambiar la prioridad">${icon('flag', 'icon-sm')}${esc(Items.PRIO[it.priority] || it.priority)}</button>`);
-      const sameAsCtx = it.category && [it.asignatura, it.asignatura_nombre, it.proyecto, it.proyecto_nombre].some((x) => x && norm(x) === norm(it.category));
-      if (it.category && it.origin !== 'nota' && !sameAsCtx) meta.push(`<span class="tag">${icon('tag', 'icon-sm')}${esc(it.category)}</span>`);
+      // Su categoría (una de verdad, o el texto antiguo); no se repite donde ya es el título del bloque
+      const cat = (it.seccion_id && window.Categorias?.nombre(it.seccion_id)) || it.category;
+      const sameAsCtx = cat && [it.asignatura, it.asignatura_nombre, it.proyecto, it.proyecto_nombre].some((x) => x && norm(x) === norm(cat));
+      const comoTitulo = it.seccion_id && this.subgrupos?.porCategoria?.() && (this.subgrupos.activo?.(this) ?? true);
+      if (cat && it.origin !== 'nota' && !it.parent_id && !sameAsCtx && !comoTitulo) meta.push(`<span class="tag">${icon(it.seccion_id ? 'folder' : 'tag', 'icon-sm')}${esc(cat)}</span>`);
       // notas: se ven siempre salvo que se hayan ocultado en esa tarea (Prefs, sobrevive a reiniciar);
       // el mapa del hábito de una rutina, al revés: plegado hasta que se pide
       const showDet = it.type === 'rutina' ? this.openDetails.has(it.id) : !!it.details && !notesHidden()[it.id];
@@ -636,17 +656,18 @@
 
     // Notas en modo lectura. En el móvil se ven dos líneas: «Más» las abre (y deja editarlas) y «Menos» las vuelve a plegar;
     // si caben, el lápiz va en el sitio de «Más». En escritorio se ven enteras y «Más» no aparece (items.css)
-    detailsHTML(it) {
+    detailsHTML(it, ficha = false) {
+      if (ficha) return `<div class="il-details-md md">${renderMd(it.details)}</div>`;
       const open = this.notesOpen.has(it.id);
       return `<div class="il-details no-drag${open ? ' is-open' : ''}" id="il-notes-${this.variant}-${it.id}"><div class="il-details-md md">${renderMd(it.details)}</div>
         <button type="button" class="btn btn-ghost btn-sm il-details-edit" data-act="edit-details">${icon('pencil', 'icon-sm')}<span>Editar notas</span></button>
         <button type="button" class="il-details-more" data-act="notes-more" aria-expanded="${open}" aria-controls="il-notes-${this.variant}-${it.id}"><span>${open ? 'Menos' : 'Más'}</span><span class="sr-only"> de las notas de «${esc(it.text.split('\n')[0].slice(0, 50))}»</span></button></div>`;
     }
 
-    editorHTML(it, nKids) {
+    editorHTML(it, nKids, zona = this.variant) {
       const isNote = it.origin === 'nota';
       const lockType = isNote ? 'Una casilla de una nota es una tarea (sácala de la nota para hacerla idea)' : it.parent_id ? 'Un paso tiene el tipo de su elemento' : nKids ? 'Tiene pasos' : '';
-      const id = `il-ed-${this.variant}-${it.id}`;
+      const id = `il-ed-${zona}-${it.id}`;
       const isStep = it.type === 'rutina' && it.parent_id;
       return `<form class="il-editor no-drag" data-edit="${it.id}">
         <label class="sr-only" for="${id}">Texto</label>
@@ -657,7 +678,8 @@
             <button type="button" data-ed-type="idea" title="Idea" aria-pressed="${it.type === 'idea'}" ${lockType ? 'disabled' : ''}>${icon('lightbulb', 'icon-sm')}Idea</button>
             <button type="button" data-ed-type="rutina" title="Rutina" aria-pressed="${it.type === 'rutina'}" ${lockType ? 'disabled' : ''}>${icon('repeat', 'icon-sm')}Rutina</button>
           </div>
-          ${edField('tag', 'Categoría', `<input name="category" list="il-cats-${this.variant}" maxlength="60" value="${esc(isNote ? it.note_category || '' : it.category || '')}" ${isNote ? 'disabled title="La de su nota"' : ''} placeholder="Categoría">`, 'is-wide')}
+          ${isNote ? edField('tag', 'Categoría', `<input name="category" maxlength="60" value="${esc(it.note_category || '')}" disabled title="La de su nota" placeholder="Categoría">`, 'is-wide')
+            : isStep || it.parent_id ? '' : edField('folder', 'Categoría', `<select name="seccion_id"><option value="0">Sin categoría</option>${(window.Categorias ? Categorias.de(Categorias.sitioDe(it)) : []).map((c) => `<option value="${c.id}" ${c.id === it.seccion_id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>`, 'is-wide')}
           ${it.asignatura_id || it.contexto === 'universidad' ? edField('flag', 'Tipo en la universidad', `<select name="uni_tipo"><option value="">Normal</option>
               <option value="entrega" ${it.uni_tipo === 'entrega' ? 'selected' : ''}>Entrega</option><option value="examen" ${it.uni_tipo === 'examen' ? 'selected' : ''}>Examen</option></select>`) : ''}
           ${it.asignatura_id ? edField('percent', 'Peso en la nota final (%)', `<input type="number" name="peso" min="0" max="100" step="0.5" value="${it.peso ?? ''}" placeholder="Peso"><span class="il-ed-unit" aria-hidden="true">%</span>`, 'is-short') : ''}
@@ -751,7 +773,7 @@
       if (focusId) this.root.querySelector(`.il-item[data-id="${focusId}"]`)?.focus();
     }
 
-    async saveEdit(form) {
+    async saveEdit(form, alGuardar = id => this.stopEdit(id)) {
       const it = Items.get(Number(form.dataset.edit));
       if (!it) return this.stopEdit();
       const f = form.elements;
@@ -761,7 +783,7 @@
       if (text !== it.text) patch.text = text;
       const type = form.querySelector('[data-ed-type][aria-pressed="true"]')?.dataset.edType;
       if (type && type !== it.type) patch.type = type;
-      if (it.origin !== 'nota' && f.category.value.trim() !== (it.category || '')) patch.category = f.category.value.trim();
+      if (f.seccion_id && Number(f.seccion_id.value) !== (it.seccion_id || 0)) patch.seccion_id = Number(f.seccion_id.value);
       if (f.priority.value !== (it.priority || '')) patch.priority = f.priority.value;
       if (f.where && !f.where.disabled && f.where.value !== Ctx.whereOf(it)) Object.assign(patch, Ctx.whereToPatch(f.where.value));
       if (f.uni_tipo && f.uni_tipo.value !== (it.uni_tipo || '')) patch.uni_tipo = f.uni_tipo.value;
@@ -782,7 +804,7 @@
       btn.classList.add('is-loading');
       try {
         if (Object.keys(patch).length) await Items.update(it.id, patch);
-        this.stopEdit(it.id);
+        alGuardar(it.id);
       } catch { btn.classList.remove('is-loading'); }
     }
 
@@ -871,6 +893,8 @@
         copyInMenuMQ.matches && { label: 'Copiar el texto', icon: 'copy', onClick: () => copyText(it.text).then((ok) => toast(ok ? 'Copiado' : 'No se pudo copiar', { type: ok ? 'success' : 'error', duration: 1400 })) },
         !it.parent_id && { label: 'Añadir un paso (E)', icon: 'list-plus', onClick: () => this.startAdd(`item:${it.id}`) },
         it.type === 'rutina' && !it.parent_id && kids && { label: 'Hacer paso a paso', icon: 'play', onClick: () => Routines.run(it.id) },
+        it.type === 'rutina' && it.parent_id && !it.done && it.today !== false && window.Routines
+          && { label: 'Empezar este paso', icon: 'play', onClick: () => Routines.run(it.parent_id, { paso: it.id }) },
         it.type === 'rutina' && !it.parent_id && { label: 'Guardar como plantilla…', icon: 'layout-template', onClick: () => Routines.saveTemplate(it.id) },
         it.type !== 'rutina' && { label: 'Ver en el calendario', icon: 'calendar', onClick: () => { location.href = `/calendario${it.due_date ? `?dia=${it.due_date}` : ''}`; } },
         !it.parent_id && it.type !== 'rutina' && { label: 'Tablero de la tarea…', icon: 'kanban', onClick: () => {
@@ -974,7 +998,7 @@
         <button type="button" class="btn btn-sm btn-tinted" data-bulk="copy" ${n ? '' : 'disabled'}>${icon('copy', 'icon-sm')}<span class="hide-mobile">Copiar</span><span class="sr-only show-mobile">Copiar</span></button>
         <button type="button" class="btn btn-sm" data-bulk="done" ${n ? '' : 'disabled'}>${icon('check', 'icon-sm')}<span class="hide-mobile">Completar</span><span class="sr-only show-mobile">Completar</span></button>
         <button type="button" class="btn btn-sm" data-bulk="move" ${n ? '' : 'disabled'} aria-haspopup="menu">${icon('arrow-left-right', 'icon-sm')}<span class="hide-mobile">Mover</span><span class="sr-only show-mobile">Mover</span></button>
-        <button type="button" class="btn btn-sm" data-bulk="category" ${n ? '' : 'disabled'}>${icon('tag', 'icon-sm')}<span class="hide-mobile">Categoría</span><span class="sr-only show-mobile">Categoría</span></button>
+        <button type="button" class="btn btn-sm" data-bulk="category" ${n ? '' : 'disabled'} aria-haspopup="menu">${icon('folder-input', 'icon-sm')}<span class="hide-mobile">Categoría</span><span class="sr-only show-mobile">Categoría</span></button>
         <button type="button" class="btn btn-sm" data-bulk="more" ${n ? '' : 'disabled'} aria-label="Más acciones" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button>
         <button type="button" class="btn btn-sm btn-danger" data-bulk="delete" ${n ? '' : 'disabled'}>${icon('trash-2', 'icon-sm')}<span class="hide-mobile">Borrar</span><span class="sr-only show-mobile">Borrar</span></button>
         <button type="button" class="btn btn-ghost btn-icon btn-sm" data-bulk="close" aria-label="Terminar la selección">${icon('x', 'icon-sm')}</button>`;
@@ -992,9 +1016,14 @@
       if (act === 'done') { await Items.bulk(ids, ids.every((i) => Items.get(i)?.done) ? 'reopen' : 'done'); this.clearSelection(); }
       if (act === 'delete') { await Items.remove(ids); this.clearSelection(); }
       if (act === 'category') {
-        const value = await uiPrompt('Categoría', { label: 'Para los elementos del Inbox y de Ideas (vacío la quita)', confirmLabel: 'Aplicar' });
-        if (value === null) return;
-        await Items.bulk(ids, 'category', { value: value.trim() });
+        // A una categoría de su sitio (Tareas, un proyecto o una asignatura): todas tienen que ser del mismo
+        const tops = ids.map((i) => Items.get(i)).filter((i) => i && !i.parent_id && i.origin !== 'nota');
+        if (!tops.length) { toast('Las tareas de una nota llevan la categoría de su nota', { type: 'info' }); return; }
+        const sitios = new Set(tops.map((i) => `${i.proyecto_id || 0}:${i.asignatura_id || 0}`));
+        if (sitios.size > 1) { toast('Elige tareas de un mismo sitio: sueltas, de un proyecto o de una asignatura', { type: 'info' }); return; }
+        const sitio = Categorias.sitioDe(tops[0]);
+        const actual = tops.every((i) => i.seccion_id === tops[0].seccion_id) ? tops[0].seccion_id : null;
+        Categorias.elegir(b, sitio, { actual, alElegir: (sid) => Categorias.meter(tops.map((i) => i.id), sid) });  // la selección se queda
       }
       if (act === 'more') this.moreMenu(ids, b);
       if (act === 'move') {
@@ -1059,6 +1088,8 @@
       if (act === 'select-group') { this.selectWhere(`.il-group[data-group="${actEl.dataset.group}"] .il-item`); return; }
       if (act === 'add-to') { openQuickAdd(actEl.dataset.type, actEl.dataset.where || (this.filters.asignatura ? `a:${this.filters.asignatura}` : this.filters.proyecto ? `p:${this.filters.proyecto}` : !this.followCtx && this.filters.contexto !== 'todo' ? this.filters.contexto : '')); return; }
       if (act === 'add-note') { this.startAdd(`note:${actEl.dataset.note}`); return; }
+      if (act === 'sub-menu') { this.subgrupos?.menu?.(actEl.dataset.sub, actEl); return; }
+      if (act === 'sub-add') { this.subgrupos?.nueva?.(actEl.dataset.sub, actEl); return; }
       if (act === 'routine-templates') { Plantillas.open({ tab: 'rutina' }); return; }
       if (act === 'run-routine' && actEl.dataset.run) { Routines.run(Number(actEl.dataset.run)); return; }
       if (act === 'add-cancel') { this.stopAdd(); return; }
@@ -1196,6 +1227,11 @@
   function openQuickAdd(type, where = '') {
     const local = document.querySelector('[data-capture]:not(#captureForm)');
     [local, document.getElementById('captureForm')].forEach((f) => f?.setWhere?.(where));
+    if (local?.abrir) {
+      local.setType(type);
+      local.abrir();
+      return;
+    }
     if (local && local.offsetParent) {
       local.setType?.(type);
       local.querySelector('[data-capture-text]').focus();
@@ -1272,6 +1308,7 @@
     }));
     document.addEventListener('items:changed', paint);
     paint();
+    return paint;
   }
 
   window.ItemList = { mount: (el, opts) => new View(el, opts), openNoteDialog, wireStatus };

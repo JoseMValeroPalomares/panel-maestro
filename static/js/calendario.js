@@ -1,6 +1,6 @@
 /* ==========================================================================
-   calendario.js — página /calendario: el componente (calendar.js) a tamaño completo,
-   con la creación rápida en lenguaje natural (/api/capture con «e:»), el minicalendario y la leyenda.
+   calendario.js — página /calendario: el componente (calendar.js) a tamaño completo, el minicalendario y la leyenda.
+   Crear (pulsar una franja, «C», «N», la ventana del día) abre siempre el formulario único (Calendar.openCreator).
    Pulsar un día abre su ventana (calendario-dia.js: línea del día, filtros y crear en un campo).
    La vista y el día se guardan en la URL (?vista=&dia=), así recargar no te mueve.
    ========================================================================== */
@@ -8,10 +8,10 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  // C-7 (abajo): en el móvil el minicalendario se pliega a una semana
-  const mqMovil = matchMedia('(max-width: 767px)');
+  // C-7 (abajo): en móvil y tableta el minicalendario se pliega a una semana
+  const mqEstrecho = matchMedia('(max-width: 1023px)');
   const FOLD_KEY = 'calendario.mini-mes';
-  const miniFolded = () => mqMovil.matches && !Prefs.get(FOLD_KEY, false);
+  const miniFolded = () => mqEstrecho.matches && !Prefs.get(FOLD_KEY, false);
   const fold = { dragged: false };
   const saved = Prefs.get('calendar-view', null);
   // Rejilla del minicalendario (6 semanas desde el lunes de antes del día 1): contiene el día, los 3 días o la semana a
@@ -48,74 +48,32 @@
   document.querySelectorAll('[data-cal-go]').forEach((b) => b.addEventListener('click', () => cal.go(Number(b.dataset.calGo))));
   document.addEventListener('keydown', (e) => {
     const t = e.target;
-    if (/^(input|textarea|select)$/i.test(t.tagName) || t.isContentEditable || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (e.defaultPrevented || /^(input|textarea|select)$/i.test(t.tagName) || t.isContentEditable || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
     const views = { d: 'day', 3: '3d', s: 'week', w: 'week', m: 'month', a: 'agenda' };
     if (e.key === 'ArrowLeft') { e.preventDefault(); cal.go(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); cal.go(1); }
     else if (e.key.toLowerCase() === 't') { e.preventDefault(); cal.go(0); }
-    else if (e.key.toLowerCase() === 'n' && Prefs.get('capture-key', 'c') !== 'n') { e.preventDefault(); $('calQuickText').focus(); }
+    else if (e.key.toLowerCase() === 'n' && Prefs.get('capture-key', 'c') !== 'n') { e.preventDefault(); crearAqui(); }
     else if (views[e.key.toLowerCase()]) { e.preventDefault(); cal.setView(views[e.key.toLowerCase()]); Prefs.set('calendar-view', cal.view); }
   });
 
-  /* ---------- Crear escribiendo: «dentista mañana 17:00 30m en Clínica Sur» (P-3) ----------
-     Lo entendido se ve debajo; Intro (o Ctrl+Intro) lo crea y deja la línea lista para otro, Alt+Intro o «Más opciones»
-     abre el editor ya relleno (lugar, aviso, notas…) sin crear nada antes, y Esc vacía la línea. */
-  const PREFIX = /^\s*[tire]\s*:/i;
-  const quick = $('calQuickText'), hint = $('calQuickHint');
-  // «C» (captura) en el calendario: la línea de evento nuevo de arriba (con «t:» sigue siendo una tarea)
-  capturaAqui(() => enfocarCaptura(quick));
-  const asEvent = (t) => (PREFIX.test(t) ? t : `e: ${t}`);
-  let qLast = null;
-  const clearHint = () => { hint.innerHTML = ''; hint.hidden = true; hint.classList.remove('is-ok', 'is-warn'); qLast = null; };
-  const qPreview = Rapido.preview(async () => {
-    const t = quick.value.trim();
-    if (!t) return null;
-    return api('/api/capture', { method: 'POST', body: { text: asEvent(t), dry_run: true }, quiet: true });
-  }, (r) => {
-    if (!r || r.error) { if (!quick.value.trim()) clearHint(); return; }
-    qLast = r;
-    const ok = r.kind !== 'inbox' || !r.revisar;
-    const p = r.preview || {};
-    hint.innerHTML = (r.kind === 'evento'
-      ? Rapido.chips([{ icon: 'calendar', text: p.title }, { icon: 'clock', text: p.when }, p.location && { icon: 'map-pin', text: p.location, kind: 'plain' }, p.donde && { icon: 'layers', text: p.donde, kind: 'plain' }])
-      : Rapido.chips([{ icon: ok ? 'check' : 'triangle-alert', text: ok ? r.message : 'Sin fecha clara: irá al Inbox para revisarlo', kind: ok ? 'plain' : 'warn' }]))
-      + (r.kind === 'evento' ? '<button type="button" class="link-btn" data-quick-more>Más opciones</button><span class="tiny subtle hide-mobile"> · <kbd>Alt</kbd>+<kbd>Intro</kbd></span>' : '');
-    hint.hidden = false;
-    hint.classList.toggle('is-ok', ok);
-    hint.classList.toggle('is-warn', !ok);
-  }, 220);
-  quick.addEventListener('input', () => { if (!quick.value.trim()) { qPreview.cancel(); clearHint(); return; } qPreview(); });
-  async function quickMore() {
-    if (!quick.value.trim()) return;
-    qPreview.cancel();
-    const r = qLast?.kind === 'evento' ? qLast : await api('/api/capture', { method: 'POST', body: { text: asEvent(quick.value.trim()), dry_run: true }, quiet: true }).catch(() => null);
-    const p = r?.kind === 'evento' ? r.preview : null;
-    const day = cal.date ? Calendar.iso(cal.date) : Calendar.iso(new Date());
-    Calendar.openEditor(p ? { kind: 'event', type: 'evento', isNew: true, title: p.title, start: p.start, end: p.end, all_day: p.all_day, location: p.location || '' }
-      : { kind: 'event', type: 'evento', isNew: true, title: quick.value.trim(), start: `${day}T09:00`, end: `${day}T10:00`, all_day: false }, cal);
-    quick.value = '';
-    clearHint();
-  }
-  hint.addEventListener('click', (e) => { if (e.target.closest('[data-quick-more]')) quickMore(); });
-  quick.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && quick.value) { e.preventDefault(); e.stopPropagation(); quick.value = ''; qPreview.cancel(); clearHint(); }
-    else if (e.key === 'Enter' && e.altKey) { e.preventDefault(); quickMore(); }
-    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('calQuick').requestSubmit(); }
+  // R / Mayús + R: Día → 3 días → Semana → Mes → Agenda en rueda
+  const VISTAS = [['day', 'Día'], ['3d', '3 días'], ['week', 'Semana'], ['month', 'Mes'], ['agenda', 'Agenda']];
+  teclaVistas((dir) => {
+    const v = vistaEnRueda(VISTAS.map(([k]) => k), cal.view, dir);
+    cal.setView(v);
+    Prefs.set('calendar-view', v);
+    avisarVista(VISTAS.find(([k]) => k === v)[1]);
   });
-  $('calQuick').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const t = quick.value.trim();
-    if (!t) { quick.focus(); return; }
-    qPreview.cancel();
-    let r;
-    try { r = await api('/api/capture', { method: 'POST', body: { text: asEvent(t) } }); } catch { return; }
-    toast(r.message, { type: r.revisar ? 'warning' : 'info' });
-    quick.value = '';
-    clearHint();
-    if (r.kind === 'evento' && r.preview?.start) cal.goTo(r.preview.start.slice(0, 10));
-    else Calendar.refreshAll();
-    quick.focus();
-  });
+
+  /* ---------- Crear: «C» (captura) y «N» abren el formulario único del calendario en el día que se ve ---------- */
+  const crearAqui = () => {
+    const hoy = Calendar.iso(new Date());
+    const [a, b] = cal.range().map(Calendar.iso);
+    Calendar.openCreator({ day: hoy >= a && hoy <= b ? hoy : Calendar.iso(cal.date) }, cal);
+    return true;
+  };
+  capturaAqui(crearAqui);
 
   /* ---------- Minicalendario: ir a un día; los puntos marcan los días con algo ---------- */
   let mini = null, miniDots = { key: '', days: new Set() }, dotsFor;
@@ -141,7 +99,7 @@
         <button type="button" class="btn btn-ghost btn-icon btn-sm" data-mini-go="-1" aria-label="${folded ? 'Semana anterior' : 'Mes anterior'}">${icon('chevron-left', 'icon-sm')}</button>
         <button type="button" class="btn btn-ghost btn-icon btn-sm" data-mini-go="1" aria-label="${folded ? 'Semana siguiente' : 'Mes siguiente'}">${icon('chevron-right', 'icon-sm')}</button></div>
       <div class="cal-mini-grid${folded ? ' is-folded' : ''}" id="calMiniGrid">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<span class="cal-mini-dow" aria-hidden="true">${d}</span>`).join('')}${cells}</div>
-      ${mqMovil.matches ? `<button type="button" class="cal-mini-handle" data-mini-fold aria-expanded="${!folded}" aria-controls="calMiniGrid" aria-label="${folded ? 'Ver el mes entero' : 'Ver solo la semana'}"><span aria-hidden="true"></span></button>` : ''}`;
+      ${mqEstrecho.matches ? `<button type="button" class="cal-mini-handle" data-mini-fold aria-expanded="${!folded}" aria-controls="calMiniGrid" aria-label="${folded ? 'Ver el mes entero' : 'Ver solo la semana'}"><span aria-hidden="true"></span></button>` : ''}`;
     markWeek();
     miniBand(antes === key);
     // Otro mes: los días llegan en ola diagonal desde el lado hacia el que se va
@@ -201,7 +159,7 @@
     if (d) cal.goTo(d.dataset.mini);
   });
 
-  /* ---------- C-7 · En el móvil, «Ir a un día» va arriba y enseña una semana; tirando hacia abajo de su asa (o
+  /* ---------- C-7 · En móvil y tableta, «Ir a un día» va arriba y enseña una semana; tirando hacia abajo de su asa (o
      tocándola) se despliega el mes entero con un plegado (alto + un leve giro de cada semana). Se recuerda en Prefs. ---------- */
   // La semana que se ve plegada: la del día que enseña el calendario (o la de hoy, o la primera)
   function markWeek() {
@@ -247,16 +205,7 @@
     window.addEventListener('pointermove', mover);
     window.addEventListener('pointerup', soltar);
   });
-  // En el móvil, el panel va arriba (antes de la rejilla); en pantallas grandes, en el lateral de siempre
-  const miniPanel = $('calMini').closest('section');
-  const aside = document.querySelector('.cal-side');
-  const colocar = () => {
-    if (mqMovil.matches && miniPanel.parentElement === aside) document.querySelector('.cal-main').before(miniPanel);
-    else if (!mqMovil.matches && miniPanel.parentElement !== aside) aside.querySelector('.ctx-bar').after(miniPanel);
-    miniPanel.classList.toggle('cal-mini-top', mqMovil.matches);
-  };
-  colocar();
-  mqMovil.addEventListener?.('change', () => { colocar(); paintMini(); });
+  mqEstrecho.addEventListener?.('change', () => paintMini());
 
   /* ---------- Horario visible (Día, 3 días y Semana): se guarda en el servidor ---------- */
   function paintHours(c = cal) {
@@ -357,10 +306,6 @@
     api('/api/calendar/ics-enlace').then(showState).catch((err) => { body.innerHTML = `<p>${escapeHtml(err.message || 'No se pudo cargar')}</p>`; });
   }
   $('calHoursBtn').addEventListener('click', openHours);
-  const paintRoutinesBtn = () => $('calRoutinesBtn').setAttribute('aria-pressed', String(Calendar.showRoutines));
-  $('calRoutinesBtn').addEventListener('click', () => { Calendar.setShowRoutines(!Calendar.showRoutines); paintRoutinesBtn(); });
-  document.addEventListener('prefs:changed', paintRoutinesBtn);
-  Prefs.ready.then(paintRoutinesBtn);
 
   /* ---------- Menú: plantillas de día, exportar, sincronizar ---------- */
   $('calMenuBtn').addEventListener('click', (e) => openMenu(e.currentTarget, [

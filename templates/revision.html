@@ -2,6 +2,7 @@
 {% block head %}<link rel="stylesheet" href="{{ asset('/static/css/hoy.css') }}">{% endblock %}
 {% block title_icon %}{{ icon('clipboard-check') }}{% endblock %}
 {% block heading %}Revisión<span class="hide-mobile"> semanal</span>{% endblock %}
+{% block subtitle %}<span id="revRange" aria-live="polite"></span>{% endblock %}
 {% block actions %}
 <div class="cal-nav">
   <button type="button" class="btn btn-ghost btn-icon" data-week="-1" aria-label="Semana anterior">{{ icon('chevron-left') }}</button>
@@ -11,7 +12,6 @@
 {% endblock %}
 {% block content %}
 <div class="hoy revision">
-  <p class="hoy-sub small muted" id="revRange" aria-live="polite"></p>
   <div class="hoy-grid">
     <section class="panel hoy-card" aria-labelledby="revResumen"><div class="panel-header"><h2 id="revResumen">{{ icon('chart-column', 'icon-sm') }}La semana</h2></div>
       <div class="panel-body"><div id="revStats"></div>

@@ -154,6 +154,7 @@ class VersionPatch(BaseModel):
     estado: str | None = Field(default=None, max_length=10)  # abierta (reabrir)
     titulo: str | None = Field(default=None, max_length=120)  # "" lo quita
     descripcion: str | None = Field(default=None, max_length=MAX_DESC)  # "" la quita
+    seccion_id: int | None = Field(default=None, ge=0)  # categoría que la contiene (0 = ninguna)
 
 
 class CerrarIn(BaseModel):
@@ -262,6 +263,7 @@ def _version_out(r, tareas: list[dict]) -> dict:
         "estado": r["estado"],
         "changelog": r["changelog"],
         "cerrada_at": r["cerrada_at"],
+        "seccion_id": r["seccion_id"] if "seccion_id" in r.keys() else None,
         "total": len(mias),
         "hechas": hechas,
         "progreso": round(100 * hechas / len(mias)) if mias else 0,
@@ -437,6 +439,17 @@ def update_version(vid: int, data: VersionPatch) -> None:
                 conn.execute(f"UPDATE versiones SET {campo}=? WHERE id=?", (getattr(data, campo).strip() or None, vid))
         if data.estado == "abierta":
             conn.execute("UPDATE versiones SET estado='abierta', cerrada_at=NULL WHERE id=?", (vid,))
+        if data.seccion_id is not None:  # la versión entra en una categoría del proyecto (al nivel del proyecto)
+            sid = data.seccion_id or None
+            if sid:
+                s = secciones.get_seccion(conn, sid)
+                if s["proyecto_id"] != v["proyecto_id"]:
+                    raise HTTPException(status_code=422, detail="Esa categoría es de otro proyecto")
+                if s["version_id"]:
+                    raise HTTPException(
+                        status_code=422, detail="Esa categoría está dentro de una versión: no puede llevar versiones"
+                    )
+            conn.execute("UPDATE versiones SET seccion_id=? WHERE id=?", (sid, vid))
 
 
 def delete_version(vid: int) -> str:

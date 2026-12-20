@@ -35,6 +35,7 @@ from app.notes_core import (
     update_index_for_area,
 )
 from app.ordering import category_key
+from app.registro import log_actividad
 from app.study import register_study_day
 from app.versions import snapshot as snapshot_version
 from core import undo
@@ -335,10 +336,13 @@ def save_note(note_id: str, note_data: NoteData):
 
 
 def _save_note(note_id: str, filepath: str, note_data: NoteData):
+    nueva = not os.path.exists(filepath)
     result = _write_note(note_id, filepath, note_data)
     if isinstance(result, JSONResponse):
         return result
     status, old_area = result
+    if nueva and status != "indice":
+        log_actividad("nota_nueva", note_id)  # notas escritas por día (Registro)
 
     if not note_data.encrypted:
         sync_flashcards(note_id, note_data.content)
@@ -459,6 +463,24 @@ def mark_note_reviewed(note_id: str):
     with get_db() as conn:
         conn.execute("UPDATE notes SET last_reviewed = ? WHERE id = ?", (time.time(), note_id))
         conn.commit()
+    register_study_day()
+    return {"status": "success"}
+
+
+class RecuerdoIn(BaseModel):
+    calidad: int = Field(ge=1, le=3)  # 1 = casi nada, 2 = una parte, 3 = casi todo
+
+
+@router.post("/api/notes/{note_id}/recuerdo")
+def note_recall(note_id: str, data: RecuerdoIn):
+    """Repaso con recuerdo activo: primero se intenta recordar sin mirar y después se compara. Cuenta como repaso
+    (last_reviewed) y queda apuntado con lo que se recordó (actividad_log, para el Registro)."""
+    note_path(note_id)  # valida el identificador
+    with get_db() as conn:
+        if not conn.execute("SELECT 1 FROM notes WHERE id=?", (note_id,)).fetchone():
+            return JSONResponse(status_code=404, content={"error": "Nota no encontrada"})
+        conn.execute("UPDATE notes SET last_reviewed = ? WHERE id = ?", (time.time(), note_id))
+        log_actividad("nota_recuerdo", note_id, data.calidad, conn=conn)
     register_study_day()
     return {"status": "success"}
 

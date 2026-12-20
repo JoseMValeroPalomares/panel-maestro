@@ -8,6 +8,7 @@
   const esc = (s) => escapeHtml(String(s ?? ''));
   const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
   const money = (n) => eur.format(n || 0).replace('-', '−');  // el signo menos, como en los movimientos («−20,00 €»), no el guion
+  const firmado = (n) => `${n > 0 ? '+' : ''}${money(n)}`;
   const pad = (n) => String(n).padStart(2, '0');
   const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   const shift = (m, k) => { const [y, mm] = m.split('-').map(Number); const i = y * 12 + mm - 1 + k; return `${Math.floor(i / 12)}-${pad(i % 12 + 1)}`; };
@@ -39,30 +40,40 @@
   /* ---------- Pintado ---------- */
   function render() {
     const m = S.mes;
-    $('ecSub').textContent = `${monthName(month).replace(/^./, (c) => c.toUpperCase())} · ${money(m.gastos)} gastado · ${money(m.ingresos)} ingresado`;
+    $('ecSub').textContent = `${monthName(month).replace(/^./, (c) => c.toUpperCase())} · ${money(m.gastos)} gastado · ${money(m.ingresos)} ingresado · Balance: ${firmado(m.balance)}`;
     $('ecMonthTitle').textContent = month === thisMonth() ? 'Este mes' : monthName(month).replace(/^./, (c) => c.toUpperCase());
 
     // Tu dinero: total de las cuentas activas y cada cuenta
     const activas = S.cuentas.filter((c) => !c.archivada);
+    // Las barras muestran el reparto del saldo disponible. Una cuenta en negativo sigue en el total.
+    const disponible = activas.reduce((suma, c) => suma + Math.max(0, c.saldo), 0);
     $('ecMoney').innerHTML = activas.length ? `
       <p class="ec-total"><span class="ec-total-n tabular">${money(S.total)}</span><span class="small muted">en ${activas.length} cuenta${activas.length === 1 ? '' : 's'}</span></p>
       <ul class="hoy-list">${activas.map((c) => `<li class="hoy-row ec-row" data-account="${c.id}">
         <span class="ec-ico" aria-hidden="true">${icon(ACC_ICON[c.tipo] || 'wallet', 'icon-sm')}</span>
         <button type="button" class="hoy-title ec-link" data-edit-account="${c.id}">${esc(c.nombre)}</button>
-        <span class="tabular ec-amt${c.saldo < 0 ? ' is-neg' : ''}">${money(c.saldo)}</span></li>`).join('')}</ul>
+        <span class="tabular ec-amt${c.saldo < 0 ? ' is-neg' : ''}">${money(c.saldo)}</span>
+        ${disponible ? `<span class="ec-reparto" aria-hidden="true"><span style="width:${100 * Math.max(0, c.saldo) / disponible}%"></span></span>` : ''}</li>`).join('')}</ul>
       ${S.me_deben || S.debo ? `<p class="tiny muted ec-note">Contando deudas: ${money(S.total + S.me_deben - S.debo)}</p>` : ''}`
       : `<p class="small muted">Añade dónde tienes el dinero (banco, efectivo, ahorro) con su saldo de hoy; después cada gasto e ingreso lo mueve.</p>
          <button type="button" class="btn btn-tinted btn-sm" data-add="account">${icon('plus', 'icon-sm')}Añadir una cuenta</button>`;
 
-    // El mes: totales, gasto por categoría (barras de una serie) y los 6 meses
+    // El mes: totales, últimos seis meses y gasto por categoría
     const maxCat = Math.max(1, ...m.por_categoria.map((c) => c.total));
     const maxMes = Math.max(1, ...S.meses.map((x) => x.gastos));
     $('ecMonth').innerHTML = `
       <dl class="ec-kpis">
         <div><dt class="tiny muted">Gastado</dt><dd class="tabular">${money(m.gastos)}</dd></div>
         <div><dt class="tiny muted">Ingresado</dt><dd class="tabular">${money(m.ingresos)}</dd></div>
-        <div><dt class="tiny muted">Balance</dt><dd class="tabular ec-amt${m.balance < 0 ? ' is-neg' : ' is-pos'}">${m.balance > 0 ? '+' : ''}${money(m.balance)}</dd></div>
+        <div><dt class="tiny muted">Balance</dt><dd class="tabular ec-amt${m.balance < 0 ? ' is-neg' : ' is-pos'}">${firmado(m.balance)}</dd></div>
       </dl>
+      <h3 class="hoy-h3">Gasto de los últimos 6 meses</h3>
+      ${S.meses.every((x) => !x.gastos) ? '<p class="small muted">Sin gastos en estos meses: el gráfico aparece al apuntar el primero.</p>' : `<div class="ec-months" role="group" aria-label="Gasto por mes">
+        ${S.meses.map((x) => `<button type="button" class="ec-mcol${x.mes === month ? ' is-on' : ''}" data-goto-month="${x.mes}" title="${monthName(x.mes)}: ${money(x.gastos)} gastado · ${money(x.ingresos)} ingresado" aria-pressed="${x.mes === month}">
+          <span class="ec-mval tabular">${x.gastos ? Math.round(x.gastos) : ''}</span>
+          <span class="ec-mbar"><span style="height:${x.gastos ? Math.max(3, x.gastos / maxMes * 100) : 0}%"></span></span>
+          <span class="ec-mlab">${monthName(x.mes, { month: 'short' }).replace('.', '')}</span></button>`).join('')}
+      </div>`}
       ${m.por_categoria.length ? `<h3 class="hoy-h3">En qué se ha ido</h3>
         <ul class="ec-bars">${m.por_categoria.map((c) => {
           // con presupuesto, la barra es lo gastado sobre el presupuesto (roja si se pasa)
@@ -75,14 +86,7 @@
           <span class="tabular ec-bar-n">${money(c.total)}${b ? `<span class="muted"> / ${money(b)}</span>` : ''}</span></button></li>`;
         }).join('')}</ul>
         ${S.presupuesto_total ? `<p class="tiny muted ec-note">Presupuesto del mes: ${money(S.presupuesto_total)} · ${m.gastos <= S.presupuesto_total ? `quedan ${money(S.presupuesto_total - m.gastos)}` : `te has pasado ${money(m.gastos - S.presupuesto_total)}`}</p>` : ''}`
-        : '<p class="small muted">Sin gastos este mes.</p>'}
-      <h3 class="hoy-h3">Gasto de los últimos 6 meses</h3>
-      ${S.meses.every((x) => !x.gastos) ? '<p class="small muted">Sin gastos en estos meses: el gráfico aparece al apuntar el primero.</p>' : `<div class="ec-months" role="img" aria-label="${S.meses.map((x) => `${monthName(x.mes, { month: 'long' })}: ${money(x.gastos)} gastado, ${money(x.ingresos)} ingresado`).join('; ')}">
-        ${S.meses.map((x) => `<button type="button" class="ec-mcol${x.mes === month ? ' is-on' : ''}" data-goto-month="${x.mes}" title="${monthName(x.mes)}: ${money(x.gastos)} gastado · ${money(x.ingresos)} ingresado" aria-hidden="true" tabindex="-1">
-          <span class="ec-mval tabular">${x.gastos ? Math.round(x.gastos) : ''}</span>
-          <span class="ec-mbar"><span style="height:${x.gastos ? Math.max(3, x.gastos / maxMes * 100) : 0}%"></span></span>
-          <span class="ec-mlab">${monthName(x.mes, { month: 'short' }).replace('.', '')}</span></button>`).join('')}
-      </div>`}`;
+        : '<p class="small muted">Sin gastos este mes.</p>'}`;
 
     // Deudas: lo que te deben y lo que debes
     const meDeben = S.deudas.filter((d) => d.direccion === 'me-deben'), debo = S.deudas.filter((d) => d.direccion === 'debo');
@@ -90,7 +94,9 @@
         <button type="button" class="hoy-title ec-link" data-edit-debt="${d.id}"><b>${esc(d.persona)}</b>${d.concepto ? ` <span class="muted">· ${esc(d.concepto)}</span>` : ''}${d.vence ? ` <span class="tiny muted">· vence ${esc(dayName(d.vence))}</span>` : ''}</button>
         <span class="tabular ec-amt">${money(d.importe)}</span>
         <button type="button" class="btn btn-ghost btn-sm" data-settle="${d.id}">${verbo}</button></li>`).join('')}</ul>`;
+    const neto = S.me_deben - S.debo;
     $('ecDebts').innerHTML = S.deudas.length ? `
+      <p class="ec-total"><span class="small muted">Neto</span><span class="ec-amt tabular${neto < 0 ? ' is-neg' : ' is-pos'}">${firmado(neto)}</span></p>
       ${meDeben.length ? `<h3 class="hoy-h3 ec-h3">Te deben <span class="tabular">${money(S.me_deben)}</span></h3>${debtList(meDeben, 'Cobrado')}` : ''}
       ${debo.length ? `<h3 class="hoy-h3 ec-h3">Debes <span class="tabular">${money(S.debo)}</span></h3>${debtList(debo, 'Pagado')}` : ''}`
       : '<p class="small muted">Nadie te debe nada y no debes nada. Apunta aquí lo que prestes o te presten.</p>';
@@ -108,12 +114,12 @@
 
     // Cada mes: recurrentes (se apuntan solos el día que toca)
     $('ecRecurring').innerHTML = S.recurrentes.length ? `
+      <p class="small ec-total tabular"><strong>${money(Math.abs(S.recurrentes_mes))}</strong> ${S.recurrentes_mes >= 0 ? 'en gastos fijos' : 'de ingreso neto'}</p>
       <ul class="hoy-list">${S.recurrentes.map((r) => `<li class="hoy-row ec-row${r.activo ? '' : ' is-done'}">
         <span class="ec-ico" aria-hidden="true">${icon(catIcon(r.categoria), 'icon-sm')}</span>
         <button type="button" class="hoy-title ec-link ec-mov" data-edit-rec="${r.id}"><span>${esc(r.concepto)}</span>
           <span class="tiny muted">${r.activo ? `día ${r.dia} · próximo ${esc(dayName(r.proxima))}` : 'en pausa'}</span></button>
-        <span class="tabular ec-amt${r.tipo === 'ingreso' ? ' is-pos' : ''}">${r.tipo === 'ingreso' ? '+' : '−'}${money(r.importe)}</span></li>`).join('')}</ul>
-      <p class="tiny muted ec-note">Al mes: ${S.recurrentes_mes >= 0 ? `${money(S.recurrentes_mes)} en gastos fijos` : `${money(-S.recurrentes_mes)} de ingreso neto`}</p>`
+        <span class="tabular ec-amt${r.tipo === 'ingreso' ? ' is-pos' : ''}">${r.tipo === 'ingreso' ? '+' : '−'}${money(r.importe)}</span></li>`).join('')}</ul>`
       : '<p class="small muted">Alquiler, suscripciones, la paga…: lo que se repite cada mes se apunta solo el día que toca.</p>';
 
     $('ecExport').href = `/api/finance/export.csv?month=${month}`;
@@ -150,9 +156,9 @@
   }
 
   /* ---------- Formularios ---------- */
-  function dialog(title, body, { del = false } = {}) {
+  function dialog(title, body, { del = false, amplio = false } = {}) {
     return crearModalFormulario(title, body, {
-      id: 'ecForm', clase: 'modal-sm ec-dialog',
+      id: 'ecForm', clase: amplio ? 'ec-dialog' : 'modal-sm ec-dialog',
       accionesHtml: del ? `<button type="button" class="btn btn-danger" data-del>${icon('trash-2', 'icon-sm')}Borrar</button>` : '',
     });
   }
@@ -184,8 +190,10 @@
     const dlg = dialog(x ? 'Movimiento' : 'Apuntar', `
       <div class="segmented ec-tipo" role="group" aria-label="Tipo">${[['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transferencia', 'Transferencia']]
         .map(([v, l]) => `<button type="button" data-tipo="${v}" aria-pressed="${m.tipo === v}">${l}</button>`).join('')}</div>
-      ${field('Importe (€)', `<input name="importe" class="input ec-importe tabular" inputmode="decimal" required placeholder="0,00" value="${x ? String(x.importe).replace('.', ',') : ''}" autocomplete="off">`)}
-      ${field('Concepto', `<input name="concepto" class="input" maxlength="200" placeholder="Menú del día, abono de transporte…" value="${esc(m.concepto || '')}">`)}
+      <div class="rt-form-grid ec-apunte">
+        ${field('Importe (€)', `<input name="importe" class="input ec-importe tabular" inputmode="decimal" required placeholder="0,00" value="${x ? String(x.importe).replace('.', ',') : ''}" autocomplete="off">`)}
+        ${field('Concepto', `<input name="concepto" class="input" maxlength="200" placeholder="Menú del día, abono de transporte…" value="${esc(m.concepto || '')}">`)}
+      </div>
       <div class="field" data-for="cat"><span class="field-label">Categoría</span><div class="ec-catchips" id="ecCatChips"></div></div>
       <div class="rt-form-grid">
         ${field('<span data-acc-label>Cuenta</span>', `<select name="cuenta_id" class="select">${accountOptions(m.cuenta_id)}</select>`)}
@@ -193,7 +201,7 @@
       </div>
       <div data-for="dest" hidden>${field('A la cuenta', `<select name="cuenta_destino" class="select">${accountOptions(m.cuenta_destino, 'Elige una')}</select>`)}</div>
       ${field('Notas', `<textarea name="notas" class="textarea" rows="2" maxlength="2000">${esc(m.notas || '')}</textarea>`)}
-      ${x && window.Facturas ? '<div class="field"><span class="field-label">Facturas</span><div class="ec-fac-mov" data-fac-mov></div></div>' : ''}`, { del: !!x });
+      ${x && window.Facturas ? '<div class="field"><span class="field-label">Facturas</span><div class="ec-fac-mov" data-fac-mov></div></div>' : ''}`, { del: !!x, amplio: true });
     if (x && window.Facturas) Facturas.mountForMovement(dlg.querySelector('[data-fac-mov]'), x);
     const f = dlg.querySelector('form');
     let tipo = m.tipo, cat = m.categoria || '';
@@ -301,7 +309,7 @@
       </div>
       <div class="field" data-for="cat"><span class="field-label">Categoría</span><div class="ec-catchips" id="ecRecCats"></div></div>
       <p class="tiny muted">Se apunta solo cada mes ese día (hasta el 28, que existe en todos los meses).</p>
-      ${r ? `<label class="switch-row"><input type="checkbox" class="switch" name="activo" ${r.activo ? 'checked' : ''}><span>Activo (en pausa no se apunta)</span></label>` : ''}`, { del: !!r });
+      ${r ? `<label class="switch-row"><input type="checkbox" class="switch" name="activo" ${r.activo ? 'checked' : ''}><span>Activo (en pausa no se apunta)</span></label>` : ''}`, { del: !!r, amplio: true });
     const f = dlg.querySelector('form');
     let tipo = x.tipo, cat = x.categoria || '';
     const paint = () => {
@@ -393,7 +401,7 @@
       toast(w.precio ? 'Comprado y apuntado como gasto' : 'Comprado');
       load();
     } else if (t.dataset.filterCat !== undefined) { catFilter = t.dataset.filterCat; render(); }
-    else if (t.dataset.cat !== undefined && t.closest('.ec-bars')) { catFilter = catFilter === t.dataset.cat ? '' : t.dataset.cat; render(); $('ecMovs').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    else if (t.dataset.cat !== undefined && t.closest('.ec-bars')) { catFilter = catFilter === t.dataset.cat ? '' : t.dataset.cat; render(); $('ecMovs').scrollIntoView({ behavior: Mov.reduce() ? 'instant' : 'smooth', block: 'start' }); }
     else if (t.dataset.gotoMonth) { month = t.dataset.gotoMonth; catFilter = ''; load(); }
   });
   $('ecQ').addEventListener('input', () => renderMovs());
@@ -423,6 +431,7 @@
     porDefecto: (id) => ({ facturas: { w: 'todo' }, movimientos: { w: 'todo' }, mes: { w: 20 } })[id] || {}, asas: true, mover: true, orden: 'economia.orden', ambito: () => 'economia',
   });
   rejilla.init();
+  rejilla.boton($('ecRecolocar'));
   function colocar(on, { animar = false } = {}) {
     const activo = on && matchMedia('(min-width: 768px)').matches;
     if (activo === ec.classList.contains('is-matrix')) { rejilla.layout(); return; }

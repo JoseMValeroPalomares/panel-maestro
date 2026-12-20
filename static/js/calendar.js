@@ -3,7 +3,7 @@
      Calendar.mount(el, { view: 'week' | '3d' | 'day' | 'month' | 'agenda', date, compact, days, hide: ['routine'],
                           noCreate, hours: { start, end }, routinesBg, checks, onGoto(dia) })
      (hide: tipos de entrada que no se pintan: 'event', 'task' o 'routine'; noCreate: arrastrar en vacío no crea nada;
-      hours: horario fijo o función de las entradas; swipe: false para una rejilla con desplazamiento horizontal; routinesBg: false = las rutinas como un bloque más; checks: false = bloques sin casilla)
+      hours: horario fijo o función de las entradas; swipe: false para una rejilla con desplazamiento horizontal; routinesBg: false = las rutinas como un bloque más; checks: false = bloques sin casilla; pila: los bloques seguidos se apilan en vez de repartirse en columnas)
    Las rutinas son la guía del día (Uso real): en Día, 3 días y Semana van de fondo tenue, a lo ancho de la columna y
    por debajo de eventos y tareas, que dejan a la vista una franja a la izquierda con el color de la rutina.
 
@@ -25,7 +25,6 @@
   const SIZE_KEY = 'calendar-hour-size';  // altura de cada hora: normal, tall (alta) o fit (que quepa todo el horario)
   // Horario visible en Día/3 días/Semana (Prefs, se recuerda): lo de fuera se avisa en la columna
   const HOURS_KEY = 'calendar-hours';
-  const ROUTINES_KEY = 'calendar-show-routines';  // ver u ocultar los bloques de las rutinas (se recuerda)
   const hoursPref = () => { const h = window.Prefs?.get(HOURS_KEY, null) || {}; const a = Math.max(0, Math.min(23, h.start ?? 8)); return { start: a, end: Math.max(a + 1, Math.min(24, h.end ?? 22)) }; };
   const SNAP = 15;          // minutos
   const DAY_MS = 86400000;
@@ -120,6 +119,7 @@
       this.hoursOpt = opts.hours || null;
       this.routinesBg = opts.routinesBg !== false;
       this.checks = opts.checks !== false;
+      this.pila = !!opts.pila;
       this.onGoto = opts.onGoto || null;  // pulsar la cabecera de un día: por defecto, la vista de ese día
       // Contexto: la página del calendario sigue al activo (Ctx); los bloques de las notas lo ven todo
       this.followCtx = opts.contexto === undefined && !this.compact && !!window.Ctx;
@@ -216,8 +216,7 @@
       try {
         const data = await fetchEntries(a, b, this.ctx);
         if (solicitud !== this.solicitud) return;
-        const noRoutines = this.followCtx && window.Prefs?.get(ROUTINES_KEY, true) === false;  // el botón «Rutinas» es del calendario
-        this.entries = data.entries.filter((e) => !this.hide.has(e.kind) && !(noRoutines && e.kind === 'routine'));
+        this.entries = data.entries.filter((e) => !this.hide.has(e.kind));
         // un pintado anterior (al llegar las preferencias) no sabía aún qué hay: la primera vez se coloca con los datos
         if (!this.placed) { this.placed = true; this.keepScroll = null; }
         this.loads = (this.loads || 0) + 1;  // datos nuevos (calendario.js refresca entonces los puntos del minicalendario)
@@ -339,6 +338,11 @@
     /* Altura de una hora: la franja no debe ser mucho más ancha que alta, así que crece con el ancho de la
        columna (entre un mínimo legible y un máximo). «fit» reparte la pantalla para ver todo el horario. */
     hourFor(sc, avail) {
+      // En Rutinas se dibujan pasos de pocos minutos, en lugar de una única franja de fondo.
+      if (!this.routinesBg) {
+        const cortos = this.entries.some((e) => !e.all_day && e.end && parse(e.end) - parse(e.start) < 5 * 60000);
+        return cortos ? 240 : 120;  // 20 px por cada cinco o diez minutos
+      }
       const size = window.Prefs?.get(SIZE_KEY, 'normal');
       if (size === 'fit') return Math.round(Math.max(34, Math.min(72, avail / (this.h1 - this.h0))));
       const col = sc.querySelector('.cal-col')?.offsetWidth || 0;
@@ -354,10 +358,10 @@
     firstScroll() {
       const [a, b] = this.range(), t = todayIso();
       let m = 7 * 60;
-      if (t >= iso(a) && t <= iso(b)) { const n = new Date(); m = n.getHours() * 60 + n.getMinutes() - 90; }
+      if (this.routinesBg && t >= iso(a) && t <= iso(b)) { const n = new Date(); m = n.getHours() * 60 + n.getMinutes() - 90; }
       else {
         const timed = this.entries.filter((e) => !e.all_day).map((e) => minutes(e.start));
-        if (timed.length) m = Math.min(...timed) - 30;
+        if (timed.length) m = Math.min(...timed) - (this.routinesBg ? 30 : 10);
       }
       return Math.max(0, this.y(m));
     }
@@ -369,14 +373,27 @@
       return icon(e.done ? 'circle-check' : 'circle', 'icon-sm');
     }
 
+    // Un único botón por entrada. Intro abre el editor y Espacio cambia el estado de la casilla.
+    casilla(e) {
+      if (!this.checks || e.kind === 'event') return '';
+      return `<span class="cal-check" data-cal-check="${esc(e.key)}" aria-hidden="true" aria-checked="${e.done}" title="${e.done ? 'Desmarcar' : 'Marcar'}: ${esc(e.title)}">${this.iconoCasilla(e)}</span>`;
+    }
+
+    etiqueta(e, cls = '') {
+      // En la continuación de un evento de varios días el título está oculto.
+      if (cls.includes('is-span') && !cls.includes('is-span-start')) return `aria-label="${esc(this.describe(e))}"`;
+      const casilla = this.checks && e.kind !== 'event';
+      const ayuda = casilla ? ' Espacio para cambiar el estado. Intro para editar.' : '';
+      return `aria-description="${esc(this.describe(e))}${ayuda}"${casilla ? ' aria-keyshortcuts="Space"' : ''}`;
+    }
+
     chip(e, extra = '', cls = '') {
       const n = /is-span-n(\d+)/.exec(cls)?.[1];  // primera pieza de una fila: el título se extiende por sus N días
       const done = (e.done ? ' is-done' : '') + cls;
       const t = e.all_day ? '' : `<span class="cal-time tabular">${e.start.slice(11, 16)}${this.view === 'agenda' && e.end ? `–${e.end.slice(11, 16)}` : ''}</span>`;
       const loc = this.view === 'agenda' && e.location ? `<span class="cal-loc">${icon('map-pin', 'icon-sm')}${esc(e.location)}</span>` : '';
-      const check = this.checks && e.kind !== 'event' ? `<span class="cal-check" data-cal-check="${esc(e.key)}" role="checkbox" aria-checked="${e.done}" aria-label="${e.done ? 'Desmarcar' : 'Marcar'}: ${esc(e.title)}" tabindex="-1">${this.iconoCasilla(e)}</span>` : '';
       return `<button type="button" class="cal-chip${done}" data-key="${esc(e.key)}" data-kind="${e.kind}" data-type="${esc(e.type)}" ${extra} style="${tint(e)}${n ? `--span-n:${n};` : ''}"
-        aria-label="${esc(this.describe(e))}">${check}${t}<span class="cal-title">${esc(e.title)}</span>${loc}</button>`;
+        ${this.etiqueta(e, cls)}>${this.casilla(e)}${t}<span class="cal-title">${esc(e.title)}</span>${loc}</button>`;
     }
 
     describe(e) {
@@ -419,8 +436,10 @@
         // Rutinas de fondo: fuera del reparto en columnas (no quitan ancho a los eventos)
         const fondo = this.routinesBg ? visible.filter((e) => e.kind === 'routine') : [];
         // Los pasos muy cortos también ocupan los 18 px mínimos de su casilla.
-        const laid = layout(visible.filter((e) => !fondo.includes(e)), this.routinesBg ? 0 : Math.ceil(20 * 60 / this.hour));
-        const inset = fondo.length ? 10 : 0;  // franja de la rutina que queda a la vista junto a un evento
+        // pila (Rutinas): los pasos seguidos no se reparten en columnas por medir menos que su alto mínimo; cada uno
+        // baja lo justo para no tapar al anterior (la hora escrita sigue siendo la suya)
+        const laid = layout(visible.filter((e) => !fondo.includes(e)), this.routinesBg || this.pila ? 0 : Math.ceil(20 * 60 / this.hour));
+        let piso = -1e9;
         const out = (list, where) => list.length ? `<button type="button" class="cal-out cal-out-${where}" data-key="${esc(list[0].key)}" title="${esc(list.map((e) => `${e.start.slice(11, 16)} ${e.title}`).join('\n'))}"
           aria-label="${list.length} fuera del horario visible (${where === 'top' ? 'antes' : 'después'}): ${esc(list.map((e) => e.title).join(', '))}">${icon(where === 'top' ? 'chevron-up' : 'chevron-down', 'icon-sm')}${list.length}</button>` : '';
         return `<div class="cal-col${d === today ? ' is-today' : ''}${isWeekend(d) ? ' is-weekend' : ''}" data-day="${d}" role="group" aria-label="${esc(fmtDay(parse(d), { weekday: 'long', day: 'numeric', month: 'long' }))}">
@@ -437,14 +456,17 @@
           ${laid.map(({ e, col, cols: n }) => {
             const s0 = Math.max(lo, minutes(e.start));
             const endM = Math.min(hi, e.end && e.end.slice(0, 10) === d ? minutes(e.end) : 1440);
-            const top = this.y(s0);
+            // Dejar una franja de rutina solo si coincide con el evento.
+            const inset = col === 0 && fondo.some((r) => r.start < e.end && r.end > e.start) ? 10 : 0;
+            let top = this.y(s0);
             const h = Math.max(18, (endM - s0) / 60 * this.hour - 2);
+            if (this.pila) { if (n === 1) top = Math.max(top, piso + 1); piso = Math.max(piso, top + h); }
             return `<div class="cal-ev${e.done ? ' is-done' : ''}${h < 40 ? ' is-short' : ''}${h < 26 ? ' is-tiny' : ''}${e.step ? ' is-step' : ''}" data-key="${esc(e.key)}" data-kind="${e.kind}" data-type="${esc(e.type)}"
-              style="${tint(e)}top:${top}px;height:${h}px;left:calc(${col / n} * (100% - ${inset}px) + ${inset + 2}px);width:calc((100% - ${inset}px) / ${n} - 4px)">
-              <button type="button" class="cal-ev-main" data-key="${esc(e.key)}" aria-label="${esc(this.describe(e))}">
-                ${e.kind !== 'event' && this.checks ? `<span class="cal-check" data-cal-check="${esc(e.key)}" role="checkbox" aria-checked="${e.done}" aria-label="${e.done ? 'Desmarcar' : 'Marcar'}" tabindex="-1">${this.iconoCasilla(e)}</span>` : ''}
+              style="${tint(e)}top:${top}px;height:${h}px;left:calc(${col / n * 100}% + ${inset + 2}px);width:calc(${100 / n}% - ${inset + 4}px)">
+              <button type="button" class="cal-ev-main" data-key="${esc(e.key)}" ${this.etiqueta(e)}>
+                ${this.casilla(e)}
                 <span class="cal-title">${esc(e.title)}</span>
-                <span class="cal-time tabular">${e.start.slice(11, 16)}–${(e.end || '').slice(11, 16)}</span>
+                <span class="cal-time tabular">${e.start.slice(11, 16)}<span class="cal-fin">–${(e.end || '').slice(11, 16)}</span></span>
                 ${e.location ? `<span class="cal-loc">${esc(e.location)}</span>` : ''}</button>
               <span class="cal-resize" data-resize="${esc(e.key)}" aria-hidden="true"></span></div>`;
           }).join('')}
@@ -454,8 +476,13 @@
       }).join('');
       const head = days.map((d) => {
         const dt = parse(d);
-        return `<button type="button" class="cal-dayhead${d === today ? ' is-today' : ''}" data-goto="${d}" aria-label="Ver el ${esc(fmtDay(dt, { weekday: 'long', day: 'numeric' }))}">
-          <span class="cal-dow">${this.view === 'week' ? DOW[(dt.getDay() + 6) % 7] : fmtDay(dt, { weekday: 'short' }).replace('.', '')}</span><span class="cal-dnum tabular">${dt.getDate()}</span></button>`;
+        const inicial = DOW[(dt.getDay() + 6) % 7];
+        const corto = fmtDay(dt, { weekday: 'short' }).replace('.', '');
+        const nombre = this.followCtx
+          ? `<span class="cal-dow cal-inicial">${inicial}</span><span class="cal-dow cal-corto">${corto}</span><span class="cal-dow cal-largo">${fmtDay(dt, { weekday: 'long' })}</span>`
+          : `<span class="cal-dow">${this.view === 'week' ? inicial : corto}</span>`;
+        return `<button type="button" class="cal-dayhead${d === today ? ' is-today' : ''}" data-goto="${d}" aria-description="Ver el ${esc(fmtDay(dt, { weekday: 'long', day: 'numeric', month: 'long' }))}">
+          ${nombre}<span class="cal-dnum tabular">${dt.getDate()}</span></button>`;
       }).join('');
       const alls = days.map((d, i) => `<div class="cal-allday-cell${isWeekend(d) ? ' is-weekend' : ''}" data-day="${d}" data-allday>${spanSort(allDay[d]).map((e) => this.chip(e, '', this.spanCls(e, d, i, days.length - 1))).join('')}</div>`).join('');
       const hours = Array.from({ length: h1 - h0 + 1 }, (_, i) => `<span class="cal-hour tabular${i ? '' : ' is-first'}" style="top:${i * this.hour}px">${h0 + i < 24 && i < h1 - h0 ? hhmm((h0 + i) * 60) : ''}</span>`).join('');
@@ -746,32 +773,12 @@
       col?.insertAdjacentHTML('beforeend', `<div class="cal-sel" style="top:${this.y(a)}px;height:${(b - a) / 60 * this.hour}px"><span class="tabular">${hhmm(a)}–${hhmm(b)}</span></div>`);
     }
 
-    // Crear en línea: un campo de título donde se ha hecho clic o se ha arrastrado
+    // Crear donde se ha hecho clic o se ha arrastrado: la franja queda marcada y se abre el formulario único
     createAt(start, end, allDay) {
-      this.el.querySelector('.cal-inline')?.remove();
-      const host = allDay ? this.el.querySelector(`[data-allday][data-day="${start.slice(0, 10)}"]`)
-        : this.el.querySelector(`.cal-col[data-day="${start.slice(0, 10)}"]`);
-      if (!host) return;
-      const top = allDay ? '' : `style="top:${this.y(minutes(start))}px;min-height:${Math.max(30, (minutes(end) - minutes(start)) / 60 * this.hour)}px"`;
-      host.insertAdjacentHTML('beforeend', `<form class="cal-inline${allDay ? ' is-allday' : ''}" ${top}>
-        <label class="sr-only" for="calNew">Título del evento</label>
-        <input id="calNew" class="input input-sm" maxlength="300" placeholder="${allDay ? 'Evento de todo el día' : `Nuevo ${start.slice(11, 16)}–${end.slice(11, 16)}`}" autocomplete="off">
-        <span class="tiny subtle">Enter crea · Esc cancela · <button type="button" class="link-btn" data-more>Más…</button></span></form>`);
-      const form = host.querySelector('.cal-inline'), input = form.querySelector('input');
-      input.focus();
-      const close = () => { form.remove(); this.el.querySelector('.cal-sel')?.remove(); };
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const title = input.value.trim();
-        if (!title) { close(); return; }
-        input.disabled = true;
-        try { await api('/api/calendar/events', { method: 'POST', body: { title, start, end, all_day: allDay } }); } catch { input.disabled = false; return; }
-        close();
-        refreshAll();
-      });
-      form.querySelector('[data-more]').addEventListener('click', () => { close(); openEditor({ kind: 'event', title: input.value, start, end, all_day: allDay, type: 'evento', isNew: true }, this); });
-      input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
-      input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input && !input.value.trim() && form.isConnected) close(); }, 150));
+      if (!allDay) this.selection(start.slice(0, 10), minutes(start), minutes(end));
+      openCreator({ start, end, all_day: allDay }, this);
+      const quitar = () => this.el.querySelector('.cal-sel')?.remove();
+      document.querySelector('dialog.cal-form:last-of-type')?.addEventListener('close', quitar, { once: true });
     }
 
     /* Soltar una tarea o idea (arrastrada desde una lista) → bloque de tiempo enlazado */
@@ -932,113 +939,194 @@
   });
   document.addEventListener('dragend', () => { dragItem = null; document.querySelectorAll('.cal-sel').forEach((n) => n.remove()); });
 
-  /* ---------- Editor (diálogo) ---------- */
+  /* ---------- Formulario único (crear y editar), el mismo en todo el calendario ----------
+     Lo abren: pulsar o arrastrar en una franja, el hueco de todo el día, la ventana del día, «C» / «N» en /calendario y
+     pulsar algo que ya existe. Diseño de Referencia/Calendario: píldora con el tipo y el día, título grande, tarjeta de
+     cuándo y filas con icono (tipo, dónde va, lugar, aviso) y notas. Al crear, el título se lee mientras se escribe
+     («examen de física 9:00 2h @gabd», /api/calendar/dia/crear en seco): rellena hora, tipo y asignatura que no hayas
+     tocado tú, y se guarda el título limpio. Crear una tarea va a /api/items (con fecha y, si la hay, hora). */
+  const NEW_TYPES = ['evento', 'examen', 'entrega', 'clase', 'tarea'];
+  const TYPE_LABEL = { ...KIND_LABEL, tarea: 'Tarea', idea: 'Idea', rutina: 'Rutina' };
+  const AVISOS = [[-1, 'Según su tipo'], [0, 'A la hora'], [15, '15 min antes'], [60, '1 h antes'], [1440, '1 día antes']];
+  const shortDay = (d) => parse(d).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
+
   function openEditor(e, cal) {
     const isEvent = e.kind === 'event';
+    const isNew = !!e.isNew;
     const day = e.start.slice(0, 10), t0 = e.all_day ? '09:00' : e.start.slice(11, 16), t1 = e.all_day ? '10:00' : (e.end || '').slice(11, 16) || '10:00';
     // Todo el día: el fin guardado es exclusivo; en el formulario se muestra el último día
     const lastDay = e.all_day && e.end && e.end.length === 10 && e.end > day ? iso(addDays(parse(e.end), -1)) : day;
-    const what = isEvent ? (e.isNew ? 'Nuevo evento' : 'Evento') : e.kind === 'routine' ? 'Rutina' : e.type === 'idea' ? 'Idea' : 'Tarea';
-    const dlg = crearModalFormulario(what, `
-        ${isEvent ? `<label class="sr-only" for="calEdTitle">Título</label><input id="calEdTitle" name="title" class="input form-title" maxlength="300" required placeholder="Título" value="${esc(e.title || '')}">
-          <div class="choice-chips" role="radiogroup" aria-label="Tipo">${Object.entries(KIND_LABEL).map(([k, l]) => `<label class="choice-chip" data-kind="event" data-type="${k}">
-            <input type="radio" name="kind" value="${k}" ${(e.type || 'evento') === k ? 'checked' : ''}><span><i class="choice-dot" aria-hidden="true"></i>${l}</span></label>`).join('')}</div>`
-          : `<p class="cal-ed-title">${e.routine_title ? `<span class="tiny muted">${esc(e.routine_title)} ›</span> ` : ''}<b>${esc(e.title)}</b>${e.repeat_text ? `<span class="tiny muted"> · ${esc(e.repeat_text)}</span>` : ''}</p>`}
-        <div class="form-row"><span class="form-row-ico" aria-hidden="true">${icon('clock', 'icon-sm')}</span>
-          <div class="form-row-body stack-sm">
-            <div class="form-line">
+    const editable = isEvent || isNew;  // título, tipo, dónde y lugar; de una tarea o rutina existente solo el cuándo y el aviso
+    const tipos = isNew ? NEW_TYPES : Object.keys(KIND_LABEL).filter((k) => k !== 'bloque' || e.type === 'bloque');
+    let tipo = isEvent || isNew ? (tipos.includes(e.type) ? e.type : 'evento') : e.type;
+    const what = () => (isNew ? `Nuevo ${TYPE_LABEL[tipo].toLowerCase()}` : e.kind === 'routine' ? 'Rutina' : TYPE_LABEL[tipo] || 'Tarea');
+    const nombre = isNew ? 'Nuevo evento' : what();  // nombre accesible fijo de la ventana
+    const aviso = e.reminder_min ?? (isNew && window.Rapido ? Rapido.defaults.get('eventos', 'aviso', -1) : -1);
+    const dlg = document.createElement('dialog');
+    dlg.className = 'modal modal-formulario cal-form cal-editor';
+    dlg.setAttribute('aria-label', nombre);
+    dlg.innerHTML = `<form class="cal-form-body" id="calEdForm" autocomplete="off">
+        <div class="cal-form-head">
+          <span class="cal-form-pill" data-pill data-kind="${tipo === 'tarea' || !isEvent && !isNew ? 'task' : 'event'}" data-type="${esc(tipo)}"><i class="choice-dot" aria-hidden="true"></i><span data-pill-text></span></span>
+          <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button>
+        </div>
+        ${editable ? `<label class="sr-only" for="calEdTitle">Título</label>
+          <input id="calEdTitle" name="title" class="cal-form-title" maxlength="300" required placeholder="Añade un título…" value="${esc(e.title || '')}">`
+          : `<p class="cal-form-title is-static">${e.routine_title ? `<span class="tiny muted">${esc(e.routine_title)} ›</span> ` : ''}${esc(e.title)}${e.repeat_text ? `<span class="tiny muted"> · ${esc(e.repeat_text)}</span>` : ''}</p>`}
+        ${isNew ? '<p class="cal-form-hint small" data-hint aria-live="polite" hidden></p>' : ''}
+        <div class="cal-form-when">
+          <span class="cal-form-ico" aria-hidden="true">${icon('clock', 'icon-sm')}</span>
+          <div class="cal-form-when-body">
+            <div class="cal-form-line">
               <label class="sr-only" for="calEdDay">${e.kind === 'routine' ? 'Día (solo este)' : 'Día'}</label>
               <input id="calEdDay" name="day" type="date" class="input input-sm" value="${e.recurring ? e.series_start.slice(0, 10) : day}" ${e.kind === 'routine' ? 'disabled' : ''} ${e.recurring ? 'title="Primer día de la serie"' : ''}>
+              <span class="cal-form-times" data-timed>
+                <label class="sr-only" for="calEdT0">Empieza</label><input id="calEdT0" name="t0" type="time" class="input input-sm" step="300" value="${t0}">
+                <span class="muted" aria-hidden="true">–</span>
+                <label class="sr-only" for="calEdT1">Termina</label><input id="calEdT1" name="t1" type="time" class="input input-sm" step="300" value="${t1}">
+              </span>
+              ${isEvent || isNew ? `<span class="cal-form-times" data-allday-only><label class="tiny muted" for="calEdDayEnd">hasta el</label><input id="calEdDayEnd" name="day_end" type="date" class="input input-sm" value="${lastDay}"></span>` : ''}
+            </div>
+            <div class="cal-form-line is-end">
+              <span class="tiny muted tabular" data-dur-live aria-live="polite"></span>
               <span class="grow"></span>
-              <label class="switch-row tiny"><input type="checkbox" class="switch" name="all_day" ${e.all_day ? 'checked' : ''}><span>Todo el día</span></label>
+              <label class="switch-row small"><span>Todo el día</span><input type="checkbox" class="switch" name="all_day" ${e.all_day ? 'checked' : ''}></label>
             </div>
-            <div class="form-line" data-timed>
-              <label class="sr-only" for="calEdT0">Empieza</label><input id="calEdT0" name="t0" type="time" class="input input-sm" step="300" value="${t0}">
-              <span class="muted" aria-hidden="true">→</span>
-              <label class="sr-only" for="calEdT1">Termina</label><input id="calEdT1" name="t1" type="time" class="input input-sm" step="300" value="${t1}">
-              <span class="tiny muted tabular form-dur" data-dur-live aria-live="polite"></span>
-            </div>
-            <div class="chips" data-timed role="group" aria-label="Duración">
-              ${[[15, '15 min'], [30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h'], [180, '3 h']].map(([m, l]) => `<button type="button" class="chip chip-sm" data-dur="${m}">${l}</button>`).join('')}
-            </div>
-            ${isEvent ? `<div class="form-line" data-allday-only><label class="tiny muted" for="calEdDayEnd">Hasta el</label><input id="calEdDayEnd" name="day_end" type="date" class="input input-sm" value="${lastDay}"></div>` : ''}
-          </div></div>
-        ${isEvent && window.Ctx ? `<div class="form-row"><span class="form-row-ico" aria-hidden="true">${icon('layers', 'icon-sm')}</span>
-          <div class="form-row-body"><label class="sr-only" for="calEdWhere">Dónde va</label><select id="calEdWhere" name="where" class="select input-sm"></select></div></div>` : ''}
+          </div>
+        </div>
         ${e.recurring ? `<p class="tiny muted">${icon('repeat', 'icon-sm')} ${esc(e.repeat_text || 'Se repite')}${e.repeat_until ? ` hasta el ${esc(e.repeat_until.split('-').reverse().join('/'))}` : ''}. Los cambios valen para todos los días.</p>` : ''}
-        ${isEvent ? `<div class="form-row"><span class="form-row-ico" aria-hidden="true">${icon('map-pin', 'icon-sm')}</span>
-          <div class="form-row-body"><label class="sr-only" for="calEdLoc">Lugar</label><input id="calEdLoc" name="location" class="input input-sm" maxlength="300" value="${esc(e.location || '')}" placeholder="Lugar (opcional)" autocomplete="off"></div></div>` : ''}
-        <div class="form-row"><span class="form-row-ico" aria-hidden="true">${icon('bell', 'icon-sm')}</span>
-          <div class="form-row-body"><div class="choice-chips choice-chips-sm" role="radiogroup" aria-label="Aviso">
-            ${[[-1, 'Según su tipo'], [0, 'A la hora'], [15, '15 min antes'], [60, '1 h antes'], [1440, '1 día antes']]
-              .map(([v, l]) => `<label class="choice-chip"><input type="radio" name="reminder" value="${v}" ${(e.reminder_min ?? (e.isNew && isEvent && window.Rapido ? Rapido.defaults.get('eventos', 'aviso', -1) : -1)) === v || (v === -1 && ![0, 15, 60, 1440].includes(e.reminder_min ?? -1)) ? 'checked' : ''}><span>${l}</span></label>`).join('')}
-          </div></div></div>
-        ${isEvent ? `<details class="form-details" ${e.notes ? 'open' : ''}><summary>${icon('file-text', 'icon-sm')}Notas</summary>
-          <label class="sr-only" for="calEdNotes">Notas</label><textarea id="calEdNotes" name="notes" class="textarea" rows="3" maxlength="20000">${esc(e.notes || '')}</textarea></details>` : ''}
+        <div class="cal-form-rows">
+          ${editable ? `<div class="cal-form-row"><span class="cal-form-ico" aria-hidden="true">${icon('palette', 'icon-sm')}</span>
+            <div class="cal-form-tipos" role="radiogroup" aria-label="Tipo">${tipos.map((k) => `<label class="cal-form-tipo" data-kind="${k === 'tarea' ? 'task' : 'event'}" data-type="${k}" title="${TYPE_LABEL[k]}">
+              <input type="radio" name="kind" value="${k}" ${tipo === k ? 'checked' : ''}><i class="choice-dot" aria-hidden="true"></i><span>${TYPE_LABEL[k]}</span></label>`).join('')}</div></div>` : ''}
+          ${editable && window.Ctx ? `<div class="cal-form-row"><span class="cal-form-ico" aria-hidden="true">${icon('layers', 'icon-sm')}</span><label class="cal-form-label" for="calEdWhere">Dónde va</label>
+            <select id="calEdWhere" name="where" class="select input-sm cal-form-select"></select></div>` : ''}
+          ${editable ? `<div class="cal-form-row" data-solo-evento><span class="cal-form-ico" aria-hidden="true">${icon('map-pin', 'icon-sm')}</span>
+            <label class="sr-only" for="calEdLoc">Lugar</label><input id="calEdLoc" name="location" class="cal-form-plain" maxlength="300" value="${esc(e.location || '')}" placeholder="Añadir ubicación o enlace de videollamada…"></div>` : ''}
+          <div class="cal-form-row"><span class="cal-form-ico" aria-hidden="true">${icon('bell', 'icon-sm')}</span><label class="cal-form-label" for="calEdAviso">Aviso</label>
+            <select id="calEdAviso" name="reminder" class="select input-sm cal-form-select">${AVISOS.map(([v, l]) => `<option value="${v}" ${aviso === v || (v === -1 && ![0, 15, 60, 1440].includes(aviso)) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        </div>
+        ${editable ? `<label class="sr-only" for="calEdNotes">Notas</label><textarea id="calEdNotes" name="notes" class="textarea cal-form-notes" rows="3" maxlength="20000" placeholder="Notas o descripción…">${esc(e.notes || '')}</textarea>` : ''}
         ${e.source && e.source !== 'panel' ? `<p class="tiny muted">${icon('refresh-cw', 'icon-sm')} Llegó desde ${e.source === 'icloud' ? 'iCloud' : 'el ESP32'}; los cambios se sincronizan.</p>` : ''}
-      `, {
-      id: 'calEdForm', clase: 'modal-sm cal-editor', claseFormulario: 'form-pro', guardar: e.isNew ? 'Crear' : 'Guardar',
-      accionesHtml: `
-        ${!e.isNew && isEvent ? `<button type="button" class="btn btn-danger" data-del>${icon('trash-2', 'icon-sm')}${e.recurring ? 'Borrar la serie' : 'Borrar'}</button>
-          <button type="button" class="btn btn-ghost btn-icon" data-dup aria-label="Duplicar" title="Duplicar (crea una copia; puedes cambiarle el día)">${icon('copy', 'icon-sm')}</button>` : ''}
-        ${!isEvent ? `<a class="btn" href="${e.step ? `/rutinas?dia=${e.day}` : `/tareas?item=${e.item_id}`}">${icon('external-link', 'icon-sm')}Abrir</a>
-          <button type="button" class="btn" data-check>${icon(e.done ? 'rotate-ccw' : 'check', 'icon-sm')}${e.done ? 'Desmarcar' : 'Hecha'}</button>` : ''}`,
-    });
+      </form>
+      <div class="modal-footer cal-form-foot">
+        <span class="tiny muted cal-form-esc hide-mobile"><kbd>Esc</kbd> para cerrar</span>
+        ${!isNew && isEvent ? `<button type="button" class="btn btn-ghost btn-sm cal-form-del" data-del>${icon('trash-2', 'icon-sm')}${e.recurring ? 'Borrar la serie' : 'Borrar'}</button>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-dup aria-label="Duplicar" title="Duplicar (crea una copia; puedes cambiarle el día)">${icon('copy', 'icon-sm')}</button>` : ''}
+        ${!isEvent && !isNew ? `<a class="btn btn-ghost btn-sm" href="${e.step ? `/rutinas?dia=${e.day}` : `/tareas?item=${e.item_id}`}">${icon('external-link', 'icon-sm')}Abrir</a>
+          <button type="button" class="btn btn-ghost btn-sm" data-check>${icon(e.done ? 'rotate-ccw' : 'check', 'icon-sm')}${e.done ? 'Desmarcar' : 'Hecha'}</button>` : ''}
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
+        <button type="submit" form="calEdForm" class="btn btn-primary" data-guardar></button>
+      </div>`;
+    document.body.appendChild(dlg);
+    wireAllDialogs();
     const f = dlg.querySelector('form');
-    if (f.where) Ctx.fillWhere(f.where, e.isNew && !e.contexto ? { contexto: Ctx.forNew() } : e);
+    if (f.where) Ctx.fillWhere(f.where, isNew && !e.contexto && !e.asignatura_id && !e.proyecto_id ? { contexto: Ctx.forNew() } : e);
+    const toMin = (v) => (v ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5)) : 0);
+    const fmtDur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`);
+    // Píldora, botón de guardar y lo que solo tiene un evento: siguen al tipo y al día
+    const paintTipo = () => {
+      const pill = dlg.querySelector('[data-pill]');
+      pill.dataset.type = tipo;
+      pill.dataset.kind = tipo === 'tarea' || (!isEvent && !isNew) ? 'task' : 'event';
+      dlg.querySelector('[data-pill-text]').textContent = `${what()} · ${shortDay(f.day.value || day)}`;
+      dlg.querySelector('[data-guardar]').textContent = isNew ? `Guardar ${TYPE_LABEL[tipo].toLowerCase()}` : 'Guardar';
+      dlg.querySelectorAll('[data-solo-evento]').forEach((n) => { n.hidden = tipo === 'tarea'; });
+    };
     const syncTimed = () => {
       dlg.querySelectorAll('[data-timed]').forEach((n) => { n.hidden = f.all_day.checked; });
-      dlg.querySelectorAll('[data-allday-only]').forEach((n) => { n.hidden = !f.all_day.checked; });
+      dlg.querySelectorAll('[data-allday-only]').forEach((n) => { n.hidden = !f.all_day.checked || tipo === 'tarea'; });
+      paintDur();
     };
-    f.all_day.addEventListener('change', syncTimed);
-    syncTimed();
-    // Cambiar el inicio mueve también el fin (se conserva la duración); los botones fijan la duración
-    const toMin = (v) => (v ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5)) : 0);
+    // Cambiar el inicio mueve también el fin (se conserva la duración)
     let dur = Math.max(15, toMin(t1) - toMin(t0)) || 60;
     const live = dlg.querySelector('[data-dur-live]');
-    const fmtDur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ''}` : `${m} min`);
-    const paintDur = () => {
+    function paintDur() {
       const d = toMin(f.t1.value) - toMin(f.t0.value);
-      live.textContent = d > 0 ? fmtDur(d) : '';
-      dlg.querySelectorAll('[data-dur]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.dur) === d)));
-    };
-    f.t0.addEventListener('change', () => { if (f.t0.value) f.t1.value = hhmm(Math.min(1439, toMin(f.t0.value) + dur)); paintDur(); });
-    f.t1.addEventListener('change', () => { const d = toMin(f.t1.value) - toMin(f.t0.value); if (d > 0) dur = d; paintDur(); });
-    dlg.querySelectorAll('[data-dur]').forEach((b) => b.addEventListener('click', () => {
-      dur = Number(b.dataset.dur);
-      f.t1.value = hhmm(Math.min(1439, toMin(f.t0.value || '09:00') + dur));
-      paintDur();
-    }));
-    paintDur();
+      live.textContent = f.all_day.checked ? (tipo === 'tarea' ? 'Sin hora' : '') : d > 0 ? fmtDur(d) : '';
+    }
+    const tocado = { tiempo: !isNew, tipo: !isNew || !!e.type && e.type !== 'evento', donde: !isNew || !!(e.asignatura_id || e.proyecto_id) };
+    f.all_day.addEventListener('change', () => { tocado.tiempo = true; syncTimed(); });
+    f.t0.addEventListener('change', () => { tocado.tiempo = true; if (f.t0.value) f.t1.value = hhmm(Math.min(1439, toMin(f.t0.value) + dur)); paintDur(); });
+    f.t1.addEventListener('change', () => { tocado.tiempo = true; const d = toMin(f.t1.value) - toMin(f.t0.value); if (d > 0) dur = d; paintDur(); });
+    f.day.addEventListener('change', () => { if (f.day_end && f.day_end.value < f.day.value) f.day_end.value = f.day.value; paintTipo(); if (isNew) leer(); });
+    f.where?.addEventListener('change', () => { tocado.donde = true; });
+    dlg.querySelectorAll('input[name=kind]').forEach((r) => r.addEventListener('change', () => { tipo = r.value; tocado.tipo = true; paintTipo(); syncTimed(); if (isNew) leer(); }));
+    paintTipo();
+    syncTimed();
+
+    // Al crear: lo que dice el título (hora, tipo, asignatura) rellena lo que no hayas tocado
+    let leido = null;
+    const hint = dlg.querySelector('[data-hint]');
+    const leer = isNew && window.Rapido ? Rapido.preview(async () => {
+      const texto = f.title.value.trim();
+      if (!texto) return null;
+      return api('/api/calendar/dia/crear', { method: 'POST', body: { fecha: f.day.value || day, texto, tipo: tocado.tipo ? tipo : null, dry_run: true }, quiet: true }).catch(() => null);
+    }, (r) => {
+      leido = r && r.status === 'success' ? r : null;
+      const chips = [];
+      if (leido && !leido.all_day && !tocado.tiempo) {
+        f.all_day.checked = false;
+        f.t0.value = leido.start.slice(11, 16);
+        f.t1.value = (leido.end || '').slice(11, 16) || hhmm(Math.min(1439, toMin(f.t0.value) + 60));
+        dur = Math.max(15, toMin(f.t1.value) - toMin(f.t0.value));
+        if (leido.otro_dia) f.day.value = leido.fecha;
+        chips.push({ icon: 'clock', text: leido.otro_dia ? `${shortDay(leido.fecha)} · ${leido.cuando}` : leido.cuando });
+        syncTimed();
+      }
+      if (leido?.tipo_sugerido && !tocado.tipo && leido.tipo_sugerido !== tipo) {
+        tipo = leido.tipo_sugerido;
+        const r2 = f.querySelector(`input[name=kind][value="${tipo}"]`);
+        if (r2) r2.checked = true;
+        chips.push({ icon: 'palette', text: TYPE_LABEL[tipo] });
+      }
+      const ctx = leido?.asignatura ? { v: `a:${leido.asignatura.id}`, n: leido.asignatura.nombre, i: 'graduation-cap' } : leido?.proyecto ? { v: `p:${leido.proyecto.id}`, n: leido.proyecto.nombre, i: 'square-kanban' } : null;
+      if (ctx && f.where && !tocado.donde && [...f.where.options].some((o) => o.value === ctx.v)) { f.where.value = ctx.v; chips.push({ icon: ctx.i, text: ctx.n, kind: 'plain' }); }
+      paintTipo();
+      hint.hidden = !chips.length;
+      hint.innerHTML = chips.length ? `<span class="muted">Entendido:</span> ${Rapido.chips(chips)}` : '';
+    }, 250) : () => {};
+    if (isNew) f.title.addEventListener('input', () => { if (!f.title.value.trim()) { leer.cancel?.(); leido = null; hint.hidden = true; } else leer(); });
+
     // Ctrl+Intro guarda desde cualquier campo (también desde las notas)
     f.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); f.requestSubmit(); } });
-    if (f.day_end) f.day.addEventListener('change', () => { if (f.day_end.value < f.day.value) f.day_end.value = f.day.value; });
     f.addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      const boton = dlg.querySelector('[data-guardar]');
+      if (boton.disabled) return;
       const allDay = f.all_day.checked;
       const d = e.kind === 'routine' ? day : f.day.value;
       const start = allDay ? d : `${d}T${f.t0.value || '09:00'}`;
       let end = allDay ? (f.day_end && f.day_end.value > d ? iso(addDays(parse(f.day_end.value), 1)) : null) : `${d}T${f.t1.value || f.t0.value}`;
       if (!allDay && end <= start) end = at(d, minutes(start) + 60);
       const reminder = Number(f.reminder.value);
+      // El título limpio: sin la hora ni la @asignatura que ya están en sus campos
+      const escrito = f.title?.value.trim() || '';
+      const title = isNew && leido?.titulo && escrito ? leido.titulo : escrito;
+      const where = f.where && window.Ctx ? Ctx.whereToPatch(f.where.value) : null;
+      boton.disabled = true;
       try {
-        if (isEvent) {
-          const body = { title: f.title.value.trim(), start, end, all_day: allDay, kind: f.kind.value, notes: f.notes.value, location: f.location.value.trim(), reminder_min: reminder };
-          if (f.where && window.Ctx) {
-            const w = Ctx.whereToPatch(f.where.value);
-            if (e.isNew || f.where.value !== Ctx.whereOf(e)) Object.assign(body, w.contexto ? { contexto: w.contexto, asignatura_id: 0, proyecto_id: 0 } : w);
-            if (e.isNew) { delete body.asignatura_id; delete body.proyecto_id; Object.assign(body, w); }
+        if (isNew && tipo === 'tarea') {
+          await api('/api/items', { method: 'POST', body: { text: title, type: 'tarea', due_date: d, ...(allDay ? {} : { due_time: f.t0.value || '09:00', duration_min: Math.max(5, minutes(end) - minutes(start)) }),
+            details: f.notes.value || null, reminder_min: reminder < 0 ? null : reminder, ...(where || {}) } });
+          window.Rapido?.defaults.set('eventos', 'aviso', reminder);
+          toast(`Tarea: ${title}`, { type: 'success', duration: 2200 });
+        } else if (isEvent || isNew) {
+          const body = { title, start, end, all_day: allDay, kind: tipo, notes: f.notes.value, location: f.location.value.trim(), reminder_min: reminder };
+          if (where) {
+            if (isNew) Object.assign(body, where);
+            else if (f.where.value !== Ctx.whereOf(e)) Object.assign(body, where.contexto ? { contexto: where.contexto, asignatura_id: 0, proyecto_id: 0 } : where);
           }
-          if (e.isNew) {
+          if (isNew) {
             await api('/api/calendar/events', { method: 'POST', body: { ...body, reminder_min: reminder < 0 ? null : reminder } });
             window.Rapido?.defaults.set('eventos', 'aviso', reminder);  // el aviso de lo nuevo se recuerda (P-3)
-          }
-          else await api(`/api/calendar/events/${e.id}`, { method: 'PATCH', body: { ...body, end: body.end ?? '' } });  // '' = fin por defecto
+          } else await api(`/api/calendar/events/${e.id}`, { method: 'PATCH', body: { ...body, end: body.end ?? '' } });  // '' = fin por defecto
         } else {
           await cal.save(e, start, end, allDay);
           await api(`/api/items/${e.item_id}`, { method: 'PATCH', body: { reminder_min: reminder }, quiet: true });
         }
-      } catch { return; }
+      } catch { boton.disabled = false; return; }
       closeModal(dlg);
       refreshAll();
     });
@@ -1050,11 +1138,25 @@
     });
     dlg.querySelector('[data-dup]')?.addEventListener('click', () => {
       closeModal(dlg);
-      openEditor({ ...e, id: null, key: null, uid: null, source: 'panel', isNew: true, title: f.title.value }, cal);
+      openEditor({ ...e, id: null, key: null, uid: null, source: 'panel', isNew: true, title: f.title.value, type: tipo }, cal);
     });
     dlg.querySelector('[data-check]')?.addEventListener('click', () => { closeModal(dlg); cal.toggle(e); });
-    // Desde la línea rápida («Más opciones») el título ya está: el foco va al primer campo que falta (el lugar)
-    openModal(dlg, { focus: !isEvent ? 'input[name=t0]' : e.isNew && e.title && !e.location ? 'input[name=location]' : 'input[name=title]', onClose: () => dlg.remove() });
+    if (isNew && e.title) leer();
+    // Con el título ya puesto el foco va al primer campo que falta (el lugar); una tarea existente, a la hora
+    openModal(dlg, { focus: !editable ? 'input[name=t0]' : isNew && e.title && !e.location ? 'input[name=location]' : 'input[name=title]', onClose: () => dlg.remove() });
+  }
+
+  // Crear desde cualquier parte del calendario: el mismo formulario, ya con el día y la franja
+  function openCreator({ day, start, end, all_day: allDay = false, title = '', type = 'evento', ...rest } = {}, cal = null) {
+    const d = day || (start || iso(new Date())).slice(0, 10);
+    let s = start, en = end;
+    if (!allDay && !s) {  // sin franja: la próxima hora en punto (hoy) o las 9:00
+      const now = new Date();
+      const h = d === iso(now) ? Math.min(23, now.getHours() + 1) : 9;
+      s = at(d, h * 60);
+      en = at(d, Math.min(1439, h * 60 + 60));
+    }
+    openEditor({ kind: 'event', type, isNew: true, title, start: allDay ? d : s, end: allDay ? null : en, all_day: allDay, ...rest }, cal);
   }
 
   /* ---------- Bloques de código ```calendario en las notas ---------- */
@@ -1080,10 +1182,6 @@
     window.Prefs?.set(SIZE_KEY, size);
     instances.forEach((c) => { if (c.el.isConnected && !c.compact) c.render(); });
   }
-  function setShowRoutines(on) {
-    window.Prefs?.set(ROUTINES_KEY, on);
-    refreshAll();
-  }
   function setHours(start, end) {
     window.Prefs?.set(HOURS_KEY, { start, end });
     instances.forEach((c) => { if (c.el.isConnected) { c.hour = HOUR; c.render(); } });
@@ -1097,9 +1195,8 @@
   document.addEventListener('prefs:changed', () => instances.forEach((c) => { if (c.el.isConnected && c.view !== 'month' && c.view !== 'agenda') c.render(); }));
 
   window.Calendar = {
-    mount: (el, opts) => new Cal(el, opts), mountEmbeds, refreshAll, scheduleItem, openEditor, fetchEntries,
-    VIEW_LABEL, iso, parse, addDays, hours: hoursPref, setHours, setHourSize, setShowRoutines,
+    mount: (el, opts) => new Cal(el, opts), mountEmbeds, refreshAll, scheduleItem, openEditor, openCreator, fetchEntries,
+    VIEW_LABEL, iso, parse, addDays, hours: hoursPref, setHours, setHourSize,
     get hourSize() { return window.Prefs?.get(SIZE_KEY, 'normal') || 'normal'; },
-    get showRoutines() { return window.Prefs?.get(ROUTINES_KEY, true) !== false; },
   };
 })();

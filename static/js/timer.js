@@ -3,7 +3,7 @@
      Barra fija bajo la cabecera, en todas las páginas, con lo que está en marcha y su tiempo:
      Pausar/Seguir · Completar · Cambiar a otra · Quitar. Un solo contador, guardado en el servidor
      (app/contador.py): sobrevive a F5 y se ve igual en otra pestaña o en el móvil.
-     Timer.start({ item_id | titulo, prevista_min })   empezar (si había otro, se cierra)
+     Timer.start({ item_id | titulo, prevista_min, asignatura_id })   empezar (si había otro, se cierra)
      Timer.pause() · Timer.resume() · Timer.complete({ marcar }) · Timer.stop()
      Timer.pick()            elegir qué empezar (tareas pendientes, rutinas y pasos, o una actividad libre)
      Timer.isRunning(id) · Timer.chip(item)   para las tarjetas de item-list.js
@@ -183,8 +183,8 @@
     return res;
   }
 
-  async function start({ item_id = null, titulo = null, prevista_min = null, pomodoro = null } = {}) {
-    const res = await call('empezar', { item_id, titulo, prevista_min, pomodoro });
+  async function start({ item_id = null, titulo = null, prevista_min = null, pomodoro = null, asignatura_id = null } = {}) {
+    const res = await call('empezar', { item_id, titulo, prevista_min, pomodoro, asignatura_id });
     if (res?.activa) {
       toast(`En marcha: ${res.activa.titulo}`, { type: 'info', duration: 1800 });
       document.querySelector('[data-run="pausar"]')?.focus({ preventScroll: true });

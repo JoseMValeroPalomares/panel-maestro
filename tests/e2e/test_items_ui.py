@@ -95,7 +95,14 @@ def test_1_crear_desde_cada_punto_de_entrada(context, server, api, nota_intacta)
     _abrir(inbox, server, "/inbox")
     _abrir(tareas, server, "/tareas")
 
-    def visto_en_los_dos(text):
+    def ver_ideas(si):
+        # Tareas enseña tareas o ideas (botón «Ideas» junto a los contextos)
+        boton = tareas.locator("#tIdeas")
+        if (boton.get_attribute("aria-pressed") == "true") != si:
+            boton.click()
+
+    def visto_en_los_dos(text, idea=False):
+        ver_ideas(idea)
         for pg in (inbox, tareas):
             pg.locator(".il-item .il-text", has_text=text).first.wait_for(timeout=5000)
         it = next(i for i in _items(api).values() if i["text"] == text)
@@ -106,13 +113,16 @@ def test_1_crear_desde_cada_punto_de_entrada(context, server, api, nota_intacta)
     tareas.press("#tareasCapture-text", "Enter")
     assert visto_en_los_dos("Desde Tareas")["origin"] == "inbox"
 
-    # Captura del Inbox, como idea
-    inbox.click("#inboxCapture [data-capture-type=idea]")
-    inbox.fill("#inboxCapture-text", "Idea desde el Inbox")
-    inbox.press("#inboxCapture-text", "Control+Enter")
-    assert visto_en_los_dos("Idea desde el Inbox")["origin"] == "ideas"
+    # «Nuevo» de «Elementos» en el Inbox: la captura común en su ventana, como idea
+    inbox.click("#dockNuevo")
+    expect(inbox.locator("#captureModal")).to_be_visible()
+    inbox.click("#captureForm [data-capture-type=idea]")
+    inbox.fill("#captureForm-text", "Idea desde el Inbox")
+    inbox.press("#captureForm-text", "Enter")
+    assert visto_en_los_dos("Idea desde el Inbox", idea=True)["origin"] == "ideas"
 
     # Tecla C en Tareas: escribe en la captura de la propia página (tanda 6)
+    ver_ideas(False)  # lo que se crea es del tipo que se ve
     tareas.locator("h1").click()
     tareas.keyboard.press("c")
     expect(tareas.locator("#tareasCapture-text")).to_be_focused()
@@ -121,12 +131,14 @@ def test_1_crear_desde_cada_punto_de_entrada(context, server, api, nota_intacta)
     visto_en_los_dos("Con la tecla C")
     assert not tareas.locator("#captureModal").evaluate("d => d.open")
 
-    # «+» de la cabecera de Ideas → la captura de la página, como idea
-    tareas.click('[data-group="ideas"] [data-act="add-to"]')
+    # Viendo Ideas, la captura de la página crea ideas (las ideas ya no tienen cabecera con «+»)
+    ver_ideas(True)
+    tareas.locator("h1").click()
+    tareas.keyboard.press("c")
     assert tareas.get_attribute("#tareasCapture [data-capture-type=idea]", "aria-pressed") == "true"
     tareas.fill("#tareasCapture-text", "Idea desde la cabecera")
     tareas.press("#tareasCapture-text", "Enter")
-    assert visto_en_los_dos("Idea desde la cabecera")["type"] == "idea"
+    assert visto_en_los_dos("Idea desde la cabecera", idea=True)["type"] == "idea"
 
     # Paso nuevo desde el menú de una tarjeta (Inbox)
     padre = next(i for i in _items(api).values() if i["text"] == "Desde Tareas")
@@ -224,7 +236,9 @@ def test_3_anidar_y_sacar_con_reglas(page, server, api):
     p = _nuevo(api, "Madre")
     idea = _nuevo(api, "Idea madre", "idea")
     _nuevo(api, "Subidea", "idea", parent_id=idea)
-    _abrir(page, server, "/tareas")
+    page.set_viewport_size({"width": 1280, "height": 1400})  # las dos listas a la vista: el arrastre no desplaza
+    page.add_init_script("localStorage.setItem('board-dock-h', '900')")  # la banda del Inbox, alta
+    _abrir(page, server, "/inbox")  # tareas e ideas a la vez (Tareas enseña una cosa o la otra)
 
     _drop_como_paso(page, x, p)
     assert _items(api)[x]["parent_id"] == p
@@ -314,7 +328,6 @@ def _contadores(pg):
         pend: document.querySelector('[data-status-count=pendientes]').textContent,
         hechas: document.querySelector('[data-status-count=hechas]').textContent,
         menu: document.querySelector('.nav-count[data-inbox-count]').textContent,
-        grupos: Object.fromEntries([...document.querySelectorAll('[data-count]')].map(e => [e.dataset.count, e.textContent])),
         ids: [...document.querySelectorAll('.il-item:not(.is-leaving)')].map(e => e.dataset.id).sort().join(','),  // la recién completada se va sola
     })""")
 
@@ -368,7 +381,7 @@ def test_teclado_editar_marcar_mover_y_anidar(page, server, api, nota_intacta):
     n = api.get("/api/notes/plan-e2e").json()
     _guardar_plan(api, n, n["content"].rstrip("\n") + "\n- [ ] Casilla para el teclado\n")
     a, b = _nuevo(api, "Tecla a"), _nuevo(api, "Tecla b")
-    _abrir(page, server, "/tareas")
+    _abrir(page, server, "/inbox")  # hasta Ideas con Alt+→: todos los grupos a la vez
     assert _orden(page) == [b, a]
     page.locator(card(a)).focus()
     page.keyboard.press("Alt+ArrowUp")
@@ -415,12 +428,14 @@ def test_lote_completar_categoria_y_borrar_con_deshacer(page, server, api):
     for i in ids[:2]:
         page.click(f"{card(i)} > .il-row [data-act=select]")
     assert "2 seleccionados" in page.locator(".il-bulkbar").inner_text()
-    page.once("dialog", lambda d: d.accept())
-    page.click("[data-bulk=category]")
-    page.fill(".modal[open] input, .modal[open] textarea", "Recados")
+    page.click("[data-bulk=category]")  # menú de categorías: «Nueva categoría…» la crea y las mete dentro
+    page.locator(".menu-item", has_text="Nueva categoría").click()
+    page.fill(".modal[open] input", f"Recados {ids[0]}")
     page.keyboard.press("Enter")
     _settle(page)
-    assert [_items(api)[i]["category"] for i in ids] == ["Recados", "Recados", None]
+    secs = [_items(api)[i]["seccion_id"] for i in ids]
+    assert secs[0] and secs[0] == secs[1] and secs[2] is None
+    api.delete(f"/api/secciones/{secs[0]}")
     page.click("[data-bulk=delete]")
     _settle(page)
     assert not set(ids[:2]) & set(_items(api))

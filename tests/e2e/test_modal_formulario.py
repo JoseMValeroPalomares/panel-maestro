@@ -52,6 +52,8 @@ def test_economia_ventanas_y_foco(page, server, ancho):
         boton = page.locator(selector)
         boton.click()
         dlg = _comprobar_ventana(page, titulo)
+        amplio = selector in ("#ecNew", "[data-add=recurring]")
+        assert dlg.bounding_box()["width"] == (ancho if ancho < 768 else 560 if amplio else 400)
         expect(dlg.locator(f"[name={campo}]" if campo else "[data-budget]").first).to_be_focused()
         page.keyboard.press("Escape")
         expect(dlg).to_have_count(0)

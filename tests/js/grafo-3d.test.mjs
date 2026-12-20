@@ -25,3 +25,15 @@ test('Cerebro agrupa ideas por hemisferio y aprovecha ambos con una sola categor
   const juntos = Grafo3D.distribuir('cerebro', nodos.slice(0, 5).map(n => ({...n, group: 'Única'})));
   assert.equal(new Set([...juntos.values()].map(p => Math.sign(p[0]))).size, 2);
 });
+
+test('Tareas mantiene cada grupo alrededor de su centro al girar y al reordenar', () => {
+  const centros = Array.from({ length: 12 }, (_, i) => ({ id: 'g' + i, group: 'Grupo ' + i, type: 'category' }));
+  const todos = [...centros, ...nodos];
+  const puntos = Grafo3D.distribuir('tareas', todos);
+  assert.deepEqual(puntos, Grafo3D.distribuir('tareas', todos.reverse()));
+  assert.equal(new Set([...puntos.values()].map(String)).size, todos.length);
+  for (const [i, n] of nodos.entries()) {
+    const centro = puntos.get('g' + i % centros.length);
+    assert.ok(Math.hypot(...puntos.get(n.id).map((v, j) => v - centro[j])) < 0.65);
+  }
+});

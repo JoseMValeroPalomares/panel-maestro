@@ -46,15 +46,18 @@ def test_semana_dia_y_casillas(page, server, api, ancho, tema):
         page.screenshot(path=Path(carpeta) / f"semana-{ancho}.png")
     page.keyboard.press("Escape")
     page.locator(".cal-dayhead").first.click()
-    expect(page.locator(".cal-col")).to_have_count(1)
+    # el día: «Tu día» a la izquierda (sin rejilla de horas) y las tarjetas
+    expect(page.locator("#rtHorario")).to_be_hidden()
+    if ancho >= 768:
+        expect(page.locator("#rtMapa .rt-mapa-fila", has_text="Mañana")).to_contain_text("1/2")
     expect(page.locator("#rtSub")).to_contain_text("1 de 3")
     expect(page.locator(f'[data-step="{desayuno}"] [data-act="check"]')).to_have_attribute("aria-checked", "true")
     page.reload()
-    expect(check).to_have_attribute("aria-checked", "true")
+    expect(page.locator(f'[data-step="{desayuno}"] [data-act="check"]')).to_have_attribute("aria-checked", "true")
     if carpeta:
         page.screenshot(path=Path(carpeta) / f"dia-{ancho}.png")
-    with page.expect_response(f"**/routines/{desayuno}/check") as respuesta:
-        page.locator(f'.cal-ev-main[data-key="r{desayuno}@{dia}"]').press("Space")
+    with page.expect_response(f"**/api/items/{desayuno}") as respuesta:
+        page.locator(f'[data-step="{desayuno}"] [data-act="check"]').click()
     assert respuesta.value.ok
     expect(page.locator("#rtSub")).to_contain_text("0 de 3")
     expect(page.locator(f'[data-step="{desayuno}"] [data-act="check"]')).to_have_attribute("aria-checked", "false")
@@ -72,7 +75,10 @@ def test_pasos_cortos_foco_y_cambio_de_semana(page, server, api):
     page.goto(f"{server}/rutinas?vista=semana&dia=2026-11-16")
     bloques = page.locator('.cal-col[data-day="2026-11-16"] .cal-ev')
     expect(bloques).to_have_count(2)
-    assert bloques.evaluate_all("([a,b]) => a.offsetLeft + a.offsetWidth <= b.offsetLeft")
+    # los pasos seguidos se apilan (opción pila del calendario): uno debajo del otro, a todo el ancho
+    assert bloques.evaluate_all(
+        "([a,b]) => a.offsetTop + a.offsetHeight <= b.offsetTop && a.offsetWidth === b.offsetWidth"
+    )
     boton = page.locator(f'button[data-key="r{agua}@2026-11-16"]')
     page.evaluate("""document.addEventListener('animationstart', e => {
         if (e.target.closest('.cal-check .tick-draw')) window.trazo = true;

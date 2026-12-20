@@ -455,3 +455,22 @@ html.sim-max-open { overflow: hidden; }
 @media (max-width: 767px) {
   #formatBtn { display: none; }  /* en el móvil no cabe: está en ⋯ y en la barra de edición */
 }
+
+/* Recordar sin mirar (recuerdo activo): el fondo tapa la nota abierta para no verla mientras se recuerda */
+dialog.modal.rc-dialog::backdrop { background: var(--bg-sunken); opacity: 1; backdrop-filter: none; }
+.rc-form { gap: var(--sp-3); }
+.rc-paso[hidden] { display: none; }
+.rc-paso p { margin: 0 0 var(--sp-2); }
+.rc-texto { width: 100%; min-height: 12em; resize: vertical; font-size: var(--fs-15); line-height: 1.5; }
+.rc-pistas { margin-top: var(--sp-2); }
+.rc-pistas summary { cursor: pointer; color: var(--text-2); min-height: 32px; display: inline-flex; align-items: center; }
+.rc-pistas ul { margin: var(--sp-1) 0 0; padding-left: 1.2em; color: var(--text-2); }
+.rc-comparar { display: grid; gap: var(--sp-4); grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; }
+.rc-col { min-width: 0; }
+.rc-h { margin: 0 0 var(--sp-2); font-size: var(--fs-13); font-weight: 650; color: var(--text-2); }
+.rc-mio { padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); line-height: 1.5; overflow-wrap: anywhere; }
+.rc-nota { max-height: 55vh; overflow: auto; padding-right: var(--sp-2); }
+.rc-nivel { grid-column: 1 / -1; border: 0; margin: 0; padding: var(--sp-3) 0 0; border-top: 1px solid var(--separator); }
+.rc-nivel legend { font-weight: 600; margin-bottom: var(--sp-2); padding: 0; }
+.rc-nivel-btns { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+@media (max-width: 767px) { .rc-comparar { grid-template-columns: 1fr; } .rc-nota { max-height: none; } }

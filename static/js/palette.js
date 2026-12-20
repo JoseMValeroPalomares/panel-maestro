@@ -245,7 +245,7 @@
     'page-calendario': ['Calendario', [[`${k('←')} ${k('→')}`, 'Anterior / siguiente'], [k('T'), 'Volver a hoy'],
       [`${k('D')} ${k('3')} ${k('S')} ${k('M')} ${k('A')}`, 'Día, 3 días, semana, mes, agenda'], [k('N'), 'Nuevo evento escribiendo'],
       [`${k('Ctrl')} ${k('Intro')}`, 'Guardar en el editor']]],
-    'page-tareas': ['Tareas', [[k('R'), 'Cambiar entre lista y cuadrícula'], [`${k('Mayús')} + flechas`, 'Cambiar el tamaño de la tarjeta (en cuadrícula)'], ...LIST_KEYS]],
+    'page-tareas': ['Tareas', [[k('R'), 'Cambiar entre lista, cuadrícula y mapa'], [`${k('Mayús')} + flechas`, 'Cambiar el tamaño de la tarjeta (en cuadrícula)'], ...LIST_KEYS]],
     'page-inbox': ['Inbox y tablero', [...LIST_KEYS, [`${k('V')} ${k('H')}`, 'Seleccionar / desplazar el tablero'],
       [`${k('1')}…${k('9')}`, 'Herramientas del tablero, en el orden de su barra'],
       [`${k('/')}`, 'Acciones del tablero con buscador (con el tablero enfocado; «?» enseña sus atajos)'],

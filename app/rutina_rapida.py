@@ -78,6 +78,10 @@ class RapidaIn(BaseModel):
     contexto: str | None = Field(default=None, max_length=12)
     asignatura_id: int | None = Field(default=None, ge=1)
     proyecto_id: int | None = Field(default=None, ge=1)
+    # Formulario de Nueva rutina (eje de tiempo): el nombre tal cual, sin buscar días ni horas dentro, y la duración
+    # de una rutina sin pasos (la franja elegida)
+    titulo_literal: bool = False
+    duracion: int | None = Field(default=None, ge=1, le=1440)
 
 
 @router.post("/routines/rapida")
@@ -97,7 +101,18 @@ def api_rapida(data: RapidaIn):
         if isinstance(leido, dict):
             return leido
         body, ctx, donde = leido
-    r = parse_routine(body)
+    if data.titulo_literal:
+        nombre = re.sub(r"\s+", " ", body).strip()[:300]
+        r = {
+            "title": nombre[:1].upper() + nombre[1:],
+            "repeat": {"freq": "daily"},
+            "due_time": None,
+            "duration_min": None,
+        }
+    else:
+        r = parse_routine(body)
+    if data.duracion:
+        r["duration_min"] = data.duracion
     if data.repeat:
         try:
             r["repeat"] = routines.clean_repeat(data.repeat) or {"freq": "daily"}

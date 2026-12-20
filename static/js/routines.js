@@ -162,12 +162,14 @@
   }
 
   /* ---------- Paso a paso ---------- */
-  function run(id) {
+  // `paso`: empezar por ese paso en concreto (menú ⋯ de un paso), aunque su hora aún no haya llegado
+  function run(id, { paso = null } = {}) {
     const routine = Items.get(id);
     if (!routine) return;
     let steps = Items.children(id).filter((s) => s.today !== false);  // solo los bloques de hoy, en orden de reloj
     if (!steps.length) { toast('Añade pasos a la rutina para hacerla paso a paso', { type: 'info' }); return; }
-    let cur = Math.max(0, steps.findIndex((s) => !s.done));
+    const pedido = paso == null ? -1 : steps.findIndex((s) => s.id === Number(paso));
+    let cur = pedido >= 0 ? pedido : Math.max(0, steps.findIndex((s) => !s.done));
     let left = null, timer = null, paused = false, busy = false, waiting = false;
     const dlg = dialog('rt-run', `<div class="modal-header"><h2>${icon('play', 'icon-sm')}${esc(routine.text.split('\n')[0])}</h2>
         <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
@@ -290,7 +292,7 @@
       else if (e.key === 's' || e.key === 'S') { e.preventDefault(); cur = nextOpen(cur); startTimer(); paint(); }
       else if (e.key === ' ' && left != null && !e.target.closest('button')) { e.preventDefault(); paused = !paused; if (timerOnStep()) (paused ? Timer.pause() : Timer.resume()); paint(); }
     });
-    startTimer();
+    startTimer(pedido >= 0);
     paint();
     openModal(dlg, { focus: '[data-run-act="done"]', onClose: () => { stop(); dlg.remove(); } });
     pill?.refresh();  // al pintar por primera vez el diálogo aún no se veía

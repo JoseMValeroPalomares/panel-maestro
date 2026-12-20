@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app import contextos
+from app import contextos, esquema_auto
 from app.board_convert import convert_text
 from app.database import get_db
 from core import undo
@@ -94,6 +94,8 @@ class BoardIn(BaseModel):
     contexto: str | None = Field(default=None, max_length=12)
     proyecto_id: int | None = Field(default=None, ge=0)
     asignatura_id: int | None = Field(default=None, ge=0)
+    # De un proyecto o una asignatura y sin contenido: empieza ya rellenado con lo suyo (app/esquema_auto.py)
+    rellenar: bool = False
 
 
 class BoardContext(BaseModel):
@@ -192,14 +194,28 @@ def create_board(board: BoardIn):
                 "SELECT contexto, asignatura_id, proyecto_id FROM inbox WHERE id=?", (board.item_id,)
             ).fetchone()
             ctx, asig, proy = it["contexto"] or "puntual", it["asignatura_id"], it["proyecto_id"]  # el de su tarea
+        data = board.data
+        if data is None and board.rellenar and (proy or asig):
+            doc = esquema_auto.para(conn, proy, asig)
+            data = json.dumps(doc, ensure_ascii=False) if doc else None
         cursor.execute(
             "INSERT INTO boards (name, item_id, contexto, asignatura_id, proyecto_id) VALUES (?, ?, ?, ?, ?)",
             (board.name, board.item_id, ctx, asig, proy),
         )
         board_id = cursor.lastrowid
-        cursor.execute("INSERT INTO board_canvas (board_id, data) VALUES (?, ?)", (board_id, board.data or "{}"))
+        cursor.execute("INSERT INTO board_canvas (board_id, data) VALUES (?, ?)", (board_id, data or "{}"))
         conn.commit()
     return {"status": "success", "id": board_id}
+
+
+@api_router.get("/esquema-auto")
+def esquema_rellenado(proyecto_id: int | None = None, asignatura_id: int | None = None):
+    """El esquema de un proyecto o una asignatura, para ponerlo en un tablero que ya existe (board.js lo coloca)."""
+    with get_db() as conn:
+        doc = esquema_auto.para(conn, proyecto_id, asignatura_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Ese proyecto o asignatura ya no existe")
+    return doc
 
 
 @api_router.get("/{board_id}")

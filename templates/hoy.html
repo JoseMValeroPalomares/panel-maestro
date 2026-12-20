@@ -4,13 +4,13 @@
 {% block title_icon %}{{ icon('sun') }}{% endblock %}
 {% block heading %}<span id="hoyTitle">Hoy</span>{% endblock %}
 {% block actions %}
-<a class="btn btn-ghost btn-sm" href="/calendario">{{ icon('calendar', 'icon-sm') }}<span class="hide-mobile">Calendario</span></a>
+<a class="btn btn-ghost btn-sm" href="/calendario" aria-label="Calendario">{{ icon('calendar', 'icon-sm') }}<span class="hide-mobile">Calendario</span></a>
 {% endblock %}
 {% block content %}
 {#- Hoy es el resumen de todo (Uso real, tanda 2): lo de ahora con el pomodoro, el día con su guía (las rutinas), lo
-    que vence, los proyectos y la semana. Siempre «todo»: el contexto filtra las demás páginas, no el resumen. -#}
+    que vence, los proyectos y la semana. Siempre «todo»: el contexto filtra las demás páginas, no el resumen.
+    En escritorio cabe entero en la ventana: tres columnas (día y semana · tareas · lo demás) y cada tarjeta se desplaza por dentro. -#}
 <div class="hoy">
-  <p class="hoy-sub small muted" id="hoySub" aria-live="polite"></p>
   <div class="hoy-alert" id="hoyCopias" role="status" hidden></div>
 
   <section class="panel hoy-ahora" id="hoyAhora" aria-labelledby="hAhora">
@@ -21,12 +21,16 @@
   </section>
 
   <div class="hoy-cols">
-    <section class="panel hoy-card hoy-dia" aria-labelledby="hDia">
-      <div class="panel-header"><h2 id="hDia">{{ icon('calendar-clock', 'icon-sm') }}Tu día</h2><span class="grow"></span>
-        <a class="tiny" id="hoyDiaLink" href="/calendario?vista=day">Abrir en el calendario</a></div>
-      <div class="hoy-semana-tira" id="hoyTira" role="group" aria-label="Día de la semana"></div>
-      <div class="panel-body" id="hoyDia"><span class="skeleton skeleton-card"></span></div>
-    </section>
+    <div class="hoy-principal">
+      <section class="panel hoy-card hoy-dia" aria-labelledby="hDia">
+        <div class="panel-header"><h2 id="hDia">{{ icon('calendar-clock', 'icon-sm') }}Tu día</h2><span class="grow"></span>
+          <a class="tiny" id="hoyDiaLink" href="/calendario?vista=day">Abrir en el calendario</a></div>
+        <div class="hoy-semana-tira" id="hoyTira" role="group" aria-label="Día de la semana"></div>
+        <div class="panel-body" id="hoyDia"><span class="skeleton skeleton-card"></span></div>
+      </section>
+      <section class="panel hoy-card hoy-semana" aria-labelledby="hSemana"><div class="panel-header"><h2 id="hSemana">{{ icon('chart-column', 'icon-sm') }}Tu semana</h2><span class="grow"></span><a class="tiny" href="/revision">Revisión completa</a></div>
+        <div class="panel-body" id="hoySemana"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
+    </div>
 
     <div class="hoy-side">
       <section class="panel hoy-card" aria-labelledby="hTareas"><div class="panel-header"><h2 id="hTareas">{{ icon('list-todo', 'icon-sm') }}Tareas de hoy</h2><span class="grow"></span><span class="tiny muted tabular hoy-count" id="hoyTareasCount"></span><a class="tiny" href="/tareas">Todas</a></div>
@@ -35,22 +39,20 @@
         <div class="panel-body" id="hoyVence"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
       <section class="panel hoy-card" aria-labelledby="hProy"><div class="panel-header"><h2 id="hProy">{{ icon('rocket', 'icon-sm') }}Proyectos en curso</h2><span class="grow"></span><a class="tiny" href="/proyectos">Proyectos</a></div>
         <div class="panel-body" id="hoyProyectos"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
-      <section class="panel hoy-card" aria-labelledby="hSemana"><div class="panel-header"><h2 id="hSemana">{{ icon('chart-column', 'icon-sm') }}Tu semana</h2><span class="grow"></span><a class="tiny" href="/revision">Revisión completa</a></div>
-        <div class="panel-body" id="hoySemana"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
+    </div>
+
+    <div class="hoy-mas">
+      <section class="panel hoy-card" aria-labelledby="hRepaso"><div class="panel-header"><h2 id="hRepaso">{{ icon('layers', 'icon-sm') }}Repaso</h2></div>
+        <div class="panel-body" id="hoyRepaso"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
+      <section class="panel hoy-card" aria-labelledby="hComida"><div class="panel-header"><h2 id="hComida">{{ icon('utensils-crossed', 'icon-sm') }}Comida</h2><span class="grow"></span><a class="tiny" href="/comidas/">Plan</a></div>
+        <div class="panel-body" id="hoyComida"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
+      <section class="panel hoy-card" aria-labelledby="hDinero" id="hoyDineroCard" hidden><div class="panel-header"><h2 id="hDinero">{{ icon('wallet', 'icon-sm') }}Dinero</h2><span class="grow"></span><a class="tiny" href="/economia">Economía</a></div>
+        <div class="panel-body" id="hoyDinero"></div></section>
+      <section class="panel hoy-card" aria-labelledby="hRend"><div class="panel-header"><h2 id="hRend">{{ icon('activity', 'icon-sm') }}Rendimiento</h2><span class="grow"></span><a class="tiny" href="/rendimiento">Panel</a></div>
+        <div class="panel-body" id="hoyRend"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
+      <p class="hoy-quiet small muted" id="hoyQuiet" hidden></p>
     </div>
   </div>
-
-  <div class="hoy-mas">
-    <section class="panel hoy-card" aria-labelledby="hRepaso"><div class="panel-header"><h2 id="hRepaso">{{ icon('layers', 'icon-sm') }}Repaso</h2></div>
-      <div class="panel-body" id="hoyRepaso"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
-    <section class="panel hoy-card" aria-labelledby="hComida"><div class="panel-header"><h2 id="hComida">{{ icon('utensils-crossed', 'icon-sm') }}Comida</h2><span class="grow"></span><a class="tiny" href="/comidas/">Plan</a></div>
-      <div class="panel-body" id="hoyComida"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
-    <section class="panel hoy-card" aria-labelledby="hDinero" id="hoyDineroCard" hidden><div class="panel-header"><h2 id="hDinero">{{ icon('wallet', 'icon-sm') }}Dinero</h2><span class="grow"></span><a class="tiny" href="/economia">Economía</a></div>
-      <div class="panel-body" id="hoyDinero"></div></section>
-    <section class="panel hoy-card" aria-labelledby="hRend"><div class="panel-header"><h2 id="hRend">{{ icon('activity', 'icon-sm') }}Rendimiento</h2><span class="grow"></span><a class="tiny" href="/rendimiento">Panel</a></div>
-      <div class="panel-body" id="hoyRend"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
-  </div>
-  <p class="hoy-quiet small muted" id="hoyQuiet" hidden></p>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ asset('/static/js/esfera.js') }}"></script><script src="{{ asset('/static/js/hoy.js') }}"></script>{% endblock %}

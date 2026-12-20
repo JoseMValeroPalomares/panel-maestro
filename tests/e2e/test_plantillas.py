@@ -20,7 +20,7 @@ def test_tablero_desde_la_galeria_y_guardar_el_tablero_entero(page, server, api)
     page.goto(f"{server}/inbox")
     page.wait_for_load_state("networkidle")
     page.wait_for_function("window.__board && window.__board.state.boardId")
-    page.locator("#paneTabPlantilla").click()
+    page.locator("#btnFormas").click()
     tile = page.locator('#templateList .tg-item[data-key="c:matriz"]')
     tile.wait_for()
     expect(tile.locator(".tg-thumb svg")).to_be_visible()  # miniatura

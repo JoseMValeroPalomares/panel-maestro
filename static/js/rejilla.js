@@ -26,7 +26,8 @@
                                         item-list.js se arrastran con su asa de siempre (sortable.js, opción `libre`)
        orden: 'clave',                  orden de partida de lo que aún no tiene sitio (opcional)
      })
-     r.init(); r.layout(); r.menuItems(it); r.reset(id); r.activa(); r.libre (para Sortable/ItemList)
+     r.init(); r.layout(); r.menuItems(it); r.reset(id); r.recolocarTodo(); r.activa(); r.libre (para Sortable/ItemList)
+   Botón «Recolocar» común: r.boton(el) lo enseña solo con la cuadrícula puesta (se revisa en cada layout) y llama a r.recolocarTodo().
    ========================================================================== */
 window.Rejilla = (function () {
   'use strict';
@@ -142,7 +143,7 @@ window.Rejilla = (function () {
     const mapaDe = (puestos) => Object.fromEntries(puestos.filter((p) => p.id != null).map((p) => [String(p.id), { x: p.x, y: p.y }]));
 
     const widths = new WeakMap();
-    let pendientes = new Set(), raf = 0;
+    let pendientes = new Set(), raf = 0, redimensionando = false;
     function recolocar(list) {  // varias en el mismo fotograma: una vez
       pendientes.add(list);
       if (raf) return;
@@ -150,7 +151,9 @@ window.Rejilla = (function () {
         raf = 0;
         const ls = pendientes;
         pendientes = new Set();
-        if (!isActive() || arrastre) return;
+        // Arrastrando o cambiando un tamaño manda quien lo hace (colocarCon); recolocar aquí sin ella devolvería las
+        // apartadas a su sitio y en el fotograma siguiente se volverían a apartar: parpadeo
+        if (!isActive() || arrastre || redimensionando) return;
         ls.forEach((l) => { if (l.isConnected) colocar(l); });
       });
     }
@@ -174,8 +177,16 @@ window.Rejilla = (function () {
       listas().forEach((l) => l.classList.remove('rj-libre'));
     }
 
+    const botones = [];
+    function boton(el) {
+      if (!el) return;
+      botones.push(el);
+      el.hidden = !isActive();
+      el.addEventListener('click', recolocarTodo);
+    }
     function layout() {
       observer.disconnect();
+      botones.forEach((b) => { b.hidden = !isActive(); });
       const host = o.host();
       if (!host) return;
       if (!isActive()) { limpiar(); return; }
@@ -203,6 +214,7 @@ window.Rejilla = (function () {
       if (size.w === 'todo') size.w = tracksOf(start.parentElement);
       const step = () => { const list = card(id).parentElement; return (list.clientWidth + GAP_PX) / tracksOf(list); };
       fijar(start.parentElement);
+      redimensionando = true;
       document.body.classList.add('is-resizing');
       document.body.dataset.resize = axis;
 
@@ -223,6 +235,7 @@ window.Rejilla = (function () {
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onCancel);
         window.removeEventListener('keydown', onKey, true);
+        redimensionando = false;
         document.body.classList.remove('is-resizing');
         delete document.body.dataset.resize;
         if (keep) save(id, size);
@@ -265,6 +278,33 @@ window.Rejilla = (function () {
       });
       guardarSitios(list, mapaDe(puestos));
       if (window.Mov) Mov.flip(enLista(list), () => colocar(list), { duration: 320 }); else colocar(list);
+    }
+
+    /* Recolocar todo (botón «Recolocar» de cada cuadrícula): olvida los sitios y vuelve a poner cada tarjeta, en el orden
+       en que se ve (de arriba abajo y de izquierda a derecha), en el primer hueco donde quepa. Los tamaños no cambian. */
+    function recolocarTodo() {
+      if (!isActive()) return;
+      const ls = listas();
+      ls.forEach((list) => {
+        const T = tracksOf(list);
+        const actuales = enLista(list).map((li) => ({ id: String(idDe(li)), x: Number(li.style.getPropertyValue('--card-x')) || 0,
+          y: Number(li.style.getPropertyValue('--card-y')) || 0, w: Math.min(T, Number(li.style.getPropertyValue('--card-w')) || TRACKS_PER_COLUMN),
+          rows: Number(li.style.getPropertyValue('--card-rows')) || filasDe(li) })).sort((a, b) => a.y - b.y || a.x - b.x);
+        const puestos = [];
+        const choca = (x, y, w, rows) => puestos.some((p) => x < p.x + p.w && p.x < x + w && y < p.y + p.rows && p.y < y + rows);
+        actuales.forEach((d) => {
+          const ys = [...new Set([0, ...puestos.map((p) => p.y + p.rows)])].sort((a, b) => a - b);
+          let sitio = null;
+          for (const y of ys) {
+            for (let x = 0; x + d.w <= T && !sitio; x += SNAP) if (!choca(x, y, d.w, d.rows)) sitio = { x, y };
+            if (sitio) break;
+          }
+          puestos.push({ ...d, ...(sitio || { x: 0, y: Math.max(0, ...puestos.map((p) => p.y + p.rows)) }) });
+        });
+        guardarSitios(list, mapaDe(puestos));
+      });
+      const todo = () => ls.forEach((l) => colocar(l));
+      if (window.Mov && !Mov.reduce()) Mov.flip(cards(), todo, { duration: 360 }); else todo();
     }
 
     /* ---------- Cambiar de sitio arrastrando: la sombra marca dónde caerá y las demás se apartan ---------- */
@@ -482,6 +522,7 @@ window.Rejilla = (function () {
       return [
         ...(size.w || size.h ? [{ label: 'Tamaño normal', icon: 'rotate-ccw', onClick: () => reset(it.id) }] : []),
         ...(li ? [{ label: 'Juntar los huecos de la cuadrícula', icon: 'layout-grid', onClick: () => juntar(li.parentElement) }] : []),
+        ...(li ? [{ label: 'Recolocar toda la cuadrícula', icon: 'wand-sparkles', onClick: recolocarTodo }] : []),
       ];
     }
 
@@ -504,28 +545,20 @@ window.Rejilla = (function () {
       matchMedia('(min-width: 768px)').addEventListener('change', layout);
     }
 
-    return { init, layout, menuItems, reset, juntar, activa: isActive, libre };
+    return { init, layout, menuItems, reset, juntar, recolocarTodo, boton, activa: isActive, libre };
   }
 
   /* La R: recorre en rueda los modos de una página (Mayús + R, hacia atrás). Respeta G + R (llega antes, ya
      atendido), campos y diálogos abiertos. `cambiar(dir)` recibe +1 o −1; `movil`: también en el móvil (la página
      quita entonces de su rueda lo que allí no hay, como la cuadrícula). */
+  // R / Mayús + R: la regla común de ui.js (teclaVistas); aquí solo se añade que sin ancho no hay cuadrícula
   function teclaR(cambiar, { cuando = () => true, movil = false } = {}) {
-    document.addEventListener('keydown', (e) => {
-      if (e.key.toLowerCase() !== 'r' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = e.target;
-      if (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName || '') || document.querySelector('dialog[open]')) return;
-      if ((!movil && !ancho()) || !cuando()) return;
-      e.preventDefault();
-      cambiar(e.shiftKey ? -1 : 1);
+    window.teclaVistas((dir) => {
+      cambiar(dir);
       document.activeElement?.closest?.('.il-item')?.scrollIntoView({ block: 'nearest' });
-    });
+    }, { cuando: () => (movil || ancho()) && cuando() });
   }
-  // El siguiente de una rueda: rueda(['a', 'b', 'c'], 'c', 1) = 'a'; con uno que no está, el primero
-  function rueda(modos, actual, dir = 1) {
-    const i = modos.indexOf(actual);
-    return i < 0 ? modos[0] : modos[(i + dir + modos.length) % modos.length];
-  }
+  const rueda = (modos, actual, dir = 1) => window.vistaEnRueda(modos, actual, dir);
 
   return { crear, teclaR, rueda, ancho };
 })();

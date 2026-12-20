@@ -1126,10 +1126,127 @@ def limite_up(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE inbox ADD COLUMN limite INTEGER NOT NULL DEFAULT 0")
 
 
+def categorias_up(conn: sqlite3.Connection) -> None:
+    """Solo añade: las secciones pasan a llamarse categorías en la interfaz y valen también para las tareas sueltas
+    (ni proyecto ni asignatura). `secciones.version_id` = categoría dentro de una versión y `versiones.seccion_id` =
+    versión dentro de una categoría. El texto `inbox.category` de las tareas e ideas sueltas pasa a ser una categoría
+    de verdad (la columna se conserva tal cual)."""
+    if not (_table_exists(conn, "secciones") and _table_exists(conn, "versiones")):
+        return  # BD a medias (pruebas de migraciones sueltas)
+    if not has_column(conn, "secciones", "version_id"):
+        conn.execute("ALTER TABLE secciones ADD COLUMN version_id INTEGER")
+    if not has_column(conn, "versiones", "seccion_id"):
+        conn.execute("ALTER TABLE versiones ADD COLUMN seccion_id INTEGER")
+    necesarias = ("note_id", "proyecto_id", "asignatura_id", "seccion_id", "category", "sort_order")
+    if not all(has_column(conn, "inbox", c) for c in necesarias):
+        return  # BD a medias (pruebas de migraciones sueltas): no hay nada que pasar a categorías
+    filas = conn.execute(
+        "SELECT id, trim(category) AS cat FROM inbox WHERE parent_id IS NULL AND note_id IS NULL "
+        "AND proyecto_id IS NULL AND asignatura_id IS NULL AND seccion_id IS NULL AND item_type IN ('tarea', 'nota') "
+        "AND category IS NOT NULL AND trim(category) != '' ORDER BY sort_order DESC, id"
+    ).fetchall()
+    ya = {
+        r["nombre"].lower(): r["id"]
+        for r in conn.execute("SELECT id, nombre FROM secciones WHERE proyecto_id IS NULL AND asignatura_id IS NULL")
+    }
+    orden = conn.execute(
+        "SELECT COALESCE(MAX(orden), 0) FROM secciones WHERE proyecto_id IS NULL AND asignatura_id IS NULL"
+    ).fetchone()[0]
+    for f in filas:
+        clave = f["cat"].lower()
+        if clave not in ya:
+            orden += 1
+            ya[clave] = conn.execute(
+                "INSERT INTO secciones (nombre, orden) VALUES (?, ?)", (f["cat"][:120], orden)
+            ).lastrowid
+        conn.execute("UPDATE inbox SET seccion_id=? WHERE id=?", (ya[clave], f["id"]))
+
+
+def categorias_down(conn: sqlite3.Connection) -> None:
+    # Las categorías creadas y las tareas dentro se quedan; solo se olvida el anidado con las versiones
+    if has_column(conn, "secciones", "version_id"):
+        conn.execute("ALTER TABLE secciones DROP COLUMN version_id")
+    if has_column(conn, "versiones", "seccion_id"):
+        conn.execute("ALTER TABLE versiones DROP COLUMN seccion_id")
+
+
 def limite_down(conn: sqlite3.Connection) -> None:
     # La fecha se queda: solo deja de leerse como límite
     if has_column(conn, "inbox", "limite"):
         conn.execute("ALTER TABLE inbox DROP COLUMN limite")
+
+
+def reto_up(conn: sqlite3.Connection) -> None:
+    """Solo añade: el reto de 30 días. `retos` guarda cada reto (inicio, días y lo creado para él en JSON);
+    `actividad_log` apunta repasos y escritura (flashcard repasada con su calidad, nota repasada con recuerdo activo,
+    nota nueva) para poder contarlos por día; el día de Rendimiento gana palacio de la memoria y memoria de trabajo."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS retos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        titulo TEXT NOT NULL,
+        inicio TEXT NOT NULL,
+        dias INTEGER NOT NULL DEFAULT 30,
+        config TEXT NOT NULL DEFAULT '{}',
+        creado REAL NOT NULL DEFAULT (unixepoch()))"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS actividad_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        dia TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        ref TEXT,
+        valor INTEGER,
+        at REAL NOT NULL)"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_actividad_tipo_dia ON actividad_log (tipo, dia)")
+    if _table_exists(conn, "rend_dias"):
+        for col in ("palacio", "palacio_de", "mt_digitos", "mt_nback"):
+            if not has_column(conn, "rend_dias", col):
+                conn.execute(f"ALTER TABLE rend_dias ADD COLUMN {col} INTEGER")
+
+
+def reto_down(conn: sqlite3.Connection) -> None:
+    conn.execute("DROP TABLE IF EXISTS retos")
+    conn.execute("DROP TABLE IF EXISTS actividad_log")
+    if _table_exists(conn, "rend_dias"):
+        for col in ("palacio", "palacio_de", "mt_digitos", "mt_nback"):
+            if has_column(conn, "rend_dias", col):
+                conn.execute(f"ALTER TABLE rend_dias DROP COLUMN {col}")
+
+
+RUTAS_A_MANO = {
+    "rutas": [("titulo_manual", "INTEGER NOT NULL DEFAULT 0")],
+    "ruta_videos": [
+        ("tipo", "TEXT NOT NULL DEFAULT 'video'"),  # video | paso (un paso escrito a mano, con o sin enlace)
+        ("url", "TEXT"),  # el enlace de un paso (un vídeo de YouTube ya tiene el suyo)
+        ("estado", "TEXT"),  # el de un paso: visto (= hecho) | quiero | pendiente (los vídeos lo leen del Baúl)
+        ("titulo_manual", "INTEGER NOT NULL DEFAULT 0"),  # renombrado a mano: importar otra vez no lo pisa
+        (
+            "sugeridos",
+            "TEXT",
+        ),  # JSON: vídeos que el autor enlaza desde este (tarjetas «?» y descripción); NULL = sin leer
+    ],
+}
+
+
+def rutas_a_mano_up(conn: sqlite3.Connection) -> None:
+    """Solo añade columnas: hojas de ruta hechas a mano (clave 'manual:…'), pasos escritos, títulos cambiados a mano
+    y la caché de los vídeos que el autor sugiere desde cada uno."""
+    for tabla, cols in RUTAS_A_MANO.items():
+        if not _table_exists(conn, tabla):
+            continue
+        for col, tipo in cols:
+            if not has_column(conn, tabla, col):
+                conn.execute(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}")
+
+
+def rutas_a_mano_down(conn: sqlite3.Connection) -> None:
+    for tabla, cols in RUTAS_A_MANO.items():
+        if not _table_exists(conn, tabla):
+            continue
+        for col, _ in cols:
+            if has_column(conn, tabla, col):
+                conn.execute(f"ALTER TABLE {tabla} DROP COLUMN {col}")
 
 
 MIGRATIONS = [
@@ -1199,4 +1316,24 @@ MIGRATIONS = [
         33, "proyectos y asignaturas: secciones de tareas (secciones, inbox.seccion_id)", secciones_up, secciones_down
     ),
     Migration(34, "tareas: fecha límite («antes del viernes», inbox.limite)", limite_up, limite_down),
+    Migration(
+        35,
+        "categorías: también sueltas, dentro de una versión o con versiones dentro (secciones.version_id, "
+        "versiones.seccion_id)",
+        categorias_up,
+        categorias_down,
+    ),
+    Migration(
+        36,
+        "reto de 30 días: retos, registro de repasos (actividad_log), palacio y memoria de trabajo en el día",
+        reto_up,
+        reto_down,
+    ),
+    Migration(
+        37,
+        "hojas de ruta a mano: pasos escritos, títulos propios y vídeos sugeridos por el autor (rutas.titulo_manual, "
+        "ruta_videos.tipo/url/estado/titulo_manual/sugeridos)",
+        rutas_a_mano_up,
+        rutas_a_mano_down,
+    ),
 ]

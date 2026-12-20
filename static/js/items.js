@@ -17,7 +17,7 @@
   const PRIO = { alta: 'Prioridad alta', media: 'Prioridad media', baja: 'Prioridad baja' };
   const TYPE_KEY = 'capture-type';
 
-  const S = { items: [], byId: {}, kids: {}, counts: null, loaded: false };
+  const S = { items: [], byId: {}, kids: {}, counts: null, loaded: false, secciones: [] };
   let loading = null;
   let pending = 0;   // escrituras propias en curso: no se recarga a medias
 
@@ -45,6 +45,7 @@
       const data = await api('/api/items', { quiet: true });
       index(data.items);
       S.counts = data.counts;
+      S.secciones = data.secciones || [];
       S.loaded = true;
       emit();
     })();
@@ -63,7 +64,7 @@
   }
 
   // Otra pestaña (o una nota guardada aquí) cambió algo: se recarga si ya se estaba usando
-  onDataChange(/^\/api\/(items|inbox|notes|bulk\/notes|capture)/, () => { if (S.loaded && !pending) load(); });
+  onDataChange(/^\/api\/(items|inbox|notes|bulk\/notes|capture|secciones)/, () => { if (S.loaded && !pending) load(); });
 
   /* ---------- Consultas ---------- */
   const get = (id) => S.byId[id];
@@ -334,21 +335,83 @@
       typeBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.captureType === t)));
       if (repeatBox) repeatBox.hidden = t !== 'rutina';
       form.querySelectorAll('[data-opt-when]').forEach((n) => { n.hidden = t === 'rutina'; });
+      if (form.querySelector('[data-alta-titulo]')) {
+        const nombre = { tarea: 'tarea', idea: 'idea', rutina: 'rutina' }[t];
+        form.querySelector('[data-alta-titulo]').textContent = 'Nueva ' + nombre;
+        form.querySelector('[data-crear]').textContent = 'Crear ' + nombre;
+        ta.placeholder = { tarea: '¿Qué tienes que hacer?', idea: '¿Qué quieres recordar?', rutina: '¿Qué quieres repetir?' }[t];
+      }
       runPreview();
     };
     const daysSlot = form.querySelector('[data-capture-days]');
     if (daysSlot) daysSlot.innerHTML = dayPicker({ legend: 'Se repite', hideLegend: true });
     const daysBox = form.querySelector('[data-opt-days]');
+    const otrosDias = form.querySelector('[data-otros-dias]');
     if (daysBox) {
-      daysBox.innerHTML = dayChoices().map(([l, d, n]) => `<button type="button" class="chip chip-sm" data-opt-day="${d}" aria-pressed="false" title="${n} ${Number(d.slice(8))}"${l.length === 1 ? ` aria-label="${n} ${Number(d.slice(8))}"` : ''}>${l}</button>`).join('')
-        + '<button type="button" class="chip chip-sm" data-opt-day="" aria-pressed="false">Sin fecha</button>';
+      dayChoices().forEach(([l, d, n], i) => {
+        const zona = otrosDias && i > 1 ? otrosDias : daysBox;
+        zona.insertAdjacentHTML('beforeend', `<button type="button" class="chip chip-sm" data-opt-day="${d}" aria-pressed="false" title="${n} ${Number(d.slice(8))}"${l.length === 1 ? ` aria-label="${n} ${Number(d.slice(8))}"` : ''}${!i && otrosDias ? ' data-hoy' : ''}>${l}</button>`);
+      });
+      daysBox.insertAdjacentHTML('beforeend', '<button type="button" class="chip chip-sm" data-opt-day="" aria-pressed="false">Sin fecha</button>');
     }
     if (more && window.Rapido) Rapido.more(more, SCREEN);
     const catList = form.querySelector('datalist');
-    more?.addEventListener('toggle', () => {
-      if (more.open && catList) catList.innerHTML = [...new Set(S.items.map((i) => i.category).filter(Boolean))].sort().map((c) => `<option value="${escapeHtml(c)}">`).join('');
+    const destino = form.querySelector('[data-capture-where]');
+    const fecha = form.querySelector('[data-opt-date]');
+    const limite = form.querySelector('[data-opt-limite]');
+    const notas = form.querySelector('[data-opt-notas]');
+    const pasos = form.querySelector('[data-opt-pasos]');
+    const version = form.querySelector('[data-opt-version]');
+    const fijo = form.hasAttribute('data-fijo');  // Proyectos: el sitio no se elige ni se olvida al guardar
+    const whereActual = () => (destino ? destino.value : form.dataset.where || '');
+    const sitio = () => { const w = whereActual() && window.Ctx ? Ctx.whereToPatch(whereActual()) : {}; return { proyecto_id: w.proyecto_id || null, asignatura_id: w.asignatura_id || null }; };
+    destino?.addEventListener('change', () => { form.setWhere(destino.value); runPreview(); });
+    // Categoría: el menú común (Categorias.elegir), con las del sitio elegido; una categoría dentro de una versión la trae
+    const secBtn = form.querySelector('[data-opt-seccion]');
+    function setCategoria(id) {
+      const c = id && window.Categorias ? Categorias.get(id) : null;
+      opt.seccion_id = c ? c.id : undefined;
+      if (secBtn) {
+        secBtn.querySelector('[data-valor]').textContent = c ? c.nombre : 'Sin categoría';
+        secBtn.classList.toggle('is-vacio', !c);
+      }
+      if (c?.version_id && version) {
+        if (![...version.options].some((o) => o.value === String(c.version_id))) version.add(new Option((form.versiones?.() || Ctx.data.versiones).find((v) => v.id === c.version_id)?.nombre || 'Versión', c.version_id));
+        version.value = String(c.version_id);
+      }
+      runPreview();
+    }
+    secBtn?.addEventListener('click', () => {
+      const s_ = sitio();
+      Categorias.elegir(secBtn, s_, {
+        actual: opt.seccion_id || null,
+        versiones: s_.proyecto_id ? (form.versiones?.() || Ctx.data.versiones).filter((v) => v.proyecto_id === s_.proyecto_id) : [],
+        alElegir: (id) => { setCategoria(id); secBtn.focus(); },
+      });
     });
+    // Cambiar de sitio deja fuera la categoría de otro
+    const cuadrarCategoria = () => {
+      const c = opt.seccion_id && window.Categorias ? Categorias.get(opt.seccion_id) : null;
+      const s_ = sitio();
+      if (c && ((c.proyecto_id || null) !== s_.proyecto_id || (c.asignatura_id || null) !== s_.asignatura_id)) setCategoria(null);
+    };
+    version?.addEventListener('change', () => {  // otra versión: la categoría de dentro de otra versión ya no vale
+      const c = opt.seccion_id && window.Categorias ? Categorias.get(opt.seccion_id) : null;
+      if (c?.version_id && String(c.version_id) !== version.value) setCategoria(null);
+    });
+    function versiones() {
+      if (!version) return;
+      const proyecto = Ctx.whereToPatch(whereActual()).proyecto_id;
+      const opciones = (form.versiones?.() || Ctx.data.versiones).filter(v => v.proyecto_id === proyecto && v.estado === 'abierta');
+      const anterior = version.value;
+      version.closest('label').hidden = !opciones.length;
+      cuadrarCategoria();
+      version.replaceChildren(new Option('Sin versión', ''));
+      for (const v of opciones) version.add(new Option(v.nombre, v.id, false, String(v.id) === anterior));
+    }
     const paintOpts = () => {
+      if (fecha) fecha.value = opt.due_date || '';
+      if (limite) limite.checked = !!opt.limite;
       form.querySelectorAll('[data-opt-day]').forEach((b) => b.setAttribute('aria-pressed', String(opt.due_date !== undefined && b.dataset.optDay === opt.due_date)));
       form.querySelectorAll('[data-opt-dur]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.optDur) === opt.duration_min)));
       form.querySelectorAll('[data-opt-prio]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.optPrio === opt.priority)));
@@ -364,6 +427,11 @@
     });
     const timeIn = form.querySelector('[data-opt-time]');
     const catIn = form.querySelector('[data-opt-cat]');
+    catIn?.addEventListener('focus', () => {
+      if (catList) catList.replaceChildren(...[...new Set(S.items.map(i => i.category).filter(Boolean))].sort().map(c => new Option(c, c)));
+    });
+    fecha?.addEventListener('input', () => { opt.due_date = fecha.value; paintOpts(); runPreview(); });
+    limite?.addEventListener('change', () => { opt.limite = limite.checked; runPreview(); });
     timeIn?.addEventListener('input', () => { const t = parseTime(timeIn.value); opt.due_time = timeIn.value.trim() ? (t || undefined) : undefined; runPreview(); });
     catIn?.addEventListener('input', () => { opt.category = catIn.value.trim() || undefined; runPreview(); });
 
@@ -377,8 +445,13 @@
     const PREFIX = /^\s*[tiregTIREG]\s*:/;
     const where = () => (form.dataset.where && window.Ctx ? Ctx.whereToPatch(form.dataset.where) : {});
     const bodyFor = (dry) => {
-      const type = curType();
-      return withContext({ text: `${type === 'idea' ? 'i' : 't'}: ${ta.value.trim()}`, opciones: opciones(), dry_run: dry, ...where() });
+      const texto = ta.value.trim();
+      const text = pasos && /^[ti]\s*:/i.test(texto) ? texto : `${curType() === 'idea' ? 'i' : 't'}: ${texto}`;
+      const elegidas = opciones();
+      if (version?.value) elegidas.version_id = Number(version.value);
+      if (!dry && notas?.value.trim()) elegidas.details = notas.value.trim();
+      if (!dry && pasos?.value.trim()) elegidas.pasos = pasos.value.trim();
+      return withContext({ text, opciones: elegidas, dry_run: dry, ...where() });
     };
     const runPreview = window.Rapido ? Rapido.preview(async () => {
       const t = ta.value.trim();
@@ -414,6 +487,13 @@
       literal = false;
       if (timeIn) timeIn.value = '';
       if (catIn) catIn.value = '';
+      if (notas) notas.value = '';
+      if (version && !fijo) version.value = '';  // en un proyecto, la siguiente va a la misma versión y categoría
+      if (secBtn && !fijo) setCategoria(null);
+      if (pasos) { pasos.value = ''; pasos.dispatchEvent(new Event('input')); }
+      const horaRutina = form.querySelector('[data-repeat-time]');
+      if (horaRutina) horaRutina.value = '';
+      if (destino) form.setWhere(form.dataset.predeterminado);
       repeatBox?.querySelectorAll('[data-day]').forEach((c) => { c.checked = true; });
       paintOpts();
       runPreview.cancel();
@@ -424,16 +504,31 @@
       e?.preventDefault();
       const type = curType();
       if (!ta.value.trim()) { ta.focus(); return; }
-      if (timeIn?.value.trim() && parseTime(timeIn.value) === null) { toast('Escribe la hora como 17:30', { type: 'info' }); timeIn.focus(); return; }
+      if (type !== 'rutina' && timeIn?.value.trim() && parseTime(timeIn.value) === null) { toast('Escribe la hora como 17:30', { type: 'info' }); timeIn.focus(); return; }
       const btn = form.querySelector('[type=submit]');
+      if (btn?.classList.contains('is-loading')) return;
       btn?.classList.add('is-loading');
       try {
         let id;
-        if (type === 'rutina' || PREFIX.test(ta.value)) {
+        const prefijo = PREFIX_RE.exec(ta.value)?.[1].toLowerCase();
+        if (pasos && (type === 'rutina' || (prefijo && !['i', 't'].includes(prefijo))) && pasos.value.trim()) {
+          toast('Guarda las subtareas con una tarea o idea', { type: 'info' }); return;
+        }
+        if (notas?.value.trim() && ['r', 'e', 'g'].includes(prefijo)) {
+          toast('Para guardar las notas, usa el tipo del formulario sin prefijo', { type: 'info' }); return;
+        }
+        if (type === 'rutina' || (prefijo && !(pasos && ['i', 't'].includes(prefijo)))) {
           const repeat = type === 'rutina' && repeatBox ? repeatFromDays(repeatBox) : null;
           if (type === 'rutina' && repeatBox && !repeat) { toast('Elige al menos un día', { type: 'info' }); return; }
           const time = form.querySelector('[data-repeat-time]')?.value;
           const extra = repeat ? { repeat, ...(time ? { due_time: time } : {}) } : {};
+          if (destino && repeat) {
+            if (notas.value.trim()) extra.details = notas.value.trim();
+            if (opt.priority) extra.priority = opt.priority;
+            if (opt.category) extra.category = opt.category;
+            if (opt.seccion_id) extra.seccion_id = opt.seccion_id;
+            if (version.value) extra.version_id = Number(version.value);
+          }
           if (form.dataset.where && window.Ctx) Object.assign(extra, Ctx.whereToPatch(form.dataset.where));
           id = await capture(ta.value, type, extra);
         } else {
@@ -444,7 +539,7 @@
             if (!r.queued) mark(r.id, 'new');
             return r.queued ? r : after(r);
           });
-          if (res.queued) { reset(); if (again) ta.focus(); else onSaved?.(null); return; }  // guardada en la cola
+          if (res.queued) { reset(); if (again) ta.focus(); else onSaved?.(null); form.alGuardar?.(again); return; }  // guardada en la cola
           if (res.status === 'error') { toast(res.message, { type: 'error' }); return; }
           id = res.id;
           if (body.opciones.duration_min && opt.duration_min !== undefined && window.Rapido) Rapido.defaults.set(SCREEN, 'dur', body.opciones.duration_min);
@@ -453,8 +548,9 @@
           });
         }
         reset();
-        if (id) form.setWhere?.('');
+        if (id && !destino && !fijo) form.setWhere('');
         if (again) ta.focus(); else onSaved?.(id);
+        form.alGuardar?.(again);
       } finally { btn?.classList.remove('is-loading'); }
     }
     form.addEventListener('submit', (e) => submit(e));
@@ -462,11 +558,13 @@
       if (e.key !== 'Enter' || e.isComposing || e.shiftKey || e.altKey) return;
       if (e.target.matches('button, summary, select') && !(e.ctrlKey || e.metaKey)) return;
       if (!e.target.matches('textarea, input')) return;
+      if ((e.target === notas || e.target === pasos) && !e.ctrlKey && !e.metaKey) return;
       if (e.target.matches('[data-repeat-time]') && !(e.ctrlKey || e.metaKey)) { submit(e); return; }
-      submit(e, (e.ctrlKey || e.metaKey) && inModal);
+      submit(e, (e.ctrlKey || e.metaKey) && (inModal || !!destino));
     });
     // Esc vacía la captura de la página (en el diálogo la cierra el propio diálogo)
-    if (!inModal) {
+    form.querySelector('[data-limpiar]')?.addEventListener('click', () => { reset(); ta.focus(); });
+    if (!inModal && !destino) {
       form.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || !ta.value.trim() || e.defaultPrevented) return;
         e.preventDefault();
@@ -475,11 +573,16 @@
       });
     }
     form.setType = setType;
+    form.setCategoria = setCategoria;
+    form.setVersion = (vid) => { if (version) { versiones(); version.value = vid ? String(vid) : ''; } };
     // «+» de un subgrupo (una asignatura o un proyecto): lo siguiente que se guarde va ahí
     form.setWhere = (where) => {
       form.dataset.where = where || '';
+      if (destino) Ctx.fillWhere(destino, where ? Ctx.whereToPatch(where) : {}).then(versiones);
+      else { versiones(); cuadrarCategoria(); }
+      if (fijo) return;
       const name = !where ? '' : where.startsWith('a:') ? Ctx.asig(Number(where.slice(2)))?.codigo : where.startsWith('p:') ? '#' + (Ctx.proy(Number(where.slice(2)))?.slug || '') : Ctx.label(where);
-      ta.placeholder = name ? `Nueva en ${name}…` : ta.dataset.ph;
+      if (!destino) ta.placeholder = name ? `Nueva en ${name}…` : ta.dataset.ph;
     };
     ta.dataset.ph = ta.placeholder;
   }

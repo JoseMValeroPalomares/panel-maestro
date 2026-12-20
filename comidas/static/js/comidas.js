@@ -509,7 +509,7 @@ function renderDayPanel() {
       <header class="dp-comida-head">${icon(f.icon, 'icon-sm')}<div class="dp-title"><h3>${f.label}</h3>
         ${platos.length ? `<span class="tabular small muted">${num(slot.total.kcal)} kcal</span>` : ''}</div>
         <span class="grow"></span>
-        <button type="button" class="btn btn-ghost btn-sm dp-doble" data-act="doble" data-dia="${selectedDia}" data-franja="${f.key}" title="Añadir primero y segundo para lo que falta" aria-label="Primero y segundo en ${f.label}">${icon('copy-plus', 'icon-sm')}<span class="hide-mobile">1.º y 2.º</span></button>
+        <button type="button" class="btn btn-ghost btn-sm dp-doble" data-act="doble" data-dia="${selectedDia}" data-franja="${f.key}" title="Añadir primero y segundo para lo que falta" aria-label="1.º y 2.º en ${f.label}">${icon('copy-plus', 'icon-sm')}<span class="hide-mobile">1.º y 2.º</span></button>
         ${platos.length ? pinBtn(slot, f.label, d.full.toLowerCase()) : ''}
         <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="templates" data-dia="${selectedDia}" data-franja="${f.key}" aria-label="Aplicar una plantilla a ${f.label}" title="Plantillas" aria-haspopup="menu">${icon('layout-template', 'icon-sm')}</button>
         <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="add" data-dia="${selectedDia}" data-franja="${f.key}" aria-label="Añadir plato a ${f.label}">${icon('plus', 'icon-sm')}</button>

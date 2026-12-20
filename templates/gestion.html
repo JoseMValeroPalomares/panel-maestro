@@ -1,17 +1,19 @@
 {% extends "_layout.html" %}
 {% block head %}<link rel="stylesheet" href="{{ asset('/static/css/gestion.css') }}">{% endblock %}
 {% block title_icon %}{{ icon('table-2') }}{% endblock %}
+{% block toolbar %}
+<div class="segmented gestion-tabs" role="tablist" aria-label="Qué gestionar">
+  <button type="button" role="tab" id="tab-notas" data-entity="notas" aria-selected="true" aria-controls="gestionPanel">{{ icon('notebook-pen', 'icon-sm') }}Notas</button>
+  <button type="button" role="tab" id="tab-platos" data-entity="platos" aria-selected="false" aria-controls="gestionPanel" tabindex="-1">{{ icon('utensils-crossed', 'icon-sm') }}Platos</button>
+  <button type="button" role="tab" id="tab-ingredientes" data-entity="ingredientes" aria-selected="false" aria-controls="gestionPanel" tabindex="-1">{{ icon('salad', 'icon-sm') }}Ingredientes</button>
+</div>
+{% endblock %}
 {% block actions %}
 <button type="button" class="btn btn-ghost" id="btnImport">{{ icon('upload') }}<span class="hide-mobile">Importar</span><span class="sr-only show-mobile">Importar</span></button>
 <button type="button" class="btn btn-ghost" id="btnExportAll" aria-haspopup="menu">{{ icon('download') }}<span class="hide-mobile">Exportar</span><span class="sr-only show-mobile">Exportar</span></button>
 {% endblock %}
 {% block content %}
 <div class="gestion">
-  <div class="segmented gestion-tabs" role="tablist" aria-label="Qué gestionar">
-    <button type="button" role="tab" id="tab-notas" data-entity="notas" aria-selected="true" aria-controls="gestionPanel">{{ icon('notebook-pen', 'icon-sm') }}Notas</button>
-    <button type="button" role="tab" id="tab-platos" data-entity="platos" aria-selected="false" aria-controls="gestionPanel" tabindex="-1">{{ icon('utensils-crossed', 'icon-sm') }}Platos</button>
-    <button type="button" role="tab" id="tab-ingredientes" data-entity="ingredientes" aria-selected="false" aria-controls="gestionPanel" tabindex="-1">{{ icon('salad', 'icon-sm') }}Ingredientes</button>
-  </div>
 
   <section id="gestionPanel" role="tabpanel" aria-labelledby="tab-notas" class="stack">
     <div class="gestion-filters">

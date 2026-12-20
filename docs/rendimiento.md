@@ -4,15 +4,27 @@ Página **Rendimiento** (menú «Vida») y tarjeta en **Hoy**. Funciona entera s
 
 ## Qué hace
 
-- **Dos preguntas de 30 s** (tanda 6), arriba en «Hoy»: por la mañana **¿Qué tal has dormido?** (1–5 y la hora de
-  acostarte, ya puesta) y desde las 18:00 **¿Cómo ha ido el día?** (energía, niebla y humor). Un toque guarda; lo demás
-  sale solo: los bloques de estudio del **contador** (Universidad) y lo que marques en tus **rutinas**. Avisos a las 09:30
-  y 22:30 (Panel → Avisos) solo si falta responder; en el portátil se responde la principal desde los botones de la
-  notificación (1 Fatal … 5 Genial). El registro completo sigue en «Registrar todo el día».
-- **Registro del día** (botón «Registrar»): la noche anterior, la mañana, los bloques de estudio, la tarde y cómo estás.
-  Viene relleno con los hábitos de tu último registro y con las rutinas que marcaste («Tomar el sol» → luz solar,
-  «Gimnasio» → entreno). Al guardar se marcan esas rutinas como hechas ese día.
-- **Hoy**: cuatro semáforos (balance metabólico, codificación, sueño y termorregulación, rotación) y las alertas.
+- **Registro** (pestaña de partida, `app/registro.py` + `static/js/registro.js`): el mes natural de un vistazo,
+  sacado de **todas tus rutinas**. Cada paso (o rutina sin pasos) es un hábito que toca los días de su regla desde que
+  se creó: una rutina de los lunes sale 4 o 5 veces en el mes. Crear o borrar una rutina o un paso se ve al momento.
+  Empieza de cero cada mes; dentro, semanas de lunes a domingo. Muestra las rutinas de hoy para marcarlas,
+  cumplimiento y rachas, estudio por asignatura (contador), entreno y ajedrez (si hay pasos así), sueño, energía y
+  palacio de la memoria, notas y flashcards y el resumen de cada semana.
+- **Qué es cada paso** se lee de su título (`registro.CLASES`: gimnasio/abdomen/cardio → entreno, «ajedrez» al
+  principio → ajedrez, estiramientos/ducha fría/meditación/activación → activación, luz solar, café, siesta, corte de
+  pantallas, sin dopamina, registro…). Sin casar con nada, el paso cuenta igual para el cumplimiento.
+- **Registro del día** (botón «Registrar»): la noche anterior, la mañana, los bloques de estudio, la tarde, cómo estás
+  y el palacio. Viene relleno con lo que dicen tus rutinas marcadas (`registro.deducir`): activación matutina (pasos
+  de activación de las rutinas de la mañana: todos = sí, algunos = parcial), despertar (hora de esa rutina), luz solar,
+  café, siesta, entreno (minutos del contador o duración del paso; fin = su hora + duración o la hora de la marca),
+  pantallas y hora de acostarte (corte y última marca de la rutina de la noche anterior) y blindaje de dopamina; lo que
+  falte, de tu último registro. Sin bloques guardados, entran solos los del contador (con recall si ese día hubo
+  flashcards o recuerdo activo). Cada campo precargado lleva su origen. Al guardar se marca el paso «Registro del
+  día» de tus rutinas. En Ajustes se puede fijar una rutina para un campo o «Ninguna».
+- **Hoy**: cuatro semáforos (balance metabólico, codificación, sueño y termorregulación, rotación) y las alertas. Sin
+  registrar nada ya funcionan: miran el día «efectivo» (lo registrado y, en lo que falte, lo deducido de las rutinas
+  y el contador). Desde las 18:00, **¿Cómo ha ido el día?** (energía, niebla y humor) con un toque. El aviso de la
+  mañana (¿qué tal has dormido?) abre «Registrar»; en el portátil se sigue respondiendo desde la notificación.
 - **Reglas** (código, sin IA; umbrales en Ajustes): alerta circadiana, termorregulación, ilusión de competencia,
   sobrecarga, blindaje de dopamina, fatiga persistente y desajuste circadiano. Cada alerta se guarda con su fecha
   y crea **una** tarea en la categoría «Rendimiento» (si ya hay una pendiente de la misma regla, no se repite).

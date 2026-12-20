@@ -1,14 +1,33 @@
-/* Economía (/economia): tarjetas como Hoy (hoy.css) + movimientos a todo el ancho */
-.ec { display: flex; flex-direction: column; gap: var(--sp-4); }
-.ec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--sp-4); align-items: start; }
+/* El espacio disponible cambia también al plegar la barra lateral. */
+.ec { container-type: inline-size; }
+.ec-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
 .ec-col { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.ec-col > :first-child { flex: 1; }
+@container (min-width: 600px) {
+  .ec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 960px) {
+  .ec-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ec-grid > .ec-movs { grid-column: span 2; }
+}
+.ec [data-panel] { container-type: inline-size; min-width: 0; }
+.ec .panel-header { flex-wrap: wrap; gap: var(--sp-1); }
+.ec .hoy-card :is(.panel-header, .ec-row) .btn { margin-top: 0; }
+.ec .panel-header h2, .ec .panel-body { overflow-wrap: anywhere; }
+.ec .panel-header [data-budgets] { color: var(--accent-text); }
 .ec-month .btn-sm { min-width: 7.5em; justify-content: center; }
 #ecColocar[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
 
 .ec-total { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; margin: 0 0 var(--sp-2); }
 .ec-total-n { font-size: var(--fs-28); font-weight: 700; letter-spacing: -0.02em; }
 .ec-note { margin: var(--sp-2) 0 0; }
-.ec-row { gap: var(--sp-2); }
+.ec-row { gap: var(--sp-2); flex-wrap: wrap; padding-block: var(--sp-1); }
+.ec-row .ec-link { flex-basis: 5em; }
+.ec-row[data-account] { row-gap: var(--sp-1); padding-block: var(--sp-2); }
+.ec-reparto { flex-basis: 100%; margin-left: 32px; height: 6px; border-radius: var(--r-pill); background: var(--fill); }
+.ec-reparto > span { display: block; height: 100%; border-radius: inherit; background: var(--tile-economia); }
+.ec-row [data-buy] { margin-left: auto; }
+.ec-total strong { font-size: var(--fs-20); }
 .ec-ico { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-sm); flex-shrink: 0;
   background: color-mix(in srgb, var(--tile-economia) 16%, transparent); color: var(--text-2); }
 .ec-link { text-align: left; background: none; padding: 0; min-width: 0; font-size: inherit; color: var(--text); }
@@ -21,7 +40,7 @@
 .ec-h3 + .hoy-list + .ec-h3 { margin-top: var(--sp-4); }
 
 /* El mes */
-.ec-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); margin: 0; }
+.ec-kpis { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); margin: 0; }
 .ec-kpis dd { margin: 2px 0 0; font-size: var(--fs-17); font-weight: 700; }
 /* Gasto por categoría: una serie, un tono; el número va en el color del texto */
 .ec-bars { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -36,7 +55,9 @@
 /* Seis meses: columnas de una serie desde una base común */
 .ec-months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-2); height: 132px; align-items: end; }
 .ec-mcol { display: grid; grid-template-rows: auto 1fr auto; height: 100%; justify-items: center; gap: 4px; border-radius: var(--r-sm); padding: 2px 0; color: var(--text-2); }
-.ec-mcol:hover { background: var(--hover); }
+.ec-mcol:is(:hover, :focus-visible) { background: var(--hover); }
+.ec-mcol.is-on .ec-mlab { font-weight: 700; color: var(--text); }
+.ec-mcol:focus-visible { outline-offset: -2px; }
 .ec-mbar { width: 70%; max-width: 30px; height: 100%; display: flex; align-items: flex-end; }
 .ec-mbar > span { display: block; width: 100%; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--tile-economia) 55%, var(--bg-elev)); }
 .ec-mcol.is-on .ec-mbar > span { background: var(--tile-economia); }
@@ -44,8 +65,10 @@
 .ec-mlab { font-size: var(--fs-12); text-transform: capitalize; }
 
 /* Movimientos */
-.ec-search { width: min(240px, 50vw); }
-#ecCats { margin-bottom: var(--sp-3); }
+.ec-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); position: relative; margin-bottom: var(--sp-3); }
+.ec-search { min-width: 0; flex: 0 1 148px; margin-left: auto; }
+.ec-facturas .ec-search { flex-grow: 1; max-width: 240px; }
+#ecCats { flex: 1 1 140px; min-width: 0; }
 .ec-day + .ec-day { margin-top: var(--sp-3); }
 .ec-day-h { display: flex; justify-content: space-between; font-size: var(--fs-13); color: var(--text-2); margin: 0 0 2px; }
 
@@ -54,6 +77,9 @@
 .ec-catchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .ec-dialog .segmented { width: 100%; }
 .ec-dialog .segmented > button { flex: 1; justify-content: center; }
+@media (min-width: 768px) {
+  .ec-dialog .rt-form-grid:not(.ec-apunte) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* Presupuesto: la barra es lo gastado sobre el presupuesto; pasarse la pone en rojo */
 .ec-bar-row.has-budget .ec-bar-track { border-radius: 4px; }
@@ -64,19 +90,41 @@
 .ec-budget-row { display: grid; grid-template-columns: minmax(0, 1fr) 7.5em auto; align-items: center; gap: var(--sp-2); }
 .ec-budget-row > span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-14); }
 
-@media (max-width: 767px) {
-  /* en el móvil, cada categoría en dos líneas: nombre e importe arriba, la barra debajo a todo el ancho */
+/* Las tarjetas también se pueden estrechar a mano en Colocar. */
+@container (max-width: 410px) {
   .ec-bar-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; padding: 6px; }
   .ec-bar-row .ec-bar-track { grid-column: 1 / -1; grid-row: 2; }
+  .ec-search { flex-basis: 100%; }
+  .ec-facturas .ec-search { order: 3; max-width: none; }
+  .ec-fac-up { margin-left: auto; }
+  .ec-kpis dd { font-size: var(--fs-15); }
+}
+@container (max-width: 300px) {
+  .panel-header, .panel-body { padding-inline: var(--sp-3); }
+  .panel-header h2 { font-size: var(--fs-15); }
+  .panel-header .btn-sm, .ec-row .btn-sm { padding-inline: var(--sp-1); gap: var(--sp-1); }
+  [data-budgets] span { display: none; }
+  .ec-row { font-size: var(--fs-13); gap: var(--sp-1); }
+  .ec-kpis dd { font-size: var(--fs-13); }
+  .ec-months { gap: var(--sp-1); height: 108px; }
+  .ec-mcol { min-width: 0; }
+}
+@media (max-width: 767px) {
+  .ec-grid, .ec-col { gap: var(--sp-3); }
+  .ec-month .btn-sm { min-width: 6.5em; padding-inline: var(--sp-2); }
   .page-economia .page-header { flex-wrap: wrap; row-gap: var(--sp-2); }
   .page-economia .page-actions { flex: 1 1 100%; margin-left: 0; justify-content: space-between; }
-  .ec-kpis dd { font-size: var(--fs-15); }
-  .ec-movs .panel-header { flex-wrap: wrap; }
-  .ec-search { width: 100%; }
+}
+
+@media (max-width: 360px) {
+  #ecNew { padding-inline: var(--sp-2); }
+  .page-economia .page-actions { gap: var(--sp-1); }
+}
+@media (pointer: coarse) {
+  .ec-bar-row { min-height: var(--touch); }
 }
 
 /* ---------- Facturas (facturas.js) ---------- */
-.ec-facturas .panel-header { gap: var(--sp-2); flex-wrap: wrap; }
 .ec-facturas .panel-header h2 .count:not(:empty) { margin-left: 6px; }
 .ec-facturas .select { width: auto; }
 .ec-fac-up { position: relative; cursor: pointer; }
@@ -93,14 +141,10 @@
 .ec-fac-mini .link-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; text-align: left; }
 .ec-fac-img .modal-body { display: grid; place-items: center; padding: var(--sp-3); }
 .ec-fac-img img { max-width: 100%; max-height: 75vh; border-radius: var(--r-sm); box-shadow: 0 0 0 0.5px var(--separator); }
-@media (max-width: 767px) {
-  .ec-facturas .ec-search { width: auto; flex: 1 1 100%; order: 3; }
-}
+.ec-fac-img .modal-header { overflow-wrap: anywhere; }
 .ec-fac-sub { display: flex; align-items: center; gap: 6px; }
 .ec-facturas .panel-header h2 { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.ec-movs .panel-header { position: relative; }  /* las etiquetas .sr-only de la cabecera no alargan el documento en el móvil */
 /* El resumen del mes no va pegado a las tarjetas (en Hoy lo separa el hueco de su columna) */
-.page-economia #ecSub { margin-bottom: var(--sp-3); }
 
 /* Colocar (R, rejilla.js): todos los paneles en una rejilla fina de 10 pistas por columna y filas de 4 px; cada uno con
    su tamaño (asas en los bordes) y su sitio (asa de la cabecera o Alt + flechas). Fuera de aquí, las columnas de siempre */

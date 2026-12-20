@@ -64,6 +64,7 @@ PRECACHE = [
     "/static/js/atrasadas.js",
     "/static/js/timer.js",
     "/static/js/item-list.js",
+    "/static/js/tareas-vistas.js",
     "/static/js/tareas.js",
     "/static/css/buscar.css",
     "/static/js/buscar.js",
