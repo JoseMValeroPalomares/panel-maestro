@@ -112,6 +112,7 @@
   <div class="modal-body stack">
     <button type="button" class="btn btn-block" data-open-status>{{ icon('plug-zap', 'icon-sm') }}Estado de las conexiones<span class="net-dot" data-status-dot hidden></span></button>
     <button type="button" class="btn btn-block" data-call="Red.open">{{ icon('network', 'icon-sm') }}Red y dispositivos</button>
+    <button type="button" class="btn btn-block" data-call="closeModal;TiempoAuto.ajustes" data-args='[["moreSheet"], []]'>{{ icon('timer', 'icon-sm') }}Tiempo automático</button>
     <button type="button" class="btn btn-block" data-call="closeModal;openAiSettings" data-args='[["moreSheet"], []]'>{{ icon('sparkles', 'icon-sm') }}IA para corregir notas</button>
     <button type="button" class="btn btn-block" data-call="closeModal;Palette.open" data-args='[["moreSheet"], []]'>{{ icon('search', 'icon-sm') }}Buscar en todo el panel <kbd class="hide-mobile">Ctrl K</kbd></button>
     <ul class="list">
@@ -180,6 +181,7 @@
 <script src="{{ asset('/static/js/reminders.js') }}"></script>
 <script src="{{ asset('/static/js/atrasadas.js') }}"></script>
 <script src="{{ asset('/static/js/timer.js') }}"></script>
+<script src="{{ asset('/static/js/tiempo-auto.js') }}"></script>
 <script src="{{ asset('/static/js/palette.js') }}"></script>
 <script src="{{ asset('/static/js/status.js') }}"></script>
 <script src="{{ asset('/static/js/red.js') }}"></script>

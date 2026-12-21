@@ -97,13 +97,15 @@ async function load() {
   $('ytAuto').checked = ytAuto;
   $('ytPct').value = ytPct;
   syncYoutubePermission();
+  syncTiempo();
   candidatas = await Panel.candidates();
   const { movedFrom, movedAt } = await browser.storage.local.get(['movedFrom', 'movedAt']);
   if (movedFrom && movedAt && Date.now() - movedAt < 7 * 86400000) {
     show('ok', `El Panel dejó de contestar en ${movedFrom} y la extensión cambió sola a ${cfg.baseUrl}.`);
     browser.storage.local.remove(['movedFrom', 'movedAt']);
   }
-  (cfg.baseUrl ? $('token') : $('detect')).focus();
+  if (location.hash === '#tiempo') $('tiempo').scrollIntoView();
+  else (cfg.baseUrl ? $('token') : $('detect')).focus();
 }
 
 $('detect').addEventListener('click', detect);
@@ -165,6 +167,37 @@ $('ytPct').addEventListener('change', () => {
   const v = Math.min(100, Math.max(10, Number($('ytPct').value) || 50));
   $('ytPct').value = v;
   browser.storage.local.set({ ytPct: v });
+});
+
+/* ---------- Tiempo automático (2.13): permiso para ver la pestaña activa y, opcional, para preguntar dentro de
+   las webs «preguntar» (las de la universidad). permissions.request va dentro del clic, sin await antes. ---------- */
+let websPreguntar = [];
+const patronesWeb = (hosts) => hosts.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]);
+async function syncTiempo() {
+  const { tiempoAuto = true } = await browser.storage.local.get('tiempoAuto');
+  $('tiempoAuto').checked = tiempoAuto;
+  let pest = true;
+  try { pest = await browser.permissions.contains({ permissions: ['tabs'] }); } catch { pest = true; }
+  $('tiempoPermRow').hidden = pest || !tiempoAuto;
+  try { websPreguntar = ((await Panel.request('/api/tiempo-auto/reglas')).webs || []).filter((w) => w.modo === 'preguntar').map((w) => w.host); } catch { websPreguntar = []; }
+  let todas = true;
+  try { todas = !websPreguntar.length || await browser.permissions.contains({ origins: patronesWeb(websPreguntar) }); } catch { todas = true; }
+  $('tiempoWebs').textContent = websPreguntar.join(', ');
+  $('tiempoWebsRow').hidden = todas || !tiempoAuto;
+}
+function askTabs() {
+  return (browser.permissions?.request ? browser.permissions.request({ permissions: ['tabs'] }) : Promise.resolve(true)).catch(() => false);
+}
+$('tiempoAuto').addEventListener('change', () => {
+  const on = $('tiempoAuto').checked;
+  const asked = on ? askTabs() : Promise.resolve(true);  // dentro del clic
+  browser.storage.local.set({ tiempoAuto: on });
+  asked.then(() => syncTiempo());
+});
+$('tiempoPerm').addEventListener('click', () => askTabs().then(() => syncTiempo()));
+$('tiempoWebsPerm').addEventListener('click', () => {
+  (browser.permissions?.request ? browser.permissions.request({ origins: patronesWeb(websPreguntar) }) : Promise.resolve(true))
+    .catch(() => false).then(() => syncTiempo());
 });
 
 /* ---------- Tema (los mismos del Panel; lib/themes.js) ---------- */

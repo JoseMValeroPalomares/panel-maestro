@@ -51,6 +51,10 @@ ICONS = [
     "corner-down-right",
     "refresh-cw",
     "shield-check",
+    "chevron-right",
+    "timer",
+    "crown",
+    "graduation-cap",
 ]
 SKIP = {"README.md"}
 

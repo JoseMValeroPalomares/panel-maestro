@@ -3,6 +3,8 @@
    · Página de un vídeo: si su canal está en el Baúl, lo marca como visto al
      llevar reproducido el umbral elegido (por defecto, la mitad).
    · Página de un canal del Baúl: marca «Visto» en las miniaturas ya vistas.
+   · Tiempo automático (2.13): mientras un vídeo se reproduce con la pestaña a la
+     vista, avisa al fondo cada 30 s con su título y su canal (él decide si cuenta).
    Las peticiones al Panel las hace background.js (aquí no hay token).
    ========================================================================== */
 (function () {
@@ -33,8 +35,19 @@
     return (document.querySelector('ytd-watch-metadata h1')?.textContent || document.title.replace(/ - YouTube$/, '')).trim();
   }
 
+  let avisado = 0;
+  function enMarcha(v) {
+    if (v.paused || document.visibilityState !== 'visible' || Date.now() - avisado < 30000) return;
+    const id = videoId();
+    if (!id) return;
+    avisado = Date.now();
+    const nombre = (document.querySelector('ytd-watch-metadata ytd-channel-name a, #owner #channel-name a')?.textContent || '').trim();
+    send({ type: 'yt-reproduciendo', video_id: id, title: videoTitle(), channel: ownerChannel(), channelName: nombre });
+  }
+
   function onTime(e) {
     const v = e.target;
+    enMarcha(v);
     const id = videoId();
     if (!opts.ytAuto || !id || !watch || watch.id !== id || watch.sent) return;
     if (!isFinite(v.duration) || v.duration < 30) return; // directos y clips muy cortos no cuentan

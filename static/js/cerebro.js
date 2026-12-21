@@ -1421,6 +1421,9 @@ async function recordarNota(id = activeNoteId, { abrirDespues = false } = {}) {
     closeModal(dlg);
     if (abrirDespues && id !== activeNoteId) openNote(id);
   });
+  // Tiempo automático: recordar y comparar cuenta para «Releer notas»
+  ['input', 'scroll', 'pointerdown', 'keydown'].forEach((ev) => dlg.addEventListener(ev, () => window.TiempoAuto?.toque('recuerdo'), { passive: true, capture: true }));
+  window.TiempoAuto?.toque('recuerdo');
   openModal(dlg, { focus: '#rcTexto', onClose: () => dlg.remove() });
 }
 
@@ -1731,7 +1734,7 @@ function updateCharCount() {
   const words = content ? content.split(/\s+/).length : 0;
   $('charCount').textContent = `${words} palabra${words === 1 ? '' : 's'}`;
 }
-$('noteContent').addEventListener('input', () => { autoStartWriting(); updateCharCount(); updatePreview(); scheduleAutoSave(); });
+$('noteContent').addEventListener('input', () => { autoStartWriting(); updateCharCount(); updatePreview(); scheduleAutoSave(); window.TiempoAuto?.toque('notas'); });
 
 /* Una nota vacía en «por escribir» pasa sola a «en desarrollo» al empezar a escribir.
    Solo esa transición: si luego se vuelve a poner «por escribir» a mano, se respeta. */
@@ -1800,13 +1803,16 @@ function showNextFlashcard() {
   $('fcRevealBtn').focus();
 }
 function revealFlashcardAnswer() {
+  window.TiempoAuto?.toque('flashcards');
   $('fcCardArea').insertAdjacentHTML('beforeend', `<div class="fc-answer">${escapeHtml(fcCurrentCard.answer)}</div>`);
   $('fcRevealBtn').hidden = true;
   $('fcGradeButtons').hidden = false;
   $('fcGradeButtons').querySelector('[data-q="4"]').focus();
 }
 async function gradeFlashcard(quality) {
-  await api(`/api/flashcards/${fcCurrentCard.id}/review`, { method: 'POST', body: { quality } });
+  window.TiempoAuto?.toque('flashcards');
+  const r = await api(`/api/flashcards/${fcCurrentCard.id}/review`, { method: 'POST', body: { quality } });
+  if (r?.completado) toast(`«${r.completado.titulo}» hecho: no quedan flashcards pendientes`, { type: 'success', duration: 6000 });
   fcIndex++;
   showNextFlashcard();
 }
@@ -1923,3 +1929,16 @@ function syncCodeTheme() {
 }
 document.addEventListener('themechange', syncCodeTheme);
 syncCodeTheme();
+
+/* Tiempo automático: leer una nota (moverse por ella en modo lectura) cuenta para «Releer notas» */
+(() => {
+  const pane = $('readPane');
+  if (!pane) return;
+  let ultimo = 0;
+  const leer = () => {
+    if (!activeNoteId || noteIsEncrypted || pane.hidden || Date.now() - ultimo < 15000) return;
+    ultimo = Date.now();
+    window.TiempoAuto?.toque('lectura_nota');
+  };
+  ['scroll', 'wheel', 'pointerdown', 'keydown'].forEach((ev) => pane.addEventListener(ev, leer, { passive: true, capture: true }));
+})();

@@ -87,7 +87,16 @@ def review_flashcard(card_id: int, data: ReviewInput):
         log_actividad("flashcard", str(card_id), quality, conn=conn)  # repasadas y aciertos por día (Registro)
         conn.commit()
     register_study_day()
-    return {"status": "success", "next_review_in_days": interval}
+    out = {"status": "success", "next_review_in_days": interval}
+    with get_db() as conn:  # sin pendientes: el paso de flashcards de hoy queda hecho (tiempo automático)
+        quedan = conn.execute("SELECT 1 FROM flashcards WHERE next_review <= ? LIMIT 1", (time.time(),)).fetchone()
+    if not quedan:
+        from app import tiempo_auto
+
+        hecho = tiempo_auto.completar_clase("flashcards")
+        if hecho:
+            out["completado"] = hecho
+    return out
 
 
 # ─────────────────────────────────────────────

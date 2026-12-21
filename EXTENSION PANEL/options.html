@@ -105,14 +105,27 @@
     </div>
   </section>
 
+  <section class="card" aria-labelledby="tiempoTitle" id="tiempo">
+    <h2 id="tiempoTitle">Tiempo automático</h2>
+    <p class="hint">Lo que haces en el navegador cuenta solo para el paso de rutina que toca y lo marca al llegar a su duración: una partida en chess.com o un vídeo de ajedrez → Ajedrez; un vídeo de un canal del Baúl → el paso que elijas en el Panel; un vídeo que nombra una asignatura → Estudio. En la web de tu universidad te pregunta si ese rato es estudio. Solo se envía lo que cuenta, nunca el resto de pestañas.</p>
+    <label class="switch-row"><span>Contar solo el tiempo de mis rutinas</span><input type="checkbox" class="switch" id="tiempoAuto" role="switch"></label>
+    <div class="perm-row" id="tiempoPermRow" hidden>
+      <p class="hint" id="tiempoPermHint">Para saber qué web estás usando, Firefox tiene que dejar a la extensión ver la pestaña activa.</p>
+      <button type="button" class="btn" id="tiempoPerm" aria-describedby="tiempoPermHint"><svg class="icon"><use href="icons.svg#i-shield-check"/></svg>Permitir</button>
+    </div>
+    <div class="perm-row" id="tiempoWebsRow" hidden>
+      <p class="hint" id="tiempoWebsHint">Para preguntar dentro de la página (y no solo en el icono), permiso en: <span id="tiempoWebs"></span>.</p>
+      <button type="button" class="btn" id="tiempoWebsPerm" aria-describedby="tiempoWebsHint"><svg class="icon"><use href="icons.svg#i-shield-check"/></svg>Permitir en esas webs</button>
+    </div>
+    <p class="hint">Qué cuenta y para qué paso, y las webs de tu universidad: en el Panel, Ajustes → «Tiempo automático».</p>
+  </section>
+
   <section class="card" aria-labelledby="howTitle">
     <h2 id="howTitle">Cómo se usa</h2>
     <ul>
-      <li><strong>Inbox</strong>: botón de la barra o <kbd>Alt</kbd>+<kbd>Mayús</kbd>+<kbd>I</kbd>. Si has seleccionado texto, ya viene escrito. Tus últimas categorías aparecen debajo del campo para elegirlas con un clic.</li>
-      <li><strong>Baúl</strong>: pestaña «Baúl» o <kbd>Alt</kbd>+<kbd>Mayús</kbd>+<kbd>B</kbd>.</li>
-      <li><strong>Envío rápido</strong>: clic derecho sobre un texto seleccionado o un enlace → «Enviar … al Inbox ya». Llega como tarea, sin abrir nada, y un aviso del sistema lo confirma.</li>
-      <li>Clic derecho también: «Enviar … al Inbox…» (abre el popup para elegir tipo, prioridad y categoría), «Guardar el enlace en el Baúl», «Guardar esta página en el Baúl».</li>
-      <li>El número del icono son los pendientes del Inbox; «↑» son envíos en cola (sin conexión), «×» sin conexión y «!» falta configurar.</li>
+      <li><strong>Baúl</strong>: clic derecho en cualquier sitio → «Guardar en el Baúl» (sobre un enlace, guarda el enlace), la pestaña «Baúl» o <kbd>Alt</kbd>+<kbd>Mayús</kbd>+<kbd>B</kbd>.</li>
+      <li><strong>Inbox</strong>: botón de la barra o <kbd>Alt</kbd>+<kbd>Mayús</kbd>+<kbd>I</kbd>. Si has seleccionado texto, ya viene escrito. Prioridad, categoría, dónde va y «paso de» están en «Más opciones».</li>
+      <li>El número del icono son los pendientes del Inbox; «↑» son envíos en cola (sin conexión), «×» sin conexión, «!» falta configurar y «?» una web pregunta si ese rato cuenta.</li>
       <li>Los atajos se cambian en <code>about:addons</code> → engranaje → «Administrar atajos de teclado de extensiones».</li>
     </ul>
   </section>

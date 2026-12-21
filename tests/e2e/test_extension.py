@@ -42,11 +42,13 @@ MOCK = """(() => {
       async set(o) { write({ ...read(), ...JSON.parse(JSON.stringify(o)) }); },
       async remove(k) { const s = read(); [].concat(k).forEach((x) => delete s[x]); write(s); },
     } },
-    tabs: { query: async () => [init.tab], executeScript: async (o) => [String((o && o.code) || '').includes('panel-progress') ? init.progress : init.selection], create: async (o) => __calls.push(['tab', o.url]) },
+    windows: { getLastFocused: async () => init.win || null },
+    idle: { queryState: async () => 'active' },
+    tabs: { onRemoved: ev(), sendMessage: async (id, m) => __calls.push(['tabmsg', id, m.type]), query: async () => [init.tab], executeScript: async (o) => [String((o && o.code) || '').includes('panel-progress') ? init.progress : init.selection], create: async (o) => __calls.push(['tab', o.url]) },
     runtime: { getManifest: () => ({ version: '2.12.0' }), getURL: (p) => 'http://ext.test/' + p, sendMessage: async (m) => __calls.push(['msg', m.type]), openOptionsPage: async () => __calls.push(['options']),
                onMessage: ev(), onStartup: ev(), onInstalled: ev('installed') },
     permissions: {
-      contains: async ({ origins }) => origins.every(has),
+      contains: async ({ origins = [], permissions = [] }) => origins.every(has) && permissions.every((x) => has(x) || (init.extraPerms || []).includes(x)),
       request: async ({ origins }) => { __calls.push(['perm', ...origins]); if (init.deny) return false; origins.forEach((o) => granted.add(o)); return true; },
       onAdded: ev(), onRemoved: ev(),
     },
@@ -84,6 +86,7 @@ def open_ext(
     width=380,
     height=600,
     progress=None,
+    win=None,
     start="inbox",
     perms=None,
     deny=False,
@@ -97,7 +100,11 @@ def open_ext(
         name = route.request.url.split("http://ext.test/", 1)[1].split("?")[0]
         if name == "__bg.html":
             return route.fulfill(
-                body='<!doctype html><script src="lib/panel.js"></script><script src="background.js"></script>',
+                body="<!doctype html>"  # los mismos scripts y en el mismo orden que el fondo del manifest
+                + "".join(
+                    f'<script src="{js}"></script>'
+                    for js in json.loads((EXT / "manifest.json").read_text())["background"]["scripts"]
+                ),
                 content_type="text/html",
             )
         f = EXT / name
@@ -111,6 +118,7 @@ def open_ext(
         "tab": tab or {"url": "https://ejemplo.org/articulo", "title": "Un artículo"},
         "selection": selection,
         "progress": progress,
+        "win": win,
         "perms": perms,
         "deny": deny,
     }
@@ -139,6 +147,8 @@ def test_popup_envia_la_seleccion_al_inbox(nocors, server, api):
         assert page.input_value("#content") == "Frase interesante"
         assert page.text_content("#pageTitle") == "Un artículo"
         page.click("button[data-type=nota]")
+        assert not page.is_visible("#priority")  # prioridad, categoría y dónde: plegados en «Más opciones»
+        page.click("#moreInbox summary")
         page.fill("#inboxCategory", "Lecturas")
         page.click("#priority [data-prio=alta]")
         assert page.get_attribute("#priority [data-prio=alta]", "aria-checked") == "true"
@@ -146,6 +156,11 @@ def test_popup_envia_la_seleccion_al_inbox(nocors, server, api):
         assert page.get_attribute("#priority [data-prio=media]", "aria-checked") == "true"
         page.keyboard.press("ArrowLeft")
         assert page.text_content("#pageHost") == "ejemplo.org" and page.is_checked("#includeLink")
+        page.click("#moreInbox summary")  # cerrado enseña lo elegido
+        assert page.text_content("#moreSum") == "· Alta · Lecturas"
+        page.click("#moreInbox summary")
+        # Todo cabe sin desplazarse (el popup de Firefox no pasa de 600 px)
+        assert page.evaluate("document.documentElement.scrollHeight") <= 600
         if SHOTS:
             Path(SHOTS).mkdir(parents=True, exist_ok=True)
             page.screenshot(path=f"{SHOTS}/ext-popup-inbox.png", full_page=True)
@@ -184,6 +199,13 @@ def test_el_popup_abre_siempre_en_el_baul(nocors, server):
     try:
         assert page.get_attribute("#tab-vault", "aria-selected") == "true" and page.is_visible("#panel-vault")
         assert page.locator(".tabs [role=tab]").first.get_attribute("id") == "tab-vault"  # y es la primera pestaña
+        page.wait_for_function("document.getElementById('catBadge').textContent !== 'Buscando…'")
+        assert page.evaluate("document.documentElement.scrollHeight") <= 600  # sin desplazarse
+        if SHOTS:
+            Path(SHOTS).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=f"{SHOTS}/ext-popup-baul.png", full_page=True)
+            page.click("#catChange")
+            page.screenshot(path=f"{SHOTS}/ext-popup-baul-categoria.png", full_page=True)
         assert not errors, errors
     finally:
         ctx.close()
@@ -372,29 +394,79 @@ def test_sin_conexion_cola_y_el_fondo_la_envia(nocors, server, api):
         ctx.close()
 
 
-def test_envio_rapido_desde_el_menu_contextual(nocors, server, api):
-    ctx, page, errors = open_ext(nocors, "__bg.html", {"baseUrl": server, "token": "t", "includeLink": False})
+def test_menu_contextual_solo_guarda_en_el_baul(nocors, server):
+    ctx, page, errors = open_ext(nocors, "__bg.html", {"baseUrl": server, "token": "t"})
     try:
         page.wait_for_function("window.__badge !== undefined")
-        assert {"quick-selection", "quick-link"} <= set(page.evaluate("__menus"))
+        assert page.evaluate("__menus") == ["vault"]  # un solo elemento: Firefox lo pone sin submenú
         tab = {"url": "https://ejemplo.org/a", "title": "Página A"}
         page.evaluate(
-            "([t]) => __listeners.menu({ menuItemId: 'quick-selection', selectionText: 'Llamar al dentista' }, t)",
+            "([t]) => __listeners.menu({ menuItemId: 'vault', linkUrl: 'https://ejemplo.org/guia' }, t)",
             [tab],
         )
-        page.wait_for_function("__calls.some((c) => c[0] === 'notify')")
-        assert ["notify", "Enviado al Inbox", "Llamar al dentista"] in page.evaluate("__calls")
-        item = next(i for i in inbox_items(api) if i["text"].startswith("Llamar al dentista"))
-        assert item["text"] == "Llamar al dentista" and item["type"] == "tarea"  # sin enlace: como en el popup
-        # un enlace va siempre con su dirección
-        page.evaluate(
-            "([t]) => __listeners.menu({ menuItemId: 'quick-link', linkText: 'Guía rápida', linkUrl: 'https://ejemplo.org/guia' }, t)",
-            [tab],
+        page.wait_for_function("JSON.parse(localStorage.getItem('__ext_store')).pending")
+        pend = store_of(page)["pending"]
+        assert (pend["tab"], pend["url"], pend["page"]["url"]) == ("vault", "https://ejemplo.org/guia", tab["url"])
+        page.evaluate("([t]) => __listeners.menu({ menuItemId: 'vault' }, t)", [tab])  # sin enlace: la página
+        page.wait_for_function(
+            "JSON.parse(localStorage.getItem('__ext_store')).pending.url === 'https://ejemplo.org/a'"
         )
-        page.wait_for_function("__calls.filter((c) => c[0] === 'notify').length === 2")
-        assert any(i["text"] == "Guía rápida\n\nhttps://ejemplo.org/guia" for i in inbox_items(api))
         assert not errors, errors
     finally:
+        ctx.close()
+
+
+def test_tiempo_automatico_desde_el_navegador(nocors, server, api):
+    r = api.post("/api/items", json={"text": "Tarde e2e tiempo", "type": "rutina", "repeat": {"freq": "daily"}}).json()[
+        "id"
+    ]
+    api.post("/api/items", json={"text": "Ajedrez: partida e2e", "type": "rutina", "parent_id": r, "duration_min": 20})
+    win = {
+        "focused": True,
+        "tabs": [{"id": 7, "active": True, "url": "https://lichess.org/abc", "title": "Partida rápida"}],
+    }
+    store = {"baseUrl": server, "token": "t"}
+    ctx, page, errors = open_ext(nocors, "__bg.html", store, win=win, perms=["*"])
+    try:
+        page.wait_for_function("window.__badge !== undefined")
+        page.evaluate("tickTiempo()")
+        page.wait_for_function("estadoTiempo().ahora && estadoTiempo().ahora.clase === 'ajedrez'")
+        ahora = page.evaluate("estadoTiempo().ahora")
+        assert ahora["paso"]["titulo"] == "Ajedrez: partida e2e" and ahora["paso"]["minutos"] >= 1
+        # Un vídeo de ajedrez cuenta para Ajedrez aunque su canal no esté en el Baúl
+        page.evaluate(
+            "videoEnMarcha({ title: 'Magnus Carlsen juega la Siciliana', channel: '/@otro', channelName: 'Otro', video_id: 'x' })"
+        )
+        assert (
+            page.evaluate(
+                "Tiempo.clasificar(reglas, { title: 'Magnus Carlsen juega la Siciliana' }, { video: true }).clase"
+            )
+            == "ajedrez"
+        )
+        # Una web «preguntar» no cuenta hasta decir que sí
+        api.put(
+            "/api/tiempo-auto/ajustes",
+            json={"webs": [{"host": "uni-ejemplo.es", "clase": "estudio", "modo": "preguntar"}]},
+        )
+        page.evaluate("yt = null; reglasAt = 0; ahora = null")
+        page.evaluate(
+            "__init_win = { focused: true, tabs: [{ id: 9, active: true, url: 'https://campus.uni-ejemplo.es/curso', title: 'Tema 3' }] };"
+            "browser.windows.getLastFocused = async () => __init_win"
+        )
+        page.evaluate("tickTiempo()")
+        page.wait_for_function("estadoTiempo().pregunta")
+        assert page.evaluate("estadoTiempo()") == {
+            "pregunta": {"host": "campus.uni-ejemplo.es", "etiqueta": "Estudio"},
+            "ahora": None,
+        }
+        page.wait_for_function("window.__badge === '?'")
+        assert ["tabmsg", 9, "tiempo-pregunta"] in page.evaluate("__calls")  # con permiso: también dentro de la página
+        page.evaluate("responder(true)")
+        page.wait_for_function("estadoTiempo().ahora && estadoTiempo().ahora.clase === 'estudio'")
+        assert page.evaluate("estadoTiempo().pregunta") is None
+        assert not errors, errors
+    finally:
+        api.put("/api/tiempo-auto/ajustes", json={"webs": []})
         ctx.close()
 
 
@@ -675,7 +747,7 @@ def test_elegir_padre_y_prefijos(nocors, server, api):
     ctx, page, errors = open_ext(nocors, "popup.html", {"baseUrl": server, "token": "t"})
     try:
         page.wait_for_selector(f"#parent option[value='{padre}']", state="attached")
-        page.click("#moreParent summary")
+        page.click("#moreInbox summary")
         page.select_option("#parent", str(padre))
         page.fill("#content", "Paso desde la extensión")
         page.uncheck("#includeLink")

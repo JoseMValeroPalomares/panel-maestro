@@ -447,7 +447,12 @@ def tiempos(desde: str, hasta: str, now: float | None = None) -> dict:
             if d not in por_dia:
                 continue
             por_dia[d] += seg
-            k = ("item", r["item_id"]) if r["item_id"] else ("libre", r["titulo"].lower())
+            # Un mismo paso estudiado de dos asignaturas (tiempo automático) son dos elementos: el estudio va por asignatura
+            k = (
+                ("item", r["item_id"], r["asignatura_id"])
+                if r["item_id"]
+                else ("libre", r["titulo"].lower(), r["asignatura_id"])
+            )
             e = por_item.setdefault(
                 k,
                 {
@@ -540,7 +545,11 @@ def api_pomodoro(data: PomodoroCambio):
 
 @router.post("/latido")
 def api_latido():
-    return latido()
+    out = latido()
+    from app import tiempo_auto  # el paso cronometrado que ya llega a su duración se marca solo
+
+    hecho = tiempo_auto.revisar_contador()
+    return {**out, "completado": hecho} if hecho else out
 
 
 @router.get("/tiempos")

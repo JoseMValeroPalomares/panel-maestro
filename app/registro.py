@@ -293,7 +293,10 @@ def deducir(conn, fecha: str, ahora: datetime | None = None) -> tuple[dict, dict
     if ent:
         hechos = [u for _, u in ent if hecho(u)]
         if hechos:
-            mins = {e["item_id"]: round(e["segundos"] / 60) for e in tiempos(fecha, fecha)["elementos"] if e["item_id"]}
+            mins: dict[int, int] = {}
+            for e in tiempos(fecha, fecha)["elementos"]:
+                if e["item_id"]:
+                    mins[e["item_id"]] = mins.get(e["item_id"], 0) + round(e["segundos"] / 60)
             total = sum(mins.get(u["id"]) or (u["duracion"] or 0) for u in hechos)
             u = hechos[0]
             ini = _hhmm_min(u["hora"])
@@ -431,13 +434,24 @@ def _estudio(conn, asigs: list[dict], desde: str, hasta: str) -> dict[str, dict[
 
 
 def _minutos_contador(desde: str, hasta: str) -> dict[int, dict[str, int]]:
+    """Minutos por paso y día: el contador y el tiempo automático (un paso puede salir varias veces, una por
+    asignatura) y, en los pasos ligados a un proyecto, lo cronometrado en sus tareas."""
+    from app import tiempo_auto
     from app.contador import tiempos
 
-    return {
-        e["item_id"]: {d: round(s / 60) for d, s in e["dias"].items()}
-        for e in tiempos(desde, hasta)["elementos"]
-        if e["item_id"]
-    }
+    out: dict[int, dict[str, int]] = {}
+    for e in tiempos(desde, hasta)["elementos"]:
+        if not e["item_id"]:
+            continue
+        dias = out.setdefault(e["item_id"], {})
+        for d, s in e["dias"].items():
+            dias[d] = dias.get(d, 0) + round(s / 60)
+    with get_db() as conn:
+        for paso, dias_p in tiempo_auto.minutos_vinculados(conn, desde, hasta).items():
+            dias = out.setdefault(paso, {})
+            for d, m in dias_p.items():
+                dias[d] = dias.get(d, 0) + m
+    return out
 
 
 # ─────────────────────────────────────────────

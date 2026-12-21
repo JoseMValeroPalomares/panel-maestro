@@ -1249,6 +1249,19 @@ def rutas_a_mano_down(conn: sqlite3.Connection) -> None:
                 conn.execute(f"ALTER TABLE {tabla} DROP COLUMN {col}")
 
 
+def tiempo_auto_up(conn: sqlite3.Connection) -> None:
+    """Solo añade: `sesiones.origen` = de dónde salió una sesión contada sola (tiempo automático: «pdf», «notas»,
+    «navegador»…); NULL = el contador de siempre, a mano."""
+    if _table_exists(conn, "sesiones") and not has_column(conn, "sesiones", "origen"):
+        conn.execute("ALTER TABLE sesiones ADD COLUMN origen TEXT")
+
+
+def tiempo_auto_down(conn: sqlite3.Connection) -> None:
+    # El tiempo no se pierde: esas sesiones pasan a verse como del contador
+    if _table_exists(conn, "sesiones") and has_column(conn, "sesiones", "origen"):
+        conn.execute("ALTER TABLE sesiones DROP COLUMN origen")
+
+
 MIGRATIONS = [
     Migration(1, "inbox: un nivel de subelementos y tipo del padre", _inbox_one_level_up, _inbox_one_level_down),
     Migration(2, "baúl: orden manual (resources.sort_order)", resources_order_up, resources_order_down),
@@ -1336,4 +1349,5 @@ MIGRATIONS = [
         rutas_a_mano_up,
         rutas_a_mano_down,
     ),
+    Migration(38, "tiempo automático: sesiones contadas solas (sesiones.origen)", tiempo_auto_up, tiempo_auto_down),
 ]

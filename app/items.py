@@ -809,6 +809,10 @@ def set_done(item_id: int, done: bool, day: str | None = None) -> None:
     if not done:  # lo que vuelve a pendiente sale del historial de su proyecto
         with get_db() as conn:
             conn.execute("UPDATE inbox SET archivada=NULL WHERE id=? AND archivada IS NOT NULL", (item_id,))
+    elif row["proyecto_id"]:  # tiempo automático: una tarea de un proyecto ligado a un paso de rutina lo marca
+        from app import tiempo_auto
+
+        tiempo_auto.al_completar(item_id)
     if origin(row) == "nota":
         docs = Docs()
         t = docs.task(row)

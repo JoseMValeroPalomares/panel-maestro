@@ -298,6 +298,15 @@
       else if (k === '0') { e.preventDefault(); setZoom(fitZoom(), true); }
     });
 
+    // Tiempo automático: leer un PDF de Universidad cuenta como estudio de su asignatura (tiempo-auto.js)
+    if (!url && window.TiempoAuto) {
+      const leer = () => TiempoAuto.toque('pdf', { archivo_id: Number(id) || undefined, texto: archivo.nombre });
+      let ultimo = 0;
+      const suave = () => { if (Date.now() - ultimo > 15000) { ultimo = Date.now(); leer(); } };
+      ['scroll', 'pointermove', 'keydown', 'wheel', 'pointerdown'].forEach((ev) => dlg.addEventListener(ev, suave, { passive: true, capture: true }));
+      leer();
+    }
+
     wireAllDialogs(dlg.parentNode);
     openModal(dlg, {
       focus: '[data-scroll]',

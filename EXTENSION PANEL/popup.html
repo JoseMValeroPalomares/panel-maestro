@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="top">
-  <img class="brand" src="icons/icon.svg" alt="" width="28" height="28">
+  <img class="brand" src="icons/icon.svg" alt="" width="24" height="24">
   <div class="top-text">
     <span class="top-title">Panel</span>
     <div class="status" id="status" data-state="idle" role="status" aria-live="polite"><span class="dot"></span><span id="statusText">Comprobando…</span></div>
@@ -32,89 +32,106 @@
   <div><span id="setupText">Falta conectar la extensión con tu Panel.</span> <button type="button" class="link" id="setupBtn">Configurar</button></div>
 </div>
 
+<div class="tiempo" id="tiempo" role="status" aria-live="polite" hidden>
+  <svg class="icon"><use href="icons.svg#i-timer"/></svg>
+  <span class="tiempo-text" id="tiempoText"></span>
+  <span class="tiempo-acc" id="tiempoAcc" hidden>
+    <button type="button" class="btn btn-sm btn-primary" id="tiempoSi">Sí, cuenta</button>
+    <button type="button" class="btn btn-sm" id="tiempoNo">No</button>
+  </span>
+</div>
+
 <form class="pane" id="panel-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden novalidate>
-  <div class="field">
-    <label class="label" for="content">Qué quieres guardar</label>
-    <textarea class="textarea" id="content" rows="3" maxlength="20000" placeholder="Una idea, una tarea… (o selecciona texto en la página). Prefijos: t: i: r: e:"></textarea>
-  </div>
-  <label class="page-card" id="pageRef">
+  <label class="sr-only" for="content">Qué quieres guardar</label>
+  <textarea class="textarea" id="content" rows="2" maxlength="20000" placeholder="Tarea o idea: «dentista vie 10:00 !alta» (o selecciona texto en la página)"></textarea>
+  <label class="page-chip" id="pageRef" title="Añadir el título y el enlace de la página">
     <svg class="icon favicon-fallback" id="pageIconFallback"><use href="icons.svg#i-globe"/></svg>
-    <span class="page-text">
-      <span class="page-title" id="pageTitle"></span>
-      <span class="page-host" id="pageHost"></span>
-    </span>
-    <input type="checkbox" class="switch" id="includeLink" role="switch" checked aria-label="Añadir el enlace de la página" title="Añadir el enlace de la página">
+    <span class="page-title" id="pageTitle"></span>
+    <span class="page-host" id="pageHost"></span>
+    <input type="checkbox" class="switch switch-sm" id="includeLink" role="switch" checked aria-label="Añadir el enlace de la página">
   </label>
-  <div class="segmented" role="group" aria-label="Tipo">
+  <div class="segmented seg-sm" role="group" aria-label="Tipo">
     <button type="button" data-type="tarea" aria-pressed="true"><svg class="icon"><use href="icons.svg#i-square-check"/></svg>Tarea</button>
     <button type="button" data-type="nota" aria-pressed="false"><svg class="icon"><use href="icons.svg#i-lightbulb"/></svg>Idea</button>
+    <button type="button" data-type="rutina" aria-pressed="false"><svg class="icon"><use href="icons.svg#i-repeat"/></svg>Rutina</button>
   </div>
-  <details class="more" id="moreParent">
-    <summary><svg class="icon"><use href="icons.svg#i-corner-down-right"/></svg><span id="parentSummary">Añadir como paso de otra tarea o idea</span></summary>
-    <select class="input" id="parent" aria-label="Paso de"><option value="">Ninguno: elemento nuevo</option></select>
-  </details>
-  <div class="field">
-    <span class="label" id="priorityLabel">Prioridad</span>
-    <div class="prio" id="priority" role="radiogroup" aria-labelledby="priorityLabel">
-      <button type="button" role="radio" data-prio="" aria-checked="true">Ninguna</button>
-      <button type="button" role="radio" data-prio="alta" aria-checked="false" tabindex="-1"><svg class="icon"><use href="icons.svg#i-flag"/></svg>Alta</button>
-      <button type="button" role="radio" data-prio="media" aria-checked="false" tabindex="-1"><svg class="icon"><use href="icons.svg#i-flag"/></svg>Media</button>
-      <button type="button" role="radio" data-prio="baja" aria-checked="false" tabindex="-1"><svg class="icon"><use href="icons.svg#i-flag"/></svg>Baja</button>
+  <details class="more" id="moreInbox">
+    <summary><svg class="icon chev"><use href="icons.svg#i-chevron-right"/></svg><span>Más opciones</span><span class="more-sum" id="moreSum"></span></summary>
+    <div class="props">
+      <div class="prop">
+        <span class="prop-k" id="priorityLabel">Prioridad</span>
+        <div class="prio" id="priority" role="radiogroup" aria-labelledby="priorityLabel">
+          <button type="button" role="radio" data-prio="" aria-checked="true">Ninguna</button>
+          <button type="button" role="radio" data-prio="alta" aria-checked="false" tabindex="-1">Alta</button>
+          <button type="button" role="radio" data-prio="media" aria-checked="false" tabindex="-1">Media</button>
+          <button type="button" role="radio" data-prio="baja" aria-checked="false" tabindex="-1">Baja</button>
+        </div>
+      </div>
+      <div class="prop prop-top">
+        <label class="prop-k" for="inboxCategory">Categoría</label>
+        <div class="prop-v">
+          <input class="input input-sm" id="inboxCategory" list="inboxCats" maxlength="60" placeholder="Sin categoría" autocomplete="off">
+          <datalist id="inboxCats"></datalist>
+          <div class="chips" id="inboxChips" role="group" aria-label="Categorías recientes" hidden></div>
+        </div>
+      </div>
+      <div class="prop">
+        <label class="prop-k" for="whereInbox">Dónde</label>
+        <select class="input input-sm" id="whereInbox" data-where><option value="puntual">Puntual</option></select>
+      </div>
+      <div class="prop" id="moreParent">
+        <label class="prop-k" for="parent">Paso de</label>
+        <select class="input input-sm" id="parent"><option value="">Ninguno: elemento nuevo</option></select>
+      </div>
     </div>
-  </div>
-  <div class="field">
-    <label class="label" for="inboxCategory">Categoría</label>
-    <input class="input" id="inboxCategory" list="inboxCats" maxlength="60" placeholder="Opcional" autocomplete="off">
-    <datalist id="inboxCats"></datalist>
-    <div class="chips" id="inboxChips" role="group" aria-label="Categorías recientes" hidden></div>
-  </div>
-  <div class="field">
-    <label class="label" for="whereInbox">Dónde va</label>
-    <select class="input" id="whereInbox" data-where><option value="puntual">Puntual</option></select>
-  </div>
+  </details>
   <div class="actions"><span class="hint"><kbd>Ctrl</kbd> + <kbd>Intro</kbd></span><button type="submit" class="btn btn-primary" id="saveInbox"><svg class="icon"><use href="icons.svg#i-send"/></svg>Enviar al Inbox</button></div>
 </form>
 
 <form class="pane" id="panel-vault" role="tabpanel" aria-labelledby="tab-vault" novalidate>
-  <div class="field">
-    <label class="label" for="vaultUrl">Enlace <span class="kind" id="kind" hidden></span></label>
-    <input class="input" id="vaultUrl" type="url" maxlength="2048" placeholder="https://…">
+  <div class="url-field">
+    <svg class="icon" aria-hidden="true"><use href="icons.svg#i-link"/></svg>
+    <label class="sr-only" for="vaultUrl">Enlace</label>
+    <input id="vaultUrl" type="url" maxlength="2048" placeholder="https://…" aria-describedby="kind" autocomplete="off" spellcheck="false">
+    <span class="kind" id="kind" hidden></span>
   </div>
-  <div class="field">
-    <span class="label" id="catLabel">Categoría <span class="hint-inline">(automática)</span></span>
-    <div class="detected" id="catDetected" data-kind="normal" role="status" aria-live="polite">
-      <span class="badge-detected" id="catBadge">Buscando…</span>
-      <span class="detected-reason" id="catReason"></span>
-      <button type="button" class="link" id="catChange" aria-expanded="false" aria-controls="catPicker">Cambiar</button>
+  <div class="props">
+    <div class="prop">
+      <span class="prop-k" id="catLabel">Categoría</span>
+      <div class="detected" id="catDetected" data-kind="normal" role="status" aria-live="polite" aria-labelledby="catLabel">
+        <span class="badge-detected" id="catBadge">Buscando…</span>
+        <span class="detected-reason" id="catReason"></span>
+        <button type="button" class="link" id="catChange" aria-expanded="false" aria-controls="catPicker">Cambiar</button>
+      </div>
     </div>
     <div class="cat-picker" id="catPicker" hidden>
       <label class="sr-only" for="vaultCategory">Categoría</label>
-      <input class="input" id="vaultCategory" list="vaultCats" maxlength="120" placeholder="General" autocomplete="off">
+      <input class="input input-sm" id="vaultCategory" list="vaultCats" maxlength="120" placeholder="General" autocomplete="off">
       <datalist id="vaultCats"></datalist>
       <div class="chips" id="vaultChips" role="group" aria-label="Categorías del Baúl" hidden></div>
     </div>
-  </div>
-  <div class="field">
-    <span class="label" id="stateLabel">Clasificación <span class="hint-inline">(automática)</span></span>
-    <div class="detected" id="detected" data-kind="normal" role="status" aria-live="polite">
-      <span class="badge-detected" id="detectedBadge">Enlace web</span>
-      <span class="detected-reason" id="detectedReason"></span>
-      <button type="button" class="link" id="detectedChange" aria-expanded="false" aria-controls="vaultState">Cambiar</button>
+    <div class="prop">
+      <span class="prop-k" id="stateLabel">Guardar como</span>
+      <div class="detected" id="detected" data-kind="normal" role="status" aria-live="polite" aria-labelledby="stateLabel">
+        <span class="badge-detected" id="detectedBadge">Enlace web</span>
+        <span class="detected-reason" id="detectedReason"></span>
+        <button type="button" class="link" id="detectedChange" aria-expanded="false" aria-controls="vaultState">Cambiar</button>
+      </div>
     </div>
-    <div class="segmented" id="vaultState" role="group" aria-labelledby="stateLabel" hidden>
+    <div class="segmented seg-sm" id="vaultState" role="group" aria-labelledby="stateLabel" hidden>
       <button type="button" data-state="" aria-pressed="true"><svg class="icon"><use href="icons.svg#i-library"/></svg>Normal</button>
       <button type="button" data-state="later" aria-pressed="false"><svg class="icon"><use href="icons.svg#i-clock"/></svg>Más tarde</button>
       <button type="button" data-state="seen" aria-pressed="false"><svg class="icon"><use href="icons.svg#i-circle-check"/></svg>Visto</button>
+    </div>
+    <div class="prop">
+      <label class="prop-k" for="whereVault">Dónde</label>
+      <select class="input input-sm" id="whereVault" data-where><option value="puntual">Puntual</option></select>
     </div>
   </div>
   <div class="yt-card" id="ytCard" hidden>
     <svg class="icon" aria-hidden="true"><use href="icons.svg#i-circle-check"/></svg>
     <span class="yt-text" id="ytText"></span>
     <button type="button" class="btn btn-sm" id="ytAdd" hidden>Añadir canal</button>
-  </div>
-  <div class="field">
-    <label class="label" for="whereVault">Dónde va</label>
-    <select class="input" id="whereVault" data-where><option value="puntual">Puntual</option></select>
   </div>
   <div class="actions"><span class="hint"><kbd>Ctrl</kbd> + <kbd>Intro</kbd></span><button type="submit" class="btn btn-primary" id="saveVault"><svg class="icon"><use href="icons.svg#i-library"/></svg>Guardar en el Baúl</button></div>
 </form>

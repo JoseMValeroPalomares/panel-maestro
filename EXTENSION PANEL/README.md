@@ -1,8 +1,9 @@
-# Extensión de Firefox: Panel · Inbox, Baúl y agenda
+# Extensión de Firefox: Panel · Baúl, Inbox, agenda y tiempo automático
 
-Envía al **Inbox** del Panel lo que seleccionas o la página que ves (tarea o idea, con categoría y prioridad, o como
-paso de otra), guarda enlaces y vídeos en el **Baúl** y consulta y gestiona tu **agenda** (ver, crear, pasar a mañana y
-completar). Si el Panel no responde, lo guarda en una cola y lo envía solo en cuanto vuelve la conexión.
+Guarda enlaces y vídeos en el **Baúl** (clic derecho → «Guardar en el Baúl»), envía al **Inbox** del Panel lo que
+seleccionas o la página que ves (tarea, idea o rutina, con categoría y prioridad, o como paso de otra), consulta y
+gestiona tu **agenda** (ver, crear, pasar a mañana y completar) y **cuenta sola** el tiempo que dedicas a tus rutinas
+desde el navegador (2.13). Si el Panel no responde, lo guarda en una cola y lo envía solo en cuanto vuelve la conexión.
 
 Está hecha para **Firefox** (Manifest V2, API `browser.*`). Sus atajos de teclado solo funcionan con Firefox en primer
 plano; para capturar desde cualquier sitio del escritorio está `Super+K` (ver docs/escritorio.md).
@@ -58,10 +59,11 @@ Al actualizar desde la versión 1.x se conserva la dirección guardada; solo hay
 | Clasificación automática del Baúl (2.7) | El selector «Normal / Más tarde / Visto» está plegado: una insignia dice qué ha detectado y por qué, y «Cambiar» lo despliega. **Canal** (`/@usuario`, `/channel/`, `/c/`, `/user/`) → se guarda como canal de YouTube. **Vídeo que ya está en el Baúl**, o con el % reproducido por encima del umbral de Opciones (50 % por defecto) → «Visto» (si ya estaba, lo marca sin duplicarlo). **Vídeo nuevo** → «Ver más tarde». Si no está seguro (sin conexión, una página de YouTube que no es vídeo ni canal) usa «Ver más tarde», con «?» en la insignia. Las webs que no son de YouTube no se clasifican |
 | Categoría automática del Baúl (2.10) | La propone el Panel y se ve igual que la clasificación: insignia con la categoría y el motivo, y «Cambiar» para abrir el campo y los chips (las últimas usadas y las del Baúl, en su orden). Por orden: **el enlace ya está** en el Baúl → su categoría; **vídeo de un canal guardado** (o con otros vídeos de ese canal) → la suya; **otras páginas de la misma web** → la más repetida; **palabras del título** (el nombre de una categoría, las subcategorías de tus notas o dos palabras de lo que ya tiene) → propuesta con «?». Sin pistas, el selector se abre solo y, si no eliges, va a «General». Lo que eliges a mano no lo pisa la detección. Sin conexión, la última usada |
 | Duplicados (2.7) | Un vídeo se identifica por su **ID**: `watch?v=…&list=…`, `youtu.be/…`, `shorts/…`, `live/…` y `embed/…` son el mismo, y se guarda siempre como `https://www.youtube.com/watch?v=ID` |
-| Envío rápido (sin popup) | Clic derecho sobre texto seleccionado o un enlace → «Enviar … al Inbox ya»: llega como tarea y un aviso del sistema lo confirma (o avisa de que quedó en la cola) |
-| Desde la página | Clic derecho: «Enviar … al Inbox…» (abre el popup), «Enviar esta página al Inbox», «Guardar el enlace / esta página en el Baúl» |
+| Clic derecho (2.13) | Un solo elemento, **«Guardar en el Baúl»**, directamente en el menú: sobre un enlace guarda el enlace; en cualquier otro sitio, la página. Abre el popup en el Baúl con la clasificación y la categoría ya puestas. El envío rápido al Inbox desde el menú se quitó |
+| Popup compacto (2.13) | Todo cabe sin desplazarse. Inbox como la captura del Panel: texto, la página en una línea con su interruptor, Tarea / Idea / Rutina y **«Más opciones»** plegado (prioridad, categoría, dónde y «paso de»; cerrado enseña lo elegido y recuerda si lo dejaste abierto). Baúl en filas «Categoría / Guardar como / Dónde» con el enlace y su tipo en una sola caja |
 | Prioridad y categoría | Prioridad en un clic (flechas para moverse); las últimas categorías usadas, y después las del Panel, salen como chips bajo el campo |
-| Paso de otra tarea o idea (2.5) | En el Inbox del popup, «Paso de»: elige una tarea o idea existente (del mismo tipo) y lo que escribas se crea como su paso |
+| Paso de otra tarea o idea (2.5) | En «Más opciones», «Paso de»: elige una tarea, idea o rutina existente (del mismo tipo) y lo que escribas se crea como su paso |
+| Tiempo automático (2.13) | Cada minuto, si la pestaña activa (con Firefox delante y alguien usándolo) es de algo que cuenta, o se reproduce un vídeo a la vista, manda un pulso al Panel, que lo suma al paso de rutina que toca y lo marca al llegar a su duración (aviso del sistema). **Webs**: chess.com, lichess.org… → Ajedrez; ankiweb → Flashcards; las de Ajustes del Panel. **Título**: un vídeo o una web que habla de ajedrez → Ajedrez; un vídeo que nombra una asignatura → Estudio. **Vídeos de canales del Baúl** → el paso elegido en el Panel (por defecto, Escribir notas). **La web de la universidad** (modo «Preguntar»): «¿Cuento este rato como estudio?» dentro de la página (con permiso para esa web), en el popup y con «?» en la insignia; «No volver a preguntar en esta web» lo guarda en el Panel. Las demás pestañas no salen de Firefox. Necesita el permiso «tabs» (se ofrece en las opciones al actualizar) |
 | Prefijos (2.5) | Igual que en el Panel y el escritorio: `t:` tarea, `i:` idea, `r:` rutina («r: gimnasio lunes y jueves a las 19»), `e:` evento en lenguaje natural («e: dentista mañana 17:00»; si la fecha no se entiende, va al Inbox con «Revisar fecha») |
 | Agenda (2.5) | Pestaña «Agenda» o `Alt+Mayús+A`: los próximos 7 días (eventos, tareas con fecha y rutinas); el círculo completa una tarea o la rutina de ese día, la flecha la pasa a mañana (conserva la hora). Arriba, «Nuevo evento» en lenguaje natural con vista previa antes de crearlo. Sin conexión muestra la última agenda guardada y los eventos nuevos van a la cola |
 | Baúl: estado y canal (2.6.1) | «Guardar como»: Normal, Más tarde o Visto. En un vídeo de YouTube avisa si su canal está en el Baúl y, si no, lo añade con un botón. «Paso de…» está plegado en el Inbox |
@@ -79,8 +81,10 @@ o token no válido. Se actualiza cada minuto y la cola se reintenta a la vez.
 
 - `manifest.json` — Manifest V2 (API `browser.*` de Firefox). Mismo id que la versión anterior.
 - `lib/panel.js` — configuración, peticiones con `Authorization: Bearer`, cola sin conexión (común).
-- `background.js` — menús contextuales (con el envío rápido y su notificación), atajos, insignia y reintentos.
-- `youtube.js`, `youtube.css` — content script de youtube.com: marca vistos y pinta las miniaturas (las peticiones las hace `background.js`).
+- `background.js` — menú contextual (solo el Baúl), atajos, insignia, reintentos y el tiempo automático (cada minuto).
+- `lib/tiempo.js` — clasificar una pestaña o un vídeo (la misma regla que `app/tiempo_auto.py:clasificar`).
+- `pregunta.js` — «¿Cuento este rato…?» dentro de la página (Shadow DOM); lo inyecta el fondo solo con permiso para esa web.
+- `youtube.js`, `youtube.css` — content script de youtube.com: marca vistos, pinta las miniaturas y avisa del vídeo que se reproduce (las peticiones las hace `background.js`).
 - `autologin.js` — content script de `/login` (solo en la dirección configurada): entra con el token. Lo registra `background.js` (`contentScripts.register`) solo para el origen con permiso, igual que `youtube.js`; por eso el fondo es persistente.
 - `popup.*`, `options.*`, `ui.css` — interfaz (variables por función: `--bg`, `--accent`, `--control`…).
 - `lib/mov.js`, `motion.css` — movimiento (2.12): versión pequeña de `static/js/movimiento.js` del Panel (WAAPI, sin
@@ -94,5 +98,6 @@ API del Panel que usa: `GET /api/ext/status`, `GET/POST /api/items` (desde la 2.
 `PATCH /api/calendar/events/{id}`, `POST /api/routines/{id}/check`, `POST /api/resources`, `GET /api/resources/categories`, `GET /api/ext/categoria` (2.10),
 `POST /api/ext/sesion` (2.9: el token por una cookie de sesión; solo vale el token de la extensión, no el del escritorio).
 `GET /healthz` (público; 2.11: reconocer el Panel al detectar) y `POST /api/red/latido` (2.11).
+`GET /api/tiempo-auto/reglas`, `POST /api/tiempo-auto/pulso` y `GET|PUT /api/tiempo-auto/ajustes` (2.13).
 Todo con el mismo token (`Authorization: Bearer`). Tests: `tests/e2e/test_extension.py` (popup, opciones y fondo contra el
 servidor de pruebas, con la API `browser.*` simulada).

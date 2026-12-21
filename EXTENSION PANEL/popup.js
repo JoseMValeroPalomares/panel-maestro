@@ -70,7 +70,7 @@ function setType(t) {
 
 /* ---------- Paso de… (elegir el elemento padre: solo de primer nivel y del mismo tipo) ---------- */
 function fillParents() {
-  const want = itemType === 'nota' ? 'idea' : 'tarea';
+  const want = itemType === 'nota' ? 'idea' : itemType;
   const sel = $('parent'), keep = sel.value;
   const list = items.filter((i) => !i.parent_id && !i.done && i.type === want);
   sel.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Ninguno: elemento nuevo' }),
@@ -78,13 +78,19 @@ function fillParents() {
   sel.value = list.some((i) => String(i.id) === keep) ? keep : '';
   syncParent();
 }
-function syncParent() {
-  const sel = $('parent'), more = $('moreParent');
-  const txt = sel.value ? sel.selectedOptions[0].textContent : '';
-  $('parentSummary').textContent = txt ? `Paso de: ${txt}` : 'Añadir como paso de otra tarea o idea';
-  more.toggleAttribute('data-set', !!sel.value);
+function syncParent() { syncMore(); }
+// «Más opciones» cerrado enseña lo elegido: prioridad, categoría, dónde y de qué es paso
+function syncMore() {
+  const prio = { alta: 'Alta', media: 'Media', baja: 'Baja' }[getPriority()];
+  const where = $('whereInbox');
+  const parent = $('parent').value ? `Paso de ${$('parent').selectedOptions[0].textContent}` : '';
+  const parts = [prio, $('inboxCategory').value.trim(), where.value && where.value !== 'puntual' ? where.selectedOptions[0]?.textContent : '', parent].filter(Boolean);
+  $('moreSum').textContent = parts.length ? '· ' + parts.join(' · ') : '';
 }
 $('parent').addEventListener('change', syncParent);
+$('inboxCategory').addEventListener('input', syncMore);
+$('whereInbox').addEventListener('change', syncMore);
+$('moreInbox').addEventListener('toggle', () => browser.storage.local.set({ moreOpen: $('moreInbox').open }));
 document.querySelectorAll('button[data-type]').forEach((b) => b.addEventListener('click', () => {
   setType(b.dataset.type);
   browser.storage.local.set({ lastType: b.dataset.type });
@@ -138,6 +144,7 @@ async function detectVault() {
   $('detected').dataset.certain = String(d.certain);
   setBadge($('detectedBadge'), d.label);
   $('detectedReason').textContent = d.certain ? d.reason : `${d.reason}. Puedes cambiarlo.`;
+  $('detectedReason').title = $('detectedReason').textContent;
 }
 
 /* ---------- Baúl: categoría AUTOMÁTICA (la deduce el Panel: GET /api/ext/categoria); «Cambiar» la elige a mano ---------- */
@@ -151,6 +158,7 @@ function setBadge(el, text) {
 function showCategory(cat, reason, certain, kind = 'normal') {
   setBadge($('catBadge'), cat || 'Sin categoría');
   $('catReason').textContent = reason;
+  $('catReason').title = reason;
   $('catDetected').dataset.certain = String(certain);
   $('catDetected').dataset.kind = kind;
 }
@@ -247,6 +255,7 @@ function setPriority(p, focus = false) {
     b.tabIndex = on ? 0 : -1;
     if (on && focus) b.focus();
   }
+  syncMore();
 }
 $('priority').addEventListener('click', (e) => { const b = e.target.closest('[role=radio]'); if (b) setPriority(b.dataset.prio); });
 $('priority').addEventListener('keydown', (e) => {
@@ -290,6 +299,33 @@ for (const kind of Object.keys(chipSets)) {
     $(input).value = c.getAttribute('aria-pressed') === 'true' ? '' : c.textContent;
     syncChips(kind);
     if (kind === 'vault') catByHand();
+  });
+}
+
+/* ---------- Tiempo automático (background.js): lo que se cuenta ahora o la pregunta de una web dudosa ---------- */
+async function showTiempo() {
+  let st = null;
+  try { st = await browser.runtime.sendMessage({ type: 'tiempo-estado' }); } catch { st = null; }
+  const el = $('tiempo');
+  if (!st || typeof st !== 'object' || (!st.pregunta && !st.ahora)) { el.hidden = true; return; }
+  if (st.pregunta) {
+    el.dataset.state = 'pregunta';
+    $('tiempoText').textContent = `¿Cuento este rato en ${st.pregunta.host} como ${st.pregunta.etiqueta.toLowerCase()}?`;
+    $('tiempoAcc').hidden = false;
+  } else {
+    const a = st.ahora, p = a.paso;
+    el.dataset.state = 'ok';
+    $('tiempoText').textContent = p
+      ? `Contando ${a.etiqueta.toLowerCase()}: «${p.titulo}» · ${p.minutos} de ${p.objetivo} min${p.hecho ? ' · hecho' : ''}`
+      : `Contando ${a.etiqueta.toLowerCase()} (hoy no hay paso de rutina: cuenta en Rendimiento)`;
+    $('tiempoAcc').hidden = true;
+  }
+  el.hidden = false;
+}
+for (const [id, si] of [['tiempoSi', true], ['tiempoNo', false]]) {
+  $(id).addEventListener('click', async () => {
+    await browser.runtime.sendMessage({ type: 'tiempo-respuesta', si }).catch(() => null);
+    showTiempo();
   });
 }
 
@@ -381,7 +417,8 @@ async function loadStatus() {
 }
 
 async function init() {
-  const store = await browser.storage.local.get(['pending', 'lastTab', 'lastType', 'includeLink', 'lastVaultCat', CTX_KEY, 'ctxCache']);
+  const store = await browser.storage.local.get(['pending', 'lastTab', 'lastType', 'includeLink', 'lastVaultCat', CTX_KEY, 'ctxCache', 'moreOpen']);
+  $('moreInbox').open = !!store.moreOpen;
   lastWhere = store[CTX_KEY] || 'puntual';
   fillWhere(store.ctxCache);  // sin conexión vale la última lista conocida
   let pending = store.pending && Date.now() - store.pending.at < 60_000 ? store.pending : null;
@@ -396,7 +433,7 @@ async function init() {
   $('includeLink').closest('label').hidden = !web;
   $('includeLink').checked = store.includeLink !== false;
   showPage();
-  setType(store.lastType === 'nota' ? 'nota' : 'tarea');
+  setType(['nota', 'rutina'].includes(store.lastType) ? store.lastType : 'tarea');
 
   // Baúl
   const url = pending?.url || (web ? page.url : '');
@@ -411,6 +448,7 @@ async function init() {
   detectCategory();
   loadStatus();
   checkYoutube();
+  showTiempo();
 }
 
 function updateKind() {
@@ -433,7 +471,7 @@ async function submit(kind) {
     const parent = Number($('parent').value) || null;
     const where = parent ? {} : wherePatch($('whereInbox'));   // un paso va con su elemento
     if (!parent && PREFIX_RE.test(content)) { kind = 'capture'; body = { text: content, ...where }; }   // t: i: r: e: como en el Panel
-    else body = { text: content, type: itemType === 'nota' ? 'idea' : 'tarea', priority: getPriority() || null, category: $('inboxCategory').value.trim() || null, parent_id: parent, ...where };
+    else body = { text: content, type: itemType === 'nota' ? 'idea' : itemType, priority: getPriority() || null, category: $('inboxCategory').value.trim() || null, parent_id: parent, ...where };
   } else {
     const url = $('vaultUrl').value.trim();
     if (!Panel.isWebUrl(url)) { showResult('error', 'El enlace debe empezar por http:// o https://'); $('vaultUrl').focus(); Mov.shake($('vaultUrl')); return; }

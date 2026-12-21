@@ -59,6 +59,7 @@ from app.rutina_rapida import router as rutina_rapida_router
 from app.search import router as search_router
 from app.secciones import router as secciones_router
 from app.study import router as study_router
+from app.tiempo_auto import router as tiempo_auto_router
 from app.trash import purge_if_due as purge_trash_if_due
 from app.trash import router as trash_router
 from app.uni_anotaciones import router as uni_anotaciones_router
@@ -218,5 +219,6 @@ for module_router in (
     secciones_router,
     cuadernos_router,
     red_router,
+    tiempo_auto_router,
 ):
     app.include_router(module_router)

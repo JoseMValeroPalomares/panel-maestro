@@ -1223,3 +1223,9 @@
   Ctx.load().catch(() => {});
   load();
 })();
+
+/* Tiempo automático: escribir dentro de una asignatura (su cuaderno, ejercicios) cuenta como estudio suyo */
+document.addEventListener('input', (e) => {
+  const id = Number(new URLSearchParams(location.search).get('asignatura'));
+  if (id && e.target.closest?.('textarea, [contenteditable="true"], .cuaderno')) window.TiempoAuto?.toque('uni', { asignatura_id: id });
+}, { passive: true, capture: true });

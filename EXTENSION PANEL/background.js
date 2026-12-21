@@ -1,7 +1,8 @@
 /* ==========================================================================
-   background.js — menús contextuales, atajos, insignia del icono y cola.
+   background.js — menú contextual, atajos, insignia del icono, cola y tiempo automático.
    Insignia: número de pendientes del Inbox (azul), «↑N» envíos en cola
-   (naranja), «!» sin configurar o token no válido, «×» sin conexión.
+   (naranja), «!» sin configurar o token no válido, «×» sin conexión,
+   «?» una web pregunta si ese rato cuenta (tiempo automático).
    ========================================================================== */
 'use strict';
 
@@ -17,6 +18,7 @@ async function refreshBadge() {
     const st = await Panel.status();
     if (left) { text = `↑${left}`; color = COLORS.queue; title = `${left} envío(s) en cola`; }
     else { text = st.pending ? String(st.pending > 99 ? '99+' : st.pending) : ''; title = `Panel conectado · ${st.pending} pendiente(s) en el Inbox`; }
+    if (pregunta) { text = '?'; color = COLORS.queue; title = `¿Cuento este rato en ${pregunta.host}? Abre la extensión para responder`; }
   } catch (err) {
     const left = (await Panel.getQueue()).length;
     if (err.kind === 'config' || err.kind === 'auth') { text = '!'; color = COLORS.idle; title = err.message; }
@@ -33,49 +35,24 @@ async function openWith(pending) {
   try { await browser.browserAction.openPopup(); } catch { /* sin gesto del usuario: se verá al abrirlo */ }
 }
 
-/* ---------- Menús contextuales ---------- */
+/* ---------- Menú contextual: solo «Guardar en el Baúl» (2.13) ----------
+   Un único elemento, así Firefox lo pone directamente en el menú (sin submenú de la extensión). Sobre un enlace
+   guarda el enlace; en cualquier otro sitio (página, selección, imagen, vídeo), la página. */
 function createMenus() {
   browser.contextMenus.removeAll().then(() => {
-    browser.contextMenus.create({ id: 'quick-selection', title: 'Enviar «%s» al Inbox ya', contexts: ['selection'] });
-    browser.contextMenus.create({ id: 'quick-link', title: 'Enviar el enlace al Inbox ya', contexts: ['link'] });
-    browser.contextMenus.create({ id: 'sep', type: 'separator', contexts: ['selection', 'link'] });
-    browser.contextMenus.create({ id: 'inbox-selection', title: 'Enviar «%s» al Inbox…', contexts: ['selection'] });
-    browser.contextMenus.create({ id: 'inbox-page', title: 'Enviar esta página al Inbox', contexts: ['page'] });
-    browser.contextMenus.create({ id: 'vault-link', title: 'Guardar el enlace en el Baúl', contexts: ['link'] });
-    browser.contextMenus.create({ id: 'vault-page', title: 'Guardar esta página en el Baúl', contexts: ['page'] });
+    browser.contextMenus.create({ id: 'vault', title: 'Guardar en el Baúl', contexts: ['page', 'link', 'selection', 'image', 'video', 'audio', 'frame'] });
   });
 }
 
-/* ---------- Envío rápido: sin popup, como tarea, con aviso del sistema ---------- */
+/* ---------- Avisos del sistema ---------- */
 function notify(title, message) {
   browser.notifications.create({ type: 'basic', iconUrl: browser.runtime.getURL('icons/icon.svg'), title, message }).catch(() => {});
 }
-// withLink: true siempre (un enlace), o lo elegido en el popup («Añadir el enlace de la página»)
-async function quickSend(text, page, withLink) {
-  const { includeLink } = await browser.storage.local.get('includeLink');
-  const body = { text: Panel.composeInbox(text, page, withLink ?? includeLink !== false), type: 'tarea', priority: null, category: null };
-  if (!body.text) return;
-  const shown = text.trim() || page.url;
-  const preview = shown.length > 80 ? shown.slice(0, 79) + '…' : shown;
-  try {
-    const r = await Panel.send('inbox', body);
-    notify(r.sent ? 'Enviado al Inbox' : 'Sin conexión: en la cola', r.sent ? preview : `${preview}\nSe enviará solo cuando vuelva la conexión.`);
-  } catch (err) {
-    notify('No se pudo enviar al Inbox', err.message);
-    if (err.kind === 'config' || err.kind === 'auth') browser.runtime.openOptionsPage();
-  }
-  refreshBadge();
-}
 
 browser.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== 'vault') return;
   const page = { url: tab?.url || '', title: tab?.title || '' };
-  if (info.menuItemId === 'quick-selection') return quickSend(info.selectionText || '', page);
-  // Un enlace: su texto (si lo hay) y la dirección; la página de origen no se añade
-  if (info.menuItemId === 'quick-link') return quickSend(info.linkText || '', { url: info.linkUrl, title: '' }, true);
-  if (info.menuItemId === 'inbox-selection') return openWith({ tab: 'inbox', text: info.selectionText || '', page });
-  if (info.menuItemId === 'inbox-page') return openWith({ tab: 'inbox', text: '', page });
-  if (info.menuItemId === 'vault-link') return openWith({ tab: 'vault', url: info.linkUrl, page });
-  if (info.menuItemId === 'vault-page') return openWith({ tab: 'vault', url: page.url, page });
+  openWith({ tab: 'vault', url: info.linkUrl || page.url, page });
 });
 
 browser.commands.onCommand.addListener(async (cmd) => {
@@ -86,7 +63,7 @@ browser.commands.onCommand.addListener(async (cmd) => {
 });
 
 /* ---------- Mensajes del popup y las opciones ---------- */
-browser.runtime.onMessage.addListener((msg) => {
+browser.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.type === 'refresh') { latido(); return refreshBadge(); }  // se acaba de guardar la configuración
   // youtube.js: vídeo visto de un canal del Baúl (sin conexión va a la cola) y vistos de un canal
   if (msg?.type === 'yt-visto') {
@@ -98,6 +75,10 @@ browser.runtime.onMessage.addListener((msg) => {
   if (msg?.type === 'yt-canal') {
     return Panel.request('/api/ext/youtube/canal?channel=' + encodeURIComponent(msg.channel)).catch(() => null);
   }
+  // Tiempo automático (2.13): el vídeo que se reproduce, la respuesta a «¿cuento este rato?» y el estado del popup
+  if (msg?.type === 'yt-reproduciendo') { videoEnMarcha(msg); return; }
+  if (msg?.type === 'tiempo-respuesta') return responder(msg.si, !!msg.siempre, sender?.tab?.id);
+  if (msg?.type === 'tiempo-estado') return Promise.resolve(estadoTiempo());
 });
 
 /* ---------- Content scripts solo donde hay permiso (S-4, 2.9) ----------
@@ -149,9 +130,181 @@ browser.runtime.onInstalled.addListener(async (details) => {
     const { baseUrl, token } = await Panel.getConfig();
     // Sin token, o sin el permiso para la dirección del Panel (al pasar a la 2.9 hay que darlo una vez): opciones
     if (!token || !(await Panel.hasHost(Panel.hostPattern(baseUrl)))) browser.runtime.openOptionsPage();
+    // 2.13: el tiempo automático necesita ver la pestaña activa; se ofrece una vez en las opciones
+    else if (!(await tienePestanas()) && !(await browser.storage.local.get('tiempoOfrecido')).tiempoOfrecido) {
+      await browser.storage.local.set({ tiempoOfrecido: true });
+      browser.tabs.create({ url: browser.runtime.getURL('options.html#tiempo') }).catch(() => browser.runtime.openOptionsPage());
+    }
   }
 });
 self.addEventListener?.('online', refreshBadge);
+
+/* ==========================================================================
+   Tiempo automático (2.13). Cada minuto: si se está reproduciendo un vídeo (youtube.js) o la pestaña activa de la
+   ventana con el foco es de algo que cuenta (lib/tiempo.js) y hay alguien delante (idle), se manda un pulso al
+   Panel (/api/tiempo-auto/pulso), que decide el paso de rutina, suma el rato y lo marca al llegar a su duración.
+   Una web «preguntar» (la de la universidad, o una que nombra una asignatura) no cuenta hasta que se dice que sí:
+   la pregunta sale dentro de la página (si hay permiso para esa web), en el popup y con «?» en la insignia.
+   Lo que no cuenta no sale de aquí. Sin conexión, los pulsos esperan en una cola corta con su hora.
+   ========================================================================== */
+const TICK_MS = 60000;
+const PREGUNTA_VALE_MS = 30 * 60000;  // una respuesta vale mientras se siga en esa web sin parar más de esto
+const COLA_TIEMPO_MAX = 240;
+let reglas = null, reglasAt = 0;
+let yt = null;                 // { at, title, channel, channelName, video }
+const canales = new Map();     // canal → { tracked, at }
+const respuestas = new Map();  // «pestaña|web» → { si, visto }
+let pregunta = null;           // { tabId, host, clase, etiqueta, title, asignatura_id, at }
+let ahora = null;              // último pulso contado: lo enseña el popup
+
+async function tienePestanas() {
+  try { return await browser.permissions.contains({ permissions: ['tabs'] }); } catch { return false; }
+}
+
+async function cargarReglas() {
+  if (reglas && Date.now() - reglasAt < 10 * 60000) return reglas;
+  try {
+    reglas = await Panel.request('/api/tiempo-auto/reglas');
+    reglasAt = Date.now();
+    await browser.storage.local.set({ tiempoReglas: reglas });
+  } catch {
+    reglas = reglas || (await browser.storage.local.get('tiempoReglas')).tiempoReglas || null;
+  }
+  return reglas;
+}
+
+async function canalEnBaul(channel) {
+  if (!channel) return false;
+  const c = canales.get(channel);
+  if (c && Date.now() - c.at < 3600000) return c.tracked;
+  let tracked = false;
+  try { tracked = !!(await Panel.request('/api/ext/youtube/canal?channel=' + encodeURIComponent(channel)))?.tracked; } catch { tracked = c?.tracked || false; }
+  canales.set(channel, { tracked, at: Date.now() });
+  return tracked;
+}
+
+function videoEnMarcha(msg) {
+  yt = { at: Date.now(), title: String(msg.title || ''), channel: String(msg.channel || ''), channelName: String(msg.channelName || ''), video: msg.video_id };
+}
+
+function esDelPanel(url) {
+  const h = Tiempo.host(url);
+  return !!h && panelHosts.has(h);
+}
+let panelHosts = new Set();
+async function cargarPanelHosts() {
+  const { baseUrl = '', panelUrls = [] } = await browser.storage.local.get(['baseUrl', 'panelUrls']);
+  panelHosts = new Set([baseUrl, ...panelUrls].map((u) => Tiempo.host(Panel.normalizeUrl(u))).filter(Boolean));
+}
+
+async function activo(segundos) {
+  if (!browser.idle?.queryState) return true;
+  try { return (await browser.idle.queryState(segundos)) === 'active'; } catch { return true; }
+}
+
+async function pulso(body) {
+  const cola = (await browser.storage.local.get('tiempoCola')).tiempoCola || [];
+  const item = { ...body, at: Date.now() / 1000 };
+  let r = null;
+  try {
+    r = await Panel.request('/api/tiempo-auto/pulso', { method: 'POST', body: item });
+  } catch (err) {
+    if (err.retryable) await browser.storage.local.set({ tiempoCola: [...cola, item].slice(-COLA_TIEMPO_MAX) });
+    return null;
+  }
+  if (cola.length) {  // ha vuelto la conexión: lo de la cola, con su hora
+    await browser.storage.local.set({ tiempoCola: [] });
+    for (const it of cola) await Panel.request('/api/tiempo-auto/pulso', { method: 'POST', body: it }).catch(() => null);
+  }
+  if (r?.clase) ahora = { ...r, at: Date.now() };
+  if (r?.completado) notify(`Hecho solo: ${r.completado.titulo}`, `${r.completado.minutos} min. Lo que sigas sumando cuenta como extra.`);
+  return r;
+}
+
+function estadoTiempo() {
+  return {
+    pregunta: pregunta ? { host: pregunta.host, etiqueta: pregunta.etiqueta } : null,
+    ahora: ahora && Date.now() - ahora.at < 150000 ? ahora : null,
+  };
+}
+
+const clave = (tabId, host) => `${tabId}|${host}`;
+
+async function preguntar(tab, c) {
+  const etiqueta = reglas?.clases?.[c.clase]?.etiqueta || c.clase;
+  const nueva = !pregunta || pregunta.tabId !== tab.id || pregunta.host !== c.host;
+  pregunta = { tabId: tab.id, host: c.host, clase: c.clase, etiqueta, title: tab.title || '', asignatura_id: c.asignatura_id || null, at: Date.now() };
+  if (!nueva) return;
+  refreshBadge();
+  // Dentro de la página, si hay permiso para esa web (las de la universidad se piden en las opciones)
+  try {
+    if (await browser.permissions.contains({ origins: [`*://${new URL(tab.url).hostname}/*`] })) {
+      await browser.tabs.executeScript(tab.id, { file: 'pregunta.js' });
+      await browser.tabs.sendMessage(tab.id, { type: 'tiempo-pregunta', etiqueta, host: c.host });
+    }
+  } catch { /* página interna, sin permiso: queda el popup y la insignia */ }
+}
+
+async function responder(si, siempre = false, tabId = null) {
+  const p = pregunta;
+  if (!p || (tabId != null && tabId !== p.tabId)) return estadoTiempo();
+  respuestas.set(clave(p.tabId, p.host), { si, visto: Date.now() });
+  pregunta = null;
+  refreshBadge();
+  if (si) await pulso({ fuente: 'web', clase: p.clase, texto: p.title, asignatura_id: p.asignatura_id, segundos: Math.min(120, Math.max(30, Math.round((Date.now() - p.at) / 1000) + 60)) });
+  if (siempre) {  // «no volver a preguntar en esta web»: se guarda en el Panel (Ajustes → Tiempo automático)
+    try {
+      const { ajustes } = await Panel.request('/api/tiempo-auto/ajustes');
+      const webs = (ajustes.webs || []).filter((w) => w.host !== p.host);
+      await Panel.request('/api/tiempo-auto/ajustes', { method: 'PUT', body: { webs: [...webs, { host: p.host, clase: p.clase, modo: si ? 'siempre' : 'nunca' }] } });
+      reglasAt = 0;
+    } catch { /* sin conexión: se volverá a preguntar */ }
+  }
+  return estadoTiempo();
+}
+
+async function tickTiempo() {
+  const { tiempoAuto = true } = await browser.storage.local.get('tiempoAuto');
+  if (!tiempoAuto) { pregunta = null; return; }
+  const r = await cargarReglas();
+  if (!r?.activo) return;
+
+  // 1. Un vídeo reproduciéndose a la vista (youtube.js avisa cada 30 s): por su título o canal, o canal del Baúl
+  if (yt && Date.now() - yt.at < 75000) {
+    const c = Tiempo.clasificar(r, { url: 'https://www.youtube.com/watch', title: `${yt.title} ${yt.channelName}` }, { video: true });
+    if (c) return pulso({ fuente: 'web', clase: c.clase, texto: yt.title, asignatura_id: c.asignatura_id || null });
+    if (r.youtube && r.youtube_baul && await canalEnBaul(yt.channel)) return pulso({ fuente: 'youtube_baul', texto: yt.title });
+  }
+
+  // 2. La pestaña activa de la ventana con el foco (necesita el permiso «tabs»: se da en las opciones)
+  if (!(await tienePestanas())) return;
+  let win = null;
+  try { win = await browser.windows.getLastFocused({ populate: true }); } catch { return; }
+  const tab = win?.focused ? win.tabs?.find((t) => t.active) : null;
+  if (!tab?.url || !/^https?:/i.test(tab.url) || esDelPanel(tab.url)) { if (pregunta && (!tab || tab.id !== pregunta.tabId)) { pregunta = null; refreshBadge(); } return; }
+  if (/(^|\.)youtube\.com$/.test(Tiempo.host(tab.url)) && await Panel.hasHost(Panel.YOUTUBE)) return;  // ya lo ve youtube.js
+  const c = Tiempo.clasificar(r, tab);
+  if (pregunta && (pregunta.tabId !== tab.id || pregunta.host !== c?.host)) { pregunta = null; refreshBadge(); }
+  if (!c || !(await activo(c.modo === 'preguntar' ? 300 : 180))) return;
+  if (c.modo === 'preguntar') {
+    const k = clave(tab.id, c.host), resp = respuestas.get(k);
+    if (resp && Date.now() - resp.visto > PREGUNTA_VALE_MS) respuestas.delete(k);
+    const vale = respuestas.get(k);
+    if (!vale) return preguntar(tab, c);
+    vale.visto = Date.now();
+    if (!vale.si) return;
+  }
+  return pulso({ fuente: 'web', clase: c.clase, texto: tab.title || '', asignatura_id: c.asignatura_id || null });
+}
+browser.tabs.onRemoved?.addListener((id) => {
+  for (const k of [...respuestas.keys()]) if (k.startsWith(id + '|')) respuestas.delete(k);
+  if (pregunta?.tabId === id) { pregunta = null; refreshBadge(); }
+});
+browser.storage.onChanged?.addListener((changes, area) => {
+  if (area === 'local' && ('baseUrl' in changes || 'panelUrls' in changes)) cargarPanelHosts();
+});
+cargarPanelHosts();
+setInterval(() => { tickTiempo().catch(() => {}); }, TICK_MS);  // el fondo es persistente: un minuto exacto
 createMenus();
 refreshBadge();
 syncContentScripts();
