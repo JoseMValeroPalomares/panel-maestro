@@ -64,7 +64,8 @@
   padding: var(--sp-2) 0; background: var(--bg); border-bottom: 1px solid var(--separator); }
 .cuad-tools { display: flex; align-items: center; gap: 2px; }
 .cuad-tools[hidden] { display: none; }
-.cuad-estado { white-space: nowrap; }
+/* Ancho fijo para lo que dice al escribir: si cambiase, la barra pasaría de una fila a dos y movería el texto */
+.cuad-estado { min-width: 17ch; text-align: right; white-space: nowrap; }
 .cuad-aviso { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4);
   padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--bg-elev); border: 1px solid var(--border); }
 .cuad-aviso[hidden] { display: none; }

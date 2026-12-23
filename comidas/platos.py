@@ -145,7 +145,8 @@ def get_meals(franja: str = "", tag: str = ""):
         meal["n_ingredientes"] = m["n_ingredientes"]
         meals.append(meal)
     meals.sort(key=lambda x: x["id"])
-    return {"meals": meals}
+    # JSONResponse directo: los datos ya son tipos de JSON y así FastAPI no los recorre uno a uno antes de escribirlos
+    return JSONResponse({"meals": meals})
 
 
 @router.get("/api/meals/{meal_id}")

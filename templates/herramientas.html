@@ -1,0 +1,18 @@
+{% extends "_layout.html" %}
+{# Herramientas: portada de tarjetas (sin `herramienta`) o una herramienta a pantalla completa (app/herramientas.py) #}
+{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/herramientas.css') }}">{% for c in css or [] %}<link rel="stylesheet" href="{{ asset(c) }}">{% endfor %}{% endblock %}
+{% block body_class %}page-herramientas{% if herramienta %} is-tool tool-{{ herramienta.slug }}{% endif %}{% endblock %}
+{% block title_icon %}{{ icon(herramienta.icono if herramienta else 'wrench') }}{% endblock %}
+{% block heading %}<span id="hrHeading">{{ herramienta.nombre if herramienta else 'Herramientas' }}</span>{% endblock %}
+{% block toolbar %}{% if herramienta %}<div class="hr-toolbar" id="hrToolbar"></div>{% endif %}{% endblock %}
+{% block actions %}
+{% if herramienta %}<a class="btn btn-ghost" id="hrBack" href="/herramientas">{{ icon('chevron-left') }}<span class="hide-mobile">Herramientas</span><span class="sr-only show-mobile">Volver a Herramientas</span></a>{% endif %}
+<div class="hr-actions" id="hrActions"></div>
+{% endblock %}
+{% block content %}
+<div class="hr" id="hrRoot" data-herramienta="{{ herramienta.slug if herramienta else '' }}" data-elemento="{{ elemento or '' }}" aria-live="polite">
+  <div class="hr-cards">{% for _ in range(4) %}<span class="skeleton skeleton-card"></span>{% endfor %}</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ asset('/static/js/herramientas.js') }}"></script>
+{% for s in scripts or [] %}<script src="{{ asset(s) }}"></script>{% endfor %}{% endblock %}

@@ -158,6 +158,7 @@ code, pre { font-family: var(--font-mono); }
 [data-section="estudio"] { --tile: var(--tile-estudio); }
 [data-section="economia"] { --tile: var(--tile-economia); }
 [data-section="rendimiento"] { --tile: var(--tile-rendimiento); }
+[data-section="herramientas"] { --tile: var(--tile-herramientas); }
 [data-section="gestion"] { --tile: var(--tile-gestion); }
 [data-section="backups"] { --tile: var(--tile-backups); }
 [data-section="papelera"] { --tile: var(--tile-papelera); }
@@ -303,6 +304,20 @@ button.sidebar-group-label:hover { color: var(--text-2); }
 .more-sheet .sound-field { flex-direction: row; align-items: flex-start; gap: var(--sp-3); cursor: pointer; }
 .more-sheet .sound-field > span { display: flex; flex-direction: column; gap: 2px; }
 .more-sheet .sound-field .switch { margin-top: 2px; }
+.more-sheet .sound-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-5); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--fill); }
+.more-sheet .sound-more[hidden] { display: none; }
+.sound-more .switch-row { display: flex; align-items: center; gap: var(--sp-2); cursor: pointer; }
+.sound-vol, .foco-vol { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--text-2); }
+.foco-vol[hidden] { display: none; }
+.rango { width: 130px; accent-color: var(--accent); cursor: pointer; }
+/* Firefox pinta la pista casi blanca en los temas oscuros: con los colores del tema */
+@supports selector(::-moz-range-track) {
+  .rango { appearance: none; background: none; }
+  .rango::-moz-range-track { height: 6px; border-radius: 99px; background: var(--fill-strong); }
+  .rango::-moz-range-progress { height: 6px; border-radius: 99px; background: var(--accent); }
+  .rango::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
+}
+@media (pointer: coarse) { .rango, .sound-more .switch-row { min-height: var(--touch); } }
 /* Ajustes: las acciones con el icono y el texto a la izquierda, como filas; la tecla de captura es de una letra */
 .more-sheet .modal-body > .btn-block:not(.btn-danger, .btn-ghost) { justify-content: flex-start; padding-inline: var(--sp-4); }
 .more-sheet .modal-body > .btn-block .net-dot { margin-left: auto; }
@@ -315,7 +330,7 @@ button.sidebar-group-label:hover { color: var(--text-2); }
 @media (min-width: 768px) {
   dialog.modal.modal-sm.more-sheet { width: min(760px, calc(100vw - 48px)); }
   .more-sheet .modal-body.stack { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3) var(--sp-4); align-content: start; }
-  .more-sheet .modal-body > :is(fieldset, .list, .capture-key-field) { grid-column: 1 / -1; }
+  .more-sheet .modal-body > :is(fieldset, .list, .capture-key-field, .sound-more) { grid-column: 1 / -1; }
   .more-sheet .modal-body > fieldset { margin-top: var(--sp-3); }
   .more-sheet .modal-body > :is(.sound-field, .btn-block) { align-self: center; }
   .more-sheet .modal-body > .capture-key-field { grid-template-columns: auto 3.5rem 1fr; padding-top: var(--sp-3); border-top: 1px solid var(--separator); }
@@ -828,6 +843,13 @@ dialog.modal.modal-pick { width: min(560px, calc(100vw - 32px)); }
 .toast.leaving { animation: toast-out var(--dur) var(--ease-out) forwards; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px); } }
+/* Aviso con acción («Deshacer»): una línea al pie dice cuánto queda para pulsarla; se para con el ratón o el foco encima */
+.toast:has(.toast-queda) { position: relative; overflow: hidden; }
+.toast-queda { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: color-mix(in srgb, var(--accent) 55%, #fff); opacity: 0.7;
+  transform-origin: 0 50%; animation: toast-queda linear both; }
+.toast.is-quieto .toast-queda { animation-play-state: paused; }
+@keyframes toast-queda { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .toast-queda { display: none; } }
 
 /* ---------- Esqueletos de carga ---------- */
 .skeleton {
@@ -1029,6 +1051,10 @@ html.files-dragging [data-drop].is-over { border-style: solid; background-color:
 .mv-ring-tick { stroke: var(--tono); stroke-width: 2.4; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 360ms var(--ease-out) 380ms; }
 .mv-ring.tick-on .mv-ring-tick { stroke-dashoffset: 0; }
 @media (prefers-reduced-motion: reduce) { .mv-ring-arc, .mv-ring-tick { transition: none; } }
+/* Partículas y bolita viajera (efectos.js): en la capa superior, sin quitarle el clic a nada */
+.fx-lienzo, .fx-bola { position: fixed; z-index: 400; margin: 0; padding: 0; border: 0; pointer-events: none; }
+.fx-lienzo { inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; background: transparent; overflow: hidden; }
+.fx-bola { inset: 0 auto auto 0; width: 14px; height: 14px; border-radius: 50%; }
 /* Resaltado que se desliza (Mov.glide): debajo de las filas, en el contenedor (isolation la pone el JS) */
 .glide-pill {
   position: absolute; top: 0; left: 0; z-index: -1; pointer-events: none; border-radius: var(--r-sm);

@@ -60,6 +60,8 @@ ROW_KINDS = {
     "rows.factura": ("factura", "file-text"),
     "rows.ruta": ("hoja de ruta", "route"),
     "rows.rama-ruta": ("rama de hoja de ruta", "route"),
+    "rows.hoja": ("hoja de cálculo", "sheet"),
+    "rows.grafica": ("gráfica", "chart-spline"),
 }
 
 

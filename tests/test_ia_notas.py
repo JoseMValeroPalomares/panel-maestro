@@ -305,6 +305,23 @@ def test_prompt_para_chat_incluye_contexto_formato_simulaciones_y_titulos(client
         "ia-prompt-a",
     ):
         assert frag in p, frag
-    assert "<!--" not in p.split("# Mis reglas de estilo")[1].split("# Notas existentes")[0].replace(
-        "<!-- REVISAR", ""
-    )  # los comentarios de la guía no se envían
+    guia = p.split("# Mis reglas de estilo")[1].split("# Notas existentes")[0]
+    assert "`<!-- REVISAR: motivo breve -->`" in guia  # el ejemplo de la regla de datos dudosos llega entero
+    assert "<!--" not in guia.replace("<!-- REVISAR", "")  # los comentarios de la guía no se envían
+
+
+def test_guia_quita_comentarios_pero_no_los_ejemplos_en_codigo(tmp_path, monkeypatch):
+    guia = tmp_path / "GUIA.md"
+    guia.write_text(
+        "<!--\nnota para mí con `código`\n-->\n# Guía\n"
+        "Duda: añade `<!-- REVISAR: motivo -->`.\n"
+        "Valla: ```` ```python ```` y <!-- fuera -->sigue.\n"
+        "```html\n<!-- en un bloque -->\n```\n"
+        "<!-- final -->",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ia_notas, "GUIA", guia)
+    assert ia_notas._guia() == (
+        "# Guía\nDuda: añade `<!-- REVISAR: motivo -->`.\n"
+        "Valla: ```` ```python ```` y sigue.\n```html\n<!-- en un bloque -->\n```"
+    )

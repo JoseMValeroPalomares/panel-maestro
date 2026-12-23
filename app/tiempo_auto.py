@@ -42,6 +42,7 @@ import re
 import time
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -117,6 +118,7 @@ class PulsoIn(BaseModel):
     asignatura_id: int | None = Field(default=None, ge=1)
     archivo_id: int | None = Field(default=None, ge=1)
     texto: str | None = Field(default=None, max_length=300)
+    url: str | None = Field(default=None, max_length=2048)  # la página (solo para saber la asignatura por su enlace)
     at: float | None = None
     segundos: int = Field(default=60, ge=5, le=120)
 
@@ -190,15 +192,42 @@ def guardar_ajustes(data: AjustesIn) -> dict:
     return aj
 
 
+def _lista(raw) -> list:
+    try:
+        v = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    return v if isinstance(v, list) else []
+
+
 def _asignaturas(conn) -> list[dict]:
+    """Nombres (nombre y alias) y enlaces de cada asignatura: el enlace de su curso en el campus virtual dice de qué
+    asignatura es una pestaña aunque el título no la nombre."""
     out = []
-    for r in conn.execute("SELECT id, codigo, nombre, alias FROM asignaturas WHERE archivada=0 ORDER BY orden, id"):
-        try:
-            alias = [a for a in json.loads(r["alias"] or "[]") if isinstance(a, str)]
-        except ValueError:
-            alias = []
-        out.append({"id": r["id"], "codigo": r["codigo"], "nombres": [r["nombre"], *alias]})
+    for r in conn.execute(
+        "SELECT id, codigo, nombre, alias, enlaces FROM asignaturas WHERE archivada=0 ORDER BY orden, id"
+    ):
+        alias = [a for a in _lista(r["alias"]) if isinstance(a, str)]
+        urls = [e["url"] for e in _lista(r["enlaces"]) if isinstance(e, dict) and isinstance(e.get("url"), str)]
+        out.append({"id": r["id"], "codigo": r["codigo"], "nombres": [r["nombre"], *alias], "urls": urls})
     return out
+
+
+def misma_pagina(url: str, enlace: str) -> bool:
+    """¿`url` es la página de `enlace`? Misma web (sin «www.») y misma ruta; si el enlace lleva `?id=…` (un curso de
+    Moodle: campus.example.edu/course/view.php?id=1234), también el mismo id. La misma regla que lib/tiempo.js."""
+    a, b = urlsplit(url or ""), urlsplit(enlace or "")
+    if not a.hostname or limpiar_host(a.hostname) != limpiar_host(b.hostname or ""):
+        return False
+    if a.path.rstrip("/") != b.path.rstrip("/"):
+        return False
+    quiere = parse_qs(b.query).get("id")
+    return not quiere or parse_qs(a.query).get("id") == quiere
+
+
+def asignatura_de_url(asigs: list[dict], url: str) -> dict | None:
+    hits = [a for a in asigs if any(misma_pagina(url, u) for u in a["urls"])]
+    return hits[0] if len(hits) == 1 else None
 
 
 def reglas() -> dict:
@@ -410,6 +439,10 @@ def _asignatura(conn, data: PulsoIn, clase: str) -> int | None:
             return r["asignatura_id"]
     if data.asignatura_id and conn.execute("SELECT 1 FROM asignaturas WHERE id=?", (data.asignatura_id,)).fetchone():
         return data.asignatura_id
+    if data.url:
+        a = asignatura_de_url(_asignaturas(conn), data.url)
+        if a:
+            return a["id"]
     a = detectar_asignatura(conn, data.texto) if data.texto else None
     return a["id"] if a else None
 
@@ -508,6 +541,7 @@ def pulso(data: PulsoIn, now: float | None = None) -> dict:
                 "id": paso["id"],
                 "titulo": paso["titulo"],
                 "minutos": round(seg / 60),
+                "segundos": round(seg),  # el reloj de la extensión: sin redondear al minuto
                 "objetivo": paso["duracion"] or OBJETIVO_MIN,
                 "hecho": _hecho(conn, paso["id"], dia),
             }

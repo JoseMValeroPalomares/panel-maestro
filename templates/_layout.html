@@ -28,6 +28,7 @@
 <link rel="stylesheet" href="{{ asset('/static/css/ds.css') }}">
 <link rel="stylesheet" href="{{ asset('/static/css/themes.css') }}">
 <link rel="stylesheet" href="{{ asset('/static/css/campos.css') }}">
+<link rel="stylesheet" href="{{ asset('/static/css/esfera.css') }}">
 {% block head %}{% endblock %}
 </head>
 <body data-section="{{ section }}" class="{% block body_class %}{% endblock %}">
@@ -114,6 +115,7 @@
     <button type="button" class="btn btn-block" data-call="Red.open">{{ icon('network', 'icon-sm') }}Red y dispositivos</button>
     <button type="button" class="btn btn-block" data-call="closeModal;TiempoAuto.ajustes" data-args='[["moreSheet"], []]'>{{ icon('timer', 'icon-sm') }}Tiempo automático</button>
     <button type="button" class="btn btn-block" data-call="closeModal;openAiSettings" data-args='[["moreSheet"], []]'>{{ icon('sparkles', 'icon-sm') }}IA para corregir notas</button>
+    <button type="button" class="btn btn-block" data-call="closeModal;Reminders.openSettings" data-args='[["moreSheet"], []]'>{{ icon('bell', 'icon-sm') }}Avisos y recordatorios</button>
     <button type="button" class="btn btn-block" data-call="closeModal;Palette.open" data-args='[["moreSheet"], []]'>{{ icon('search', 'icon-sm') }}Buscar en todo el panel <kbd class="hide-mobile">Ctrl K</kbd></button>
     <ul class="list">
       {% for key, label, href, ic in nav_all() if key not in menu_hidden %}
@@ -149,9 +151,19 @@
       </div>
       <button type="button" class="btn btn-tinted btn-sm theme-edit" data-tp-open>{{ icon('palette', 'icon-sm') }}Editar mi paleta…</button>
     </fieldset>
-    <button type="button" class="btn btn-block" data-call="closeModal;Reminders.openSettings" data-args='[["moreSheet"], []]'>{{ icon('bell', 'icon-sm') }}Avisos y recordatorios</button>
     <label class="field sound-field"><input type="checkbox" role="switch" id="soundSwitch" class="switch" aria-describedby="soundHint">
-      <span><span class="field-label">Sonidos</span><span class="field-hint" id="soundHint">Un sonido corto y bajo al completar, al recibir un aviso y si algo falla. Solo en este dispositivo.</span></span></label>
+      <span><span class="field-label">Sonidos</span><span class="field-hint" id="soundHint">Al completar, crear, borrar, con los avisos y el contador. Solo en este dispositivo.</span></span></label>
+    <label class="field sound-field"><input type="checkbox" role="switch" id="fxSwitch" class="switch" aria-describedby="fxHint">
+      <span><span class="field-label">Chispas y confeti</span><span class="field-hint" id="fxHint">Al completar algo y al terminar el día, una rutina o un proyecto.</span></span></label>
+    <div class="sound-more" id="soundMore" hidden>
+      <div class="segmented" role="group" aria-label="Timbre de los sonidos">
+        <button type="button" data-timbre="cristal" aria-pressed="true">Cristal</button>
+        <button type="button" data-timbre="madera" aria-pressed="false">Madera</button>
+        <button type="button" data-timbre="retro" aria-pressed="false">Retro</button>
+      </div>
+      <label class="sound-vol">{{ icon('volume-2', 'icon-sm') }}<span class="sr-only">Volumen de los sonidos</span><input type="range" class="rango" min="5" max="100" step="5" data-sonido-vol></label>
+      <label class="switch-row"><input type="checkbox" role="switch" class="switch" data-sonido-detalles><span class="small">También en menús, botones y al arrastrar</span></label>
+    </div>
     <label class="field capture-key-field"><span class="field-label">Tecla de la captura rápida</span>
       <input class="input" id="captureKeyInput" maxlength="1" autocomplete="off" aria-describedby="captureKeyHint">
       <span class="field-hint" id="captureKeyHint">Una letra; funciona fuera de los campos de texto. Ctrl+K abre la paleta de comandos.</span></label>
@@ -169,6 +181,7 @@
 <script src="{{ asset('/static/js/ui.js') }}"></script>
 <script src="{{ asset('/static/js/campos.js') }}"></script>
 <script src="{{ asset('/static/js/sonido.js') }}"></script>
+<script src="{{ asset('/static/js/efectos.js') }}"></script>
 <script src="{{ asset('/static/js/rapido.js') }}"></script>
 <script src="{{ asset('/static/js/tema-propio.js') }}"></script>
 <script src="{{ asset('/static/js/sortable.js') }}"></script>
@@ -181,6 +194,9 @@
 <script src="{{ asset('/static/js/reminders.js') }}"></script>
 <script src="{{ asset('/static/js/atrasadas.js') }}"></script>
 <script src="{{ asset('/static/js/timer.js') }}"></script>
+<script src="{{ asset('/static/js/ambiente.js') }}"></script>
+<script src="{{ asset('/static/js/esfera.js') }}"></script>
+<script src="{{ asset('/static/js/concentracion.js') }}"></script>
 <script src="{{ asset('/static/js/tiempo-auto.js') }}"></script>
 <script src="{{ asset('/static/js/palette.js') }}"></script>
 <script src="{{ asset('/static/js/status.js') }}"></script>

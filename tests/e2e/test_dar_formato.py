@@ -30,7 +30,8 @@ def test_revisar_aplicar_y_deshacer(page, server, api, nota):
     expect(dlg.locator(".df-resultado td").first).to_have_text("Hierro")
     with page.expect_response(lambda r: "/api/notes/df-nota" in r.url and r.request.method == "POST"):
         dlg.get_by_role("button", name="Aplicar 3").click()
-    expect(page.locator("#readContent h2")).to_have_text("Función cerebral")
+    # .first: «Notas relacionadas» llega aparte y es otro h2 de la misma caja
+    expect(page.locator("#readContent h2").first).to_have_text("Función cerebral")
     guardado = _texto(api)
     assert (
         guardado.startswith("## Función cerebral\n\nAyuda")

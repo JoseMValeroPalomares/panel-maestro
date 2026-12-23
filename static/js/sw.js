@@ -9,8 +9,20 @@ let dataPuts = 0;
 const PRECACHE = __PRECACHE__;
 const OFFLINE_URL = '/static/offline.html';
 
+const isCacheable = (res) => res && res.ok && !res.redirected && res.type === 'basic';
+
+// Uno a uno y no con addAll, que es todo o nada: un solo archivo que falte (404) o que pida sesión dejaba el service
+// worker sin instalar. Si lo que falla es la red, la instalación sí se cancela y el navegador la repite.
+async function precache() {
+  const cache = await caches.open(STATIC_CACHE);
+  await Promise.all(PRECACHE.map(async (url) => {
+    const res = await fetch(url);
+    if (isCacheable(res)) await cache.put(url, res);
+  }));
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(STATIC_CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -21,8 +33,6 @@ self.addEventListener('activate', (event) => {
     await self.clients.claim();
   })());
 });
-
-const isCacheable = (res) => res && res.ok && !res.redirected && res.type === 'basic';
 
 async function trimDataCache(cache) {
   const keys = await cache.keys();
@@ -48,6 +58,8 @@ async function networkFirst(request, cacheName) {
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(STATIC_CACHE);
   const cached = await cache.match(request);
+  // «?v=<hash>» nombra un contenido concreto: si está guardado no puede haber cambiado, no hay que volver a pedirlo
+  if (cached && new URL(request.url).searchParams.has('v')) return cached;
   const network = fetch(request).then((res) => { if (isCacheable(res)) cache.put(request, res.clone()); return res; }).catch(() => cached);
   return cached || network;
 }

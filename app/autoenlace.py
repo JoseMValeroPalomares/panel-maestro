@@ -227,20 +227,22 @@ _cache: tuple[tuple, dict[str, list[dict]]] | None = None
 _candado = threading.Lock()
 
 
+def firma_notas(conn) -> tuple:
+    """Cambia si cambia alguna nota: para no rehacer un análisis que ya está hecho."""
+    return tuple(
+        tuple(r)
+        for r in conn.execute(
+            "SELECT id, title, category, status, encrypted, last_modified, length(content) FROM notes ORDER BY id"
+        )
+    )
+
+
 def sugerencias() -> dict[str, list[dict]]:
     """Nota → sus menciones sin enlazar, de mejor a peor, con `recomendada`. Se rehace solo si cambian las notas."""
     global _cache
     descartes = _descartes()
     with _candado, get_db() as conn:
-        firma = (
-            tuple(
-                tuple(r)
-                for r in conn.execute(
-                    "SELECT id, title, category, status, encrypted, last_modified, length(content) FROM notes ORDER BY id"
-                )
-            ),
-            frozenset(descartes),
-        )
+        firma = (firma_notas(conn), frozenset(descartes))
         if _cache and _cache[0] == firma:
             return _cache[1]
         notas, _ = _cargar(conn)
@@ -388,12 +390,9 @@ def _escribir(note_id: str, path: str, raw: str) -> None:
     search.invalidate("nota", note_id)
 
 
-@router.post("/enlaces/aplicar")
-def api_aplicar(data: AplicarIn):
-    por_nota: dict[str, list[str]] = defaultdict(list)
-    for p in data.pares:
-        note_path(p.note_id)
-        por_nota[p.note_id].append(p.target)
+def escribir_enlaces(por_nota: dict[str, list[str]], cambio=enlazar) -> dict | None:
+    """Pasa cada nota por `cambio(nota, destinos, conn) → (texto, enlazados)` y la escribe, con versión previa y token
+    para deshacer. None si no se ha podido enlazar nada."""
     antes: dict[str, tuple[str, str | None]] = {}
     total = 0
     with _save_lock:  # ningún autoguardado entre leer el texto y escribirlo
@@ -408,7 +407,7 @@ def api_aplicar(data: AplicarIn):
                 continue
             with get_db() as conn:
                 conn.execute("UPDATE notes SET content=? WHERE id=?", (post.content, note_id))  # el .md manda
-                texto, hechos = enlazar(note_id, destinos, conn)
+                texto, hechos = cambio(note_id, destinos, conn)
             if not hechos:
                 continue
             versions.snapshot(note_id, force=True)
@@ -417,12 +416,24 @@ def api_aplicar(data: AplicarIn):
             antes[note_id] = (raw, note_version(path))
             total += len(hechos)
     if not total:
-        raise HTTPException(status_code=409, detail="Esas menciones ya no están en las notas: vuelve a mirar")
+        return None
     token = uuid.uuid4().hex[:16]
     _deshacer[token] = antes
     for viejo in list(_deshacer)[:-MAX_DESHACER]:
         del _deshacer[viejo]
-    return {"status": "success", "enlaces": total, "notas": list(antes), "token": token}
+    return {"enlaces": total, "notas": list(antes), "token": token}
+
+
+@router.post("/enlaces/aplicar")
+def api_aplicar(data: AplicarIn):
+    por_nota: dict[str, list[str]] = defaultdict(list)
+    for p in data.pares:
+        note_path(p.note_id)
+        por_nota[p.note_id].append(p.target)
+    r = escribir_enlaces(por_nota)
+    if r is None:
+        raise HTTPException(status_code=409, detail="Esas menciones ya no están en las notas: vuelve a mirar")
+    return {"status": "success", **r}
 
 
 class DeshacerIn(BaseModel):

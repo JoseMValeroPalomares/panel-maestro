@@ -6,7 +6,6 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const iconSvg = (name) => `<svg class="icon"><use href="icons.svg#i-${name}"/></svg>`;
 let page = { url: '', title: '' };
 let itemType = 'tarea';
 let items = [];          // tareas e ideas del Panel (para elegir el padre de un paso)
@@ -17,9 +16,8 @@ const PREFIX_RE = /^\s*[tireg]\s*:/i;
 function showResult(type, text, iconName) {
   const el = $('result');
   el.dataset.type = type;
-  el.innerHTML = iconSvg(iconName || { ok: 'check', warn: 'cloud-upload', error: 'circle-alert' }[type]) + '<span></span>';
-  el.querySelector('span').textContent = text;
-  if (type === 'ok' && !iconName) el.querySelector('svg').replaceWith(Mov.tick());
+  const ic = type === 'ok' && !iconName ? Mov.tick() : Dom.icon(iconName || { ok: 'check', warn: 'cloud-upload', error: 'circle-alert' }[type]);
+  el.replaceChildren(ic, Dom.h('span', {}, text));
   // el mismo aviso otra vez: se reinicia la entrada para que se note que es nuevo
   if (!el.hidden) { el.hidden = true; void el.offsetWidth; }
   el.hidden = false;
@@ -147,63 +145,69 @@ async function detectVault() {
   $('detectedReason').title = $('detectedReason').textContent;
 }
 
-/* ---------- Baúl: categoría AUTOMÁTICA (la deduce el Panel: GET /api/ext/categoria); «Cambiar» la elige a mano ---------- */
-let catTouched = false;         // si la has elegido tú, la detección no la pisa
+/* ---------- Baúl: categoría AUTOMÁTICA (la deduce el Panel: GET /api/ext/categoria) ----------
+   El campo se escribe directamente: la detección lo rellena mientras no lo toques. El botón de al lado es un extra:
+   despliega las categorías del Baúl para elegir una en un clic. */
+let catTouched = false;         // si la has escrito o elegido tú, la detección no la pisa
 let catToken = 0;
 function setBadge(el, text) {
   if (el.textContent === text) return;
   el.textContent = text;
   Mov.swap(el);
 }
+// La detección escribe en el campo (con un fundido si cambia) y explica debajo de dónde sale
 function showCategory(cat, reason, certain, kind = 'normal') {
-  setBadge($('catBadge'), cat || 'Sin categoría');
+  const input = $('vaultCategory');
+  if (!catTouched && input.value !== cat) { input.value = cat; Mov.swap(input); }
+  input.placeholder = 'Sin categoría (irá a General)';
   $('catReason').textContent = reason;
   $('catReason').title = reason;
   $('catDetected').dataset.certain = String(certain);
   $('catDetected').dataset.kind = kind;
+  syncChips('vault');
 }
 function setCatPicker(open) {
   Mov.toggle($('catPicker'), open);
   $('catChange').setAttribute('aria-expanded', String(open));
-  $('catChange').textContent = open ? 'Ocultar' : 'Cambiar';
+  const label = open ? 'Ocultar las categorías' : 'Ver las categorías del Baúl';
+  $('catChange').title = label;
+  $('catChange').setAttribute('aria-label', label);
 }
 function catByHand() {
   catTouched = true;
   const v = $('vaultCategory').value.trim();
-  showCategory(v || 'General', v ? 'Elegida por ti' : 'Sin categoría: irá a General', true, v ? 'mine' : 'normal');
+  $('catReason').textContent = v ? 'Elegida por ti' : 'Sin categoría: irá a General';
+  $('catReason').title = '';
+  $('catDetected').dataset.certain = 'true';
+  $('catDetected').dataset.kind = v ? 'mine' : 'normal';
 }
 async function detectCategory() {
   const token = ++catToken;
   const url = $('vaultUrl').value.trim();
   if (catTouched) return;
   if (!Panel.isWebUrl(url)) { showCategory('', 'Pon un enlace y la busco', true); return; }
-  showCategory('Buscando…', '', true);
+  $('vaultCategory').placeholder = 'Buscando…';
+  $('catReason').textContent = '';
   const owner = url === page.url ? await ytOwner() : { handle: '', name: '' };
   const q = new URLSearchParams({ url, title: url === page.url ? page.title || '' : '', channel: owner.handle, channel_name: owner.name });
   let r;
   try { r = await Panel.request('/api/ext/categoria?' + q); } catch {
     if (token !== catToken || catTouched) return;
     const { lastVaultCat = '' } = await browser.storage.local.get('lastVaultCat');
-    $('vaultCategory').value = lastVaultCat;
-    showCategory(lastVaultCat || 'General', 'Sin conexión: la última que usaste. Puedes cambiarla.', false);
+    showCategory(lastVaultCat, 'Sin conexión: la última que usaste', false);
     return;
   }
   if (token !== catToken || catTouched) return;
   if (r.categories) { fillDatalist('vaultCats', r.categories); chipSets.vault.extra = r.categories; }
-  $('vaultCategory').value = r.category || '';
   renderChips('vault');
   if (r.category) {
-    showCategory(r.category, r.certain ? r.reason : `${r.reason}. Puedes cambiarla.`, !!r.certain, r.certain ? 'channel' : 'normal');
+    showCategory(r.category, r.reason, !!r.certain, r.certain ? 'channel' : 'normal');
   } else {
-    showCategory('', 'Sin pistas: elígela (si no, irá a General)', false);
-    setCatPicker(true);  // sin propuesta, el selector se abre solo
+    showCategory('', 'Sin pistas: escríbela (si no, irá a General)', false);
+    setCatPicker(true);  // sin propuesta, las categorías se despliegan solas
   }
 }
-$('catChange').addEventListener('click', () => {
-  const open = $('catPicker').hidden;
-  setCatPicker(open);
-  if (open) $('vaultCategory').focus();
-});
+$('catChange').addEventListener('click', () => setCatPicker($('catPicker').hidden));
 $('vaultCategory').addEventListener('input', catByHand);
 
 /* ---------- YouTube: canal del vídeo de la pestaña (enlace y nombre); lo usan el aviso del canal y la categoría ---------- */
@@ -302,7 +306,26 @@ for (const kind of Object.keys(chipSets)) {
   });
 }
 
-/* ---------- Tiempo automático (background.js): lo que se cuenta ahora o la pregunta de una web dudosa ---------- */
+/* ---------- Tiempo automático (background.js): lo que se cuenta ahora o la pregunta de una web dudosa ----------
+   Contando: solo «Contando X» y, al lado, el reloj (lib/esfera.js, la esfera del pomodoro del Panel): lo contado hoy
+   de su paso frente a su objetivo o, sin paso, lo que va de esta racha. Entre pulsos (uno por minuto) el reloj
+   sigue solo con la hora del fondo; si pasan 90 s sin pulso, se queda quieto (en pausa). */
+let tiempoAhora = null, esfera = null;
+const TIEMPO_HUECO_S = 90;
+function leerReloj() {
+  const a = tiempoAhora;
+  if (!a) return null;
+  const pasado = (Date.now() - a.at) / 1000;
+  const run = pasado > TIEMPO_HUECO_S ? 'paused' : 'running';
+  const extra = Math.max(0, Math.min(pasado, TIEMPO_HUECO_S));
+  const p = a.paso;
+  if (p) {
+    const total = (p.objetivo || 0) * 60;
+    const seg = (typeof p.segundos === 'number' ? p.segundos : (p.minutos || 0) * 60) + extra;
+    return { seg, total, run, etiqueta: p.hecho || seg >= total ? 'hecho' : `de ${p.objetivo} min` };
+  }
+  return { seg: Math.max(0, (a.at - (a.desde || a.at)) / 1000) + extra, total: 0, run, etiqueta: 'esta racha' };
+}
 async function showTiempo() {
   let st = null;
   try { st = await browser.runtime.sendMessage({ type: 'tiempo-estado' }); } catch { st = null; }
@@ -310,17 +333,30 @@ async function showTiempo() {
   if (!st || typeof st !== 'object' || (!st.pregunta && !st.ahora)) { el.hidden = true; return; }
   if (st.pregunta) {
     el.dataset.state = 'pregunta';
-    $('tiempoText').textContent = `¿Cuento este rato en ${st.pregunta.host} como ${st.pregunta.etiqueta.toLowerCase()}?`;
+    $('tiempoText').textContent = `¿Cuento este rato en ${st.pregunta.host} como ${st.pregunta.etiqueta}?`;
+    $('tiempoText').removeAttribute('title');
     $('tiempoAcc').hidden = false;
+    $('tiempoReloj').hidden = true;
+    tiempoAhora = null;
   } else {
-    const a = st.ahora, p = a.paso;
+    const a = st.ahora;
     el.dataset.state = 'ok';
-    $('tiempoText').textContent = p
-      ? `Contando ${a.etiqueta.toLowerCase()}: «${p.titulo}» · ${p.minutos} de ${p.objetivo} min${p.hecho ? ' · hecho' : ''}`
-      : `Contando ${a.etiqueta.toLowerCase()} (hoy no hay paso de rutina: cuenta en Rendimiento)`;
+    tiempoAhora = a;
+    const que = String(a.etiqueta || a.clase || '').toLowerCase();
+    const para = a.paso ? `Para «${a.paso.titulo}»` : 'Sin paso de rutina: va a Rendimiento';
+    $('tiempoText').replaceChildren(
+      Dom.h('span', { className: 'tiempo-que' }, Dom.h('span', { className: 'tiempo-dot', 'aria-hidden': 'true' }), Dom.h('span', { className: 'ellipsis' }, 'Contando ', Dom.h('strong', {}, que))),
+      Dom.h('span', { className: 'tiempo-para' }, para));
+    $('tiempoText').title = para;
     $('tiempoAcc').hidden = true;
+    $('tiempoReloj').hidden = false;
+    const r = leerReloj();
+    if (!esfera) esfera = Esfera.mount($('tiempoReloj'), leerReloj);
+    esfera.estado(r.run);
   }
+  const was = el.hidden;
   el.hidden = false;
+  if (was && el.dataset.state === 'pregunta') Mov.enter(el);
 }
 for (const [id, si] of [['tiempoSi', true], ['tiempoNo', false]]) {
   $(id).addEventListener('click', async () => {
@@ -364,14 +400,18 @@ function fillDatalist(id, values) {
 const CTX_KEY = 'lastWhere';
 let lastWhere = 'puntual';
 function whereOptions(d) {
-  const opt = (v, l) => `<option value="${v}">${l.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))}</option>`;
-  return opt('puntual', 'Puntual')
-    + `<optgroup label="Universidad">${opt('universidad', 'Universidad (sin asignatura)')}${(d?.asignaturas || []).map((a) => opt(`a:${a.id}`, `${a.codigo} · ${a.nombre}`)).join('')}</optgroup>`
-    + `<optgroup label="Proyectos">${opt('proyectos', 'Proyectos (sin proyecto)')}${(d?.proyectos || []).filter((p) => p.estado !== 'terminado').map((p) => opt(`p:${p.id}`, p.nombre)).join('')}</optgroup>`;
+  const opt = (v, l) => Dom.h('option', { value: v }, l);
+  return [
+    opt('puntual', 'Puntual'),
+    Dom.h('optgroup', { label: 'Universidad' }, opt('universidad', 'Universidad (sin asignatura)'),
+      (d?.asignaturas || []).map((a) => opt(`a:${a.id}`, `${a.codigo} · ${a.nombre}`))),
+    Dom.h('optgroup', { label: 'Proyectos' }, opt('proyectos', 'Proyectos (sin proyecto)'),
+      (d?.proyectos || []).filter((p) => p.estado !== 'terminado').map((p) => opt(`p:${p.id}`, p.nombre))),
+  ];
 }
 function fillWhere(d) {
   document.querySelectorAll('[data-where]').forEach((sel) => {
-    sel.innerHTML = whereOptions(d);
+    sel.replaceChildren(...whereOptions(d));
     sel.value = [...sel.options].some((o) => o.value === lastWhere) ? lastWhere : 'puntual';
   });
 }
@@ -449,6 +489,7 @@ async function init() {
   loadStatus();
   checkYoutube();
   showTiempo();
+  setInterval(showTiempo, 15000);  // con el popup abierto: el pulso de cada minuto pone el reloj al día
 }
 
 function updateKind() {
@@ -543,14 +584,14 @@ async function loadAgenda({ entrance = false } = {}) {
   } catch (err) {
     offline = true;
     data = (await browser.storage.local.get('agendaCache')).agendaCache;
-    if (!data) { box.innerHTML = `<p class="hint">${err.kind === 'config' ? 'Configura la extensión para ver la agenda.' : 'Sin conexión y sin agenda guardada.'}</p>`; return; }
+    if (!data) { box.replaceChildren(Dom.h('p', { className: 'hint' }, err.kind === 'config' ? 'Configura la extensión para ver la agenda.' : 'Sin conexión y sin agenda guardada.')); return; }
   }
   agenda = data.entries;
   const by = {};
   agenda.forEach((e) => (by[e.start.slice(0, 10)] ||= []).push(e));
   box.replaceChildren();
-  if (offline) box.insertAdjacentHTML('beforeend', '<p class="hint">Sin conexión: la última agenda guardada (solo lectura).</p>');
-  if (!agenda.length) { box.insertAdjacentHTML('beforeend', '<p class="hint">Nada en los próximos 7 días.</p>'); return; }
+  if (offline) box.append(Dom.h('p', { className: 'hint' }, 'Sin conexión: la última agenda guardada (solo lectura).'));
+  if (!agenda.length) { box.append(Dom.h('p', { className: 'hint' }, 'Nada en los próximos 7 días.')); return; }
   for (const day of Object.keys(by).sort()) {
     const h = Object.assign(document.createElement('h3'), { className: 'agenda-day', textContent: dayLabel(day) });
     const ul = document.createElement('ul');
@@ -561,13 +602,13 @@ async function loadAgenda({ entrance = false } = {}) {
       li.dataset.kind = e.kind;
       li.dataset.type = e.type;
       const check = e.kind !== 'event' && !offline
-        ? `<button type="button" class="check" data-act="done" aria-pressed="${e.done}" aria-label="${e.done ? 'Desmarcar' : 'Completar'}">${iconSvg(e.done ? 'circle-check' : 'circle')}</button>`
-        : `<span class="dot" aria-hidden="true"></span>`;
+        ? Dom.h('button', { type: 'button', className: 'check', dataset: { act: 'done' }, 'aria-pressed': String(Boolean(e.done)), 'aria-label': e.done ? 'Desmarcar' : 'Completar' }, Dom.icon(e.done ? 'circle-check' : 'circle'))
+        : Dom.h('span', { className: 'dot', 'aria-hidden': 'true' });
       const move = (e.kind === 'event' || e.kind === 'task') && !offline
-        ? `<button type="button" class="btn btn-ghost btn-icon" data-act="later" aria-label="Pasar a mañana" title="Pasar a mañana">${iconSvg('arrow-right')}</button>` : '';
-      li.innerHTML = `${check}<span class="agenda-time"></span><span class="agenda-title"><span class="agenda-strike"></span></span>${move}`;
-      li.querySelector('.agenda-time').textContent = e.all_day ? 'Todo el día' : e.start.slice(11, 16);
-      li.querySelector('.agenda-strike').textContent = e.title;
+        ? Dom.h('button', { type: 'button', className: 'btn btn-ghost btn-icon', dataset: { act: 'later' }, 'aria-label': 'Pasar a mañana', title: 'Pasar a mañana' }, Dom.icon('arrow-right'))
+        : null;
+      li.append(check, Dom.h('span', { className: 'agenda-time' }, e.all_day ? 'Todo el día' : e.start.slice(11, 16)),
+        Dom.h('span', { className: 'agenda-title' }, Dom.h('span', { className: 'agenda-strike' }, e.title)), move || '');
       li.dataset.key = e.key;
       ul.append(li);
     }
@@ -588,7 +629,7 @@ function markDone(li, e) {
   const b = li.querySelector('[data-act="done"]');
   b.setAttribute('aria-pressed', String(e.done));
   b.setAttribute('aria-label', e.done ? 'Desmarcar' : 'Completar');
-  b.innerHTML = iconSvg(e.done ? 'circle-check' : 'circle');
+  b.replaceChildren(Dom.icon(e.done ? 'circle-check' : 'circle'));
   b.disabled = false;
   setTimeout(() => li.classList.remove('is-just-done'), 700);
 }

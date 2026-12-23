@@ -104,12 +104,20 @@ def es_sensible(post: frontmatter.Post, pol: dict) -> bool:
     )
 
 
+# Un comentario HTML de la guía es para ti, no para la IA; pero dentro de código es un ejemplo (`<!-- REVISAR: … -->`)
+_GUIA_COMENTARIO_RE = re.compile(
+    r"(?P<codigo>^[ \t]*(?P<valla>```|~~~)[^\n]*\n.*?(?:^[ \t]*(?P=valla)[ \t]*$|\Z)|(?P<tic>`+)[^\n]*?(?P=tic))"
+    r"|<!--.*?-->",
+    re.S | re.M,
+)
+
+
 def _guia() -> str:
     try:
         t = GUIA.read_text(encoding="utf-8")
     except OSError:
         return ""
-    return re.sub(r"<!--.*?-->", "", t, flags=re.S).strip()  # los comentarios son para ti, no para la IA
+    return _GUIA_COMENTARIO_RE.sub(lambda m: m.group("codigo") or "", t).strip()
 
 
 def _titulos() -> dict[str, str]:

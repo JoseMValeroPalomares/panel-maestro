@@ -2,23 +2,30 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from core import config
+from core.logging_config import get_logger
+from core.templating import asset
 
+log = get_logger("pwa")
 router = APIRouter()
 STATIC = config.PROJECT_ROOT / "static"
 ICONS = STATIC / "icons"
 
 # Recursos del "shell" que se guardan al instalar la PWA (todo lo necesario para
 # pintar cualquier pantalla sin red). Las páginas y la API se cachean al visitarlas.
+# Lo que carga templates/_layout.html no hace falta apuntarlo: se saca de la plantilla (LAYOUT).
 PRECACHE = [
     "/static/css/ds.css",
     "/static/js/movimiento.js",
     "/static/js/ui.js",
+    "/static/js/sonido.js",
+    "/static/js/efectos.js",
     "/static/js/sortable.js",
     "/static/js/theme-init.js",
     "/static/js/auth-guard.js",
@@ -47,13 +54,14 @@ PRECACHE = [
     "/static/js/escritura.js",
     "/static/js/lapiz-perfecto.js",
     "/static/js/board.js",
-    "/static/js/inbox-layout.js",
     "/static/css/vault.css",
     "/static/js/vault.js",
     "/static/css/graph.css",
-    "/static/vendor/gl-matrix/gl-matrix-min.js",
     "/static/vendor/vis-network/vis-network.min.js",
     "/static/js/grafo-3d.js",
+    "/static/js/grafo-fisica.js",
+    "/static/js/grafo-descubrir.js",
+    "/static/js/grafo-explorar.js",
     "/static/js/graph.js",
     "/static/css/gestion.css",
     "/static/js/gestion.js",
@@ -64,6 +72,7 @@ PRECACHE = [
     "/static/js/atrasadas.js",
     "/static/js/timer.js",
     "/static/js/item-list.js",
+    "/static/js/tareas-tablero.js",
     "/static/js/tareas-vistas.js",
     "/static/js/tareas.js",
     "/static/css/buscar.css",
@@ -80,35 +89,44 @@ PRECACHE = [
     "/static/vendor/highlight/github-dark.min.css",
     "/comidas/css/comidas.css",
     "/comidas/js/comidas.js",
-    "/estudio/estudio.css",
-    "/estudio/app.js",
+    "/comidas/js/comidas-mover.js",
 ]
 
 
-def _asset_path(url: str):
-    if url.startswith("/static/"):
-        return STATIC / url[len("/static/") :]
-    if url.startswith("/comidas/"):
-        return config.PROJECT_ROOT / "comidas" / "static" / url[len("/comidas/") :]
-    if url.startswith("/estudio/"):
-        return config.PROJECT_ROOT / "estudio" / "static" / url[len("/estudio/") :]
-    return None
+# offline.html es estática y pide sus recursos sin «?v=»: también se guardan así
+SIN_VERSION = ["/static/css/ds.css", "/static/icons.svg"]
+LAYOUT = re.findall(
+    r"asset\('([^']+)'\)", (config.PROJECT_ROOT / "templates" / "_layout.html").read_text(encoding="utf-8")
+)
+# Se piden siempre sin versión: la página sin conexión, las fuentes (desde ds.css) y los iconos (desde el manifest)
+_SIEMPRE_SIN_VERSION = ("/static/offline.html", "/static/fonts/", "/static/icons/")
 
 
-def _sw_version() -> str:
-    """Hash del contenido del shell + del propio sw.js: cambia en cada despliegue."""
-    h = hashlib.sha256()
-    for url in PRECACHE + ["/static/js/sw.js"]:
-        path = _asset_path(url)
-        if path and path.exists():
-            h.update(path.read_bytes())
-    return h.hexdigest()[:12]
+def precarga() -> list[str]:
+    """URL que guarda el service worker, tal como las piden las páginas (con «?v=<hash>»: sin él no aciertan nunca).
+    Lo que no existe se deja fuera, con aviso en el log."""
+    urls = []
+    for url in dict.fromkeys(PRECACHE + LAYOUT):
+        versionada = asset(url)
+        if versionada == url:
+            log.warning("Precarga del service worker: no existe %s", url)
+            continue
+        urls.append(url if url.startswith(_SIEMPRE_SIN_VERSION) else versionada)
+    return urls + SIN_VERSION
+
+
+def _sw_version(urls: list[str]) -> str:
+    """Hash del contenido del shell + del propio sw.js: cambia en cada despliegue. asset() ya guarda el hash de cada
+    archivo mientras no cambie, así que no se releen todos en cada petición."""
+    claves = [asset(u.split("?")[0]) for u in [*urls, "/static/js/sw.js"]]
+    return hashlib.sha256("\n".join([*urls, *claves]).encode()).hexdigest()[:12]
 
 
 @router.get("/sw.js")
 def service_worker():
     src = (STATIC / "js" / "sw.js").read_text(encoding="utf-8")
-    src = src.replace("__VERSION__", _sw_version()).replace("__PRECACHE__", json.dumps(PRECACHE))
+    urls = precarga()
+    src = src.replace("__VERSION__", _sw_version(urls)).replace("__PRECACHE__", json.dumps(urls))
     return Response(
         src, media_type="application/javascript", headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}
     )

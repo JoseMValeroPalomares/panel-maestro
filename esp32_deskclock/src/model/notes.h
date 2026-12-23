@@ -6,13 +6,13 @@
 
 namespace notes {
 
-constexpr int MAX_NOTES = 160;
+constexpr int MAX_NOTES = 200;
 constexpr size_t MAX_TEXT = 6000;  // bytes del texto de una nota (el panel ya lo recorta)
 
 struct Entry {
-  char id[72];
-  char title[72];
-  char category[48];
+  const char* id;
+  const char* title;
+  const char* category;
 };
 
 enum State : uint8_t { EMPTY, LOADING, READY };

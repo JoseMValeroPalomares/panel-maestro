@@ -268,17 +268,18 @@ def test_editor_de_pasos_parte_lo_pegado(page, server, api):
 def test_ficha_de_plato_y_objetivos_sin_solapes(page, server, api):
     _abrir(page, server, 320)
     _dos_platos(api, page, "estrecho")
+    page.evaluate("setPlanVista('dia')")
     for ancho in (320, 375, 1024, 1440):
         page.set_viewport_size({"width": ancho, "height": 812})
         plato = page.locator(".dp-plato").first
-        expect(plato.locator(".rol-select")).to_be_visible()
+        expect(plato.locator("button.rol-select")).to_be_visible()
         assert plato.evaluate("""e => {
-          const papel = e.querySelector('.rol-select').getBoundingClientRect();
+          const papel = e.querySelector('button.rol-select').getBoundingClientRect();
           const gramos = e.querySelector('.grams-input').getBoundingClientRect();
           return papel.right <= gramos.left && gramos.right <= e.getBoundingClientRect().right + 1;
         }""")
         assert page.locator(".page-body").evaluate("e => e.scrollWidth <= e.clientWidth")
     page.set_viewport_size({"width": 320, "height": 812})
-    page.locator('.tabs-mobile [data-tab="objetivos"]').click()
+    page.locator('[role=tab][data-tab="objetivos"]').click()
     expect(page.locator("#profileForm")).to_be_visible()
     assert page.locator(".page-body").evaluate("e => e.scrollWidth <= e.clientWidth")

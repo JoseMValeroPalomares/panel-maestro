@@ -1,5 +1,5 @@
 {% extends "_layout.html" %}
-{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/calendar.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/inbox.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/board.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/rutas.css') }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/hoja-vinculos.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/calendar.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/inbox.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/board.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/rutas.css') }}">{% endblock %}
 {% block body_class %}page-inbox{% if ruta %} page-ruta{% endif %}{% endblock %}
 {% block title_icon %}{{ icon('route' if ruta else 'inbox') }}{% endblock %}
 
@@ -141,7 +141,7 @@
 {% block fab %}{% endblock %}
 {% block scripts %}
 <script src="{{ asset('/static/vendor/marked/marked.min.js') }}"></script><script src="{{ asset('/static/vendor/dompurify/purify.min.js') }}"></script>
-<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script>
+<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/hoja-vinculos.js') }}" data-motor="{{ asset('/static/js/hoja-motor.js') }}"></script>
 <script src="{{ asset('/static/js/calendar.js') }}"></script>
 <script src="{{ asset('/static/js/inbox.js') }}"></script>
 <script src="{{ asset('/static/js/conflict.js') }}"></script>

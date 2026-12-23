@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from core import config
 from core.templating import render
 
-from . import cocina, compra, core, generador, ingredientes, perfil, plan, plan_texto, platos, rapido
+from . import cocina, compra, core, generador, ingredientes, perfil, plan, plan_deshacer, plan_texto, platos, rapido
 from .bulk import router as bulk_router
 from .database import init_db
 from .planner import router as planner_router
@@ -51,6 +51,7 @@ app.include_router(platos.router)
 app.include_router(cocina.router)  # modo cocina (P-10): /api/meals/{id}/cocina, /api/cocinados
 app.include_router(compra.router)
 app.include_router(plan_texto.router)  # /api/weekly-plan/texto (tanda 6): el plan del martes escrito
+app.include_router(plan_deshacer.router)  # /api/weekly-plan/mover, antes que las rutas con {plan_id}
 app.include_router(plan.router)
 app.include_router(perfil.router)
 

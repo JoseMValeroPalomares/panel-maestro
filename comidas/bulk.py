@@ -11,12 +11,14 @@ en weekly_plan dispararía el ON DELETE CASCADE de plan_items.
 import json
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 
 from core import tabular, undo
 from core.logging_config import get_logger
 
 from . import nutrition as nu
+from . import plan_deshacer
 from .core import (
     INGREDIENT_FIELDS,
     SEMANA_PATTERN,
@@ -189,6 +191,10 @@ def _ingredient_from_item(item: dict, base: dict | None = None) -> IngredientIn:
 async def ingredients_import(file: UploadFile = File(...), mode: str = Form("skip"), dry_run: bool = Form(False)):
     """Se identifican por nombre. mode=skip conserva los existentes; overwrite los actualiza."""
     items = await tabular.read_upload(file, "ingredients")
+    return await run_in_threadpool(_importar_ingredientes, items, mode, dry_run)  # BD: fuera del bucle de eventos
+
+
+def _importar_ingredientes(items: list[dict], mode: str, dry_run: bool) -> dict:
     result = {"crear": [], "sobrescribir": [], "omitir": [], "errores": [], "avisos": []}
     plan = []
     with get_db() as conn:
@@ -424,6 +430,10 @@ def _meal_from_item(item: dict, ing_ids: dict[str, int]) -> MealIn:
 async def meals_import(file: UploadFile = File(...), mode: str = Form("skip"), dry_run: bool = Form(False)):
     """Se identifican por nombre; los ingredientes deben existir ya en el catálogo."""
     items = await tabular.read_upload(file, "meals")
+    return await run_in_threadpool(_importar_platos, items, mode, dry_run)  # BD: fuera del bucle de eventos
+
+
+def _importar_platos(items: list[dict], mode: str, dry_run: bool) -> dict:
     result = {"crear": [], "sobrescribir": [], "omitir": [], "errores": []}
     with get_db() as conn:
         ing_ids = {r["nombre"].lower(): r["id"] for r in conn.execute("SELECT id, nombre FROM ingredients")}
@@ -587,6 +597,10 @@ def bulk_undo(token: str):
             restored = undo.insert_rows(conn, "weekly_plan", free)
             ids = {r["id"] for r in free}
             undo.insert_rows(conn, "plan_items", [r for r in snap["plan_items"] if r["plan_id"] in ids])
+        elif kind == "compra.previo":  # líneas sueltas de la lista de la compra (compra.TIPO_LINEAS)
+            restored = undo.insert_rows(conn, "shopping_list", snap["shopping_list"])
+        elif kind == plan_deshacer.TIPO:
+            restored = plan_deshacer.restaurar(conn, snap)
         else:
             raise HTTPException(status_code=404, detail="No hay nada que deshacer")
     return {"status": "success", "restored": restored}

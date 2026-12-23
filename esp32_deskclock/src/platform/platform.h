@@ -11,7 +11,7 @@ bool localNow(struct tm& out);
 int32_t todayDays();  // días desde 1970 de la fecha local (0 si no hay hora)
 void logf(const char* fmt, ...);
 
-// ── Almacenamiento (SD) ───────────────────────────────────────────────
+// ── Almacenamiento (flash interna de la placa, LittleFS) ──────────────
 // Escritura atómica: se escribe <ruta>.tmp y se renombra, así un corte de luz deja
 // el archivo viejo o el nuevo, nunca uno a medias. readFile recupera <ruta>.tmp/.bak
 // si el original falta.
@@ -40,8 +40,8 @@ struct SysInfo {
   char host[32];
   int clients;        // clientes WebSocket (panel y navegadores)
   bool panelLinked;   // el panel ha hablado en el último minuto
-  bool sd;
-  uint32_t sdTotalMB, sdUsedMB;
+  bool sd;            // había una tarjeta al arrancar (solo se usa para rescatar datos de antes)
+  bool storage;       // la flash interna guarda bien
   bool timeValid;
   bool ntpSynced;     // alguna vez desde el arranque
   bool rtcOk;

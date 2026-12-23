@@ -40,7 +40,7 @@
   onDataChange(/^\/api\/calendar/, () => loadAgenda(true));
   const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const esc = (s) => escapeHtml(s);
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => new Date().toLocaleDateString('sv-SE');  // el día local: toISOString() es UTC y de madrugada da ayer
 
   // Plegados en el servidor (Prefs, ui.js): sobreviven a reiniciar y a cambiar de navegador
   let folded = { ...Prefs.get(FOLD_KEY, {}) };
@@ -143,6 +143,8 @@
   class View {
     constructor(root, opts = {}) {
       this.root = root;
+      this.fin = new AbortController();  // desmontar() quita con él lo que se escucha fuera de la lista
+      const { signal } = this.fin;
       this.variant = opts.variant || 'page';
       this.tiposBase = opts.tiposBase || [];
       // contexto: el activo (Ctx, el mismo en todas las pantallas) salvo que la vista lo fije (Universidad, un proyecto)
@@ -150,10 +152,10 @@
       this.filters = { status: 'pending', type: 'all', category: '', q: '', contexto: window.Ctx ? Ctx.active() : 'todo',
         asignatura: null, proyecto: null, ...(opts.filters || {}) };
       if (this.followCtx && window.Ctx) {
-        document.addEventListener('contexto:changed', () => this.setFilters({ contexto: Ctx.active() }));
+        document.addEventListener('contexto:changed', () => this.setFilters({ contexto: Ctx.active() }), { signal });
         Prefs.ready?.then(() => { if (this.filters.contexto !== Ctx.active()) this.setFilters({ contexto: Ctx.active() }); }).catch(() => {});
       }
-      document.addEventListener('contexto:data', () => this.render());
+      document.addEventListener('contexto:data', () => this.render(), { signal });
       window.Ctx?.load().catch(() => {});
       this.selected = new Set();
       this.selectMode = false;
@@ -183,13 +185,16 @@
       root.addEventListener('mouseover', (e) => { const li = e.target.closest('.il-item'); this.hoverId = li ? Number(li.dataset.id) : null; });
       root.addEventListener('mouseleave', () => { this.hoverId = null; });
       // E con el ratón sobre una tarjeta: añadir un paso. En captura, para que el tablero no la tome por la goma
-      document.addEventListener('keydown', (e) => this.onGlobalKey(e), true);
-      document.addEventListener('items:changed', () => this.render());
-      document.addEventListener('timer:changed', () => this.render());  // «En marcha» en la tarjeta (timer.js)
+      document.addEventListener('keydown', (e) => this.onGlobalKey(e), { capture: true, signal });
+      document.addEventListener('items:changed', () => this.render(), { signal });
+      document.addEventListener('timer:changed', () => this.render(), { signal });
+      document.addEventListener('hojas:vinculos', () => this.render(), { signal });  // chips de las celdas vinculadas  // «En marcha» en la tarjeta (timer.js)
       // Qué se desborda (chips) y qué notas no caben en dos líneas cambia con el ancho (girar el móvil) y no se puede medir
       // mientras la lista está oculta (la pestaña «Plantilla» del Inbox): se vuelve a mirar cuando cambia su tamaño
       let rz = 0;
-      new ResizeObserver(() => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => this.markOverflow()); }).observe(root);
+      const ro = new ResizeObserver(() => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => this.markOverflow()); });
+      ro.observe(root);
+      signal.addEventListener('abort', () => ro.disconnect());
       views.add(this);
       this.bar = document.createElement('div');
       this.bar.className = 'il-bulkbar';
@@ -203,6 +208,13 @@
         () => Items.ready().then(() => this.render()).catch(failed));
       Items.ready().catch(failed);
       if (Items.state.loaded) this.render();
+    }
+
+    // Para quien vuelve a montar la lista en cada pintado: sin esto, las viejas seguían escuchando y repintándose
+    desmontar() {
+      this.fin.abort();
+      views.delete(this);
+      this.bar.remove();
     }
 
     setFilters(f) { Object.assign(this.filters, f); this.render(); }
@@ -427,8 +439,7 @@
       const list = (agenda || []).filter((e) => !window.Ctx || Ctx.match(e, this.filters.contexto));
       const fmt = (e) => {
         const d = new Date(e.start.slice(0, 10) + 'T00:00');
-        const today = new Date().toISOString().slice(0, 10);
-        const dia = e.start.slice(0, 10) === today ? 'Hoy' : d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' });
+        const dia = e.start.slice(0, 10) === today() ? 'Hoy' : d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' });
         return e.all_day ? dia : `${dia} · ${e.start.slice(11, 16)}`;
       };
       const body = !agenda ? '<p class="il-empty">Cargando…</p>' : !list.length ? `<p class="il-empty">${GROUP_META.calendario.empty.all}.</p>`
@@ -595,6 +606,8 @@
       if (it.en_curso && !it.done) meta.push(`<span class="tag tag-doing">${icon('circle-dot', 'icon-sm')}En curso</span>`);
       if (it.routine_label) meta.push(`<a class="il-chip il-routine no-drag" href="/rutinas" title="Va en este bloque de una rutina">${icon('repeat', 'icon-sm')}${esc(it.routine_label)}</a>`);
       if (it.tiempo_s >= 60 || window.Timer?.isRunning(it.id)) meta.push(window.Timer ? Timer.chip(it) : '');
+      const hv = window.HojaVinculos?.chips(it);  // celdas de una hoja que cambia al completarla (hoja-vinculos.js)
+      if (hv) meta.push(hv);
       if (it.priority) meta.push(`<button type="button" class="tag prio no-drag" data-prio="${esc(it.priority)}" data-act="prio" aria-haspopup="menu" title="Cambiar la prioridad">${icon('flag', 'icon-sm')}${esc(Items.PRIO[it.priority] || it.priority)}</button>`);
       // Su categoría (una de verdad, o el texto antiguo); no se repite donde ya es el título del bloque
       const cat = (it.seccion_id && window.Categorias?.nombre(it.seccion_id)) || it.category;
@@ -903,6 +916,7 @@
         } },
         !it.parent_id && it.type !== 'rutina' && kids && { label: 'Guardar como plantilla de tablero…', icon: 'layout-template', onClick: () => Plantillas.guardarTarea(it, Items.children(it.id)) },
         { label: 'Enlazar con una nota…', icon: 'link', onClick: () => linkToNote(it) },
+        it.type === 'tarea' && window.HojaVinculos && { label: 'Vincular a una hoja…', icon: 'sheet', onClick: () => HojaVinculos.dialogo({ item: it }) },
         it.type !== 'rutina' && { label: it.routine_step ? 'Cambiar de bloque de rutina…' : 'Asociar a una rutina…', icon: 'repeat', onClick: () => attachToRoutine(it) },
         it.type !== 'rutina' && it.routine_step && { label: 'Quitar de la rutina', icon: 'unlink', onClick: () => Items.update(it.id, { routine_step: 0 }) },
         ...(it.links || []).map((l) => ({ label: `Quitar enlace con «${l.title.slice(0, 30)}»`, icon: 'unlink', onClick: () => unlinkNote(it, l) })),

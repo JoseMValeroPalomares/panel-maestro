@@ -239,7 +239,8 @@ window.TareasVistas = (vista) => {
     escena?.centrar(selector.value);
   };
   document.addEventListener('items:rendered', pintarFicha);
-  vista.vistaAlternativa = () => { pintarFicha(); pintarMapa(); };
+  let tablero = null;  // el de tareas-tablero.js, cuando es la vista abierta
+  vista.vistaAlternativa = () => { pintarFicha(); pintarMapa(); tablero?.pintar(); };
   function dejarDetalle() {
     if (ficha.querySelector('.il-editor')) {
       toast('Guarda o cancela la edición antes de crear otra tarea');
@@ -248,11 +249,12 @@ window.TareasVistas = (vista) => {
     if (elegido) cerrar(false);
     return true;
   }
-  return { abrir, dejarDetalle, mostrar(grafo) {
+  return { abrir, dejarDetalle, mostrar(grafo, enTablero = null) {
     clearTimeout(clic);
     activo = grafo;
+    tablero = enTablero;
     if (!grafo) { escena?.destruir(); escena = null; }
-    $('itemList').hidden = document.querySelector('.tareas-help').hidden = $('btnSelect').hidden = grafo;
+    $('itemList').hidden = document.querySelector('.tareas-help').hidden = $('btnSelect').hidden = grafo || !!tablero;
     $('tMapa').hidden = !grafo;
   } };
 };

@@ -54,7 +54,7 @@ MOCK = """(() => {
     },
     contentScripts: { register: async (o) => { __calls.push(['cs', ...o.matches]); return { unregister: async () => {} }; } },
     contextMenus: { removeAll: async () => {}, create(o) { (window.__menus ||= []).push(o.id); }, onClicked: ev('menu') },
-    notifications: { create: async (o) => { __calls.push(['notify', o.title, o.message]); } },
+    notifications: { create: async (a, b) => { const o = typeof a === 'string' ? b : a; __calls.push(['notify', o.title, o.message]); } },
     commands: { onCommand: ev() },
     alarms: { create() {}, onAlarm: ev() },
     browserAction: { setBadgeText: async (o) => { window.__badge = o.text; }, setBadgeBackgroundColor: async () => {},
@@ -199,7 +199,7 @@ def test_el_popup_abre_siempre_en_el_baul(nocors, server):
     try:
         assert page.get_attribute("#tab-vault", "aria-selected") == "true" and page.is_visible("#panel-vault")
         assert page.locator(".tabs [role=tab]").first.get_attribute("id") == "tab-vault"  # y es la primera pestaña
-        page.wait_for_function("document.getElementById('catBadge').textContent !== 'Buscando…'")
+        page.wait_for_function("document.getElementById('vaultCategory').placeholder !== 'Buscando…'")
         assert page.evaluate("document.documentElement.scrollHeight") <= 600  # sin desplazarse
         if SHOTS:
             Path(SHOTS).mkdir(parents=True, exist_ok=True)
@@ -293,12 +293,10 @@ def test_popup_baul_canal_y_umbral_de_visto(nocors, server, api):
 
 
 def elegir_categoria(page, cat):
-    """La categoría se elige a mano con «Cambiar» (si el selector no se abrió solo por falta de pistas)."""
-    page.wait_for_function("document.getElementById('catBadge').textContent !== 'Buscando…'")
-    if not page.is_visible("#vaultCategory"):
-        page.click("#catChange")
+    """La categoría se escribe directamente en su campo (2.14: sin pulsar nada antes)."""
+    page.wait_for_function("document.getElementById('vaultCategory').placeholder !== 'Buscando…'")
     page.fill("#vaultCategory", cat)
-    assert page.text_content("#catBadge") == cat and page.text_content("#catReason") == "Elegida por ti"
+    assert page.input_value("#vaultCategory") == cat and page.text_content("#catReason") == "Elegida por ti"
 
 
 def test_popup_baul_web_sin_clasificar_y_cambio_manual(nocors, server, api):
@@ -326,28 +324,30 @@ def test_popup_baul_web_sin_clasificar_y_cambio_manual(nocors, server, api):
 
 
 def test_popup_baul_categoria_automatica_y_a_mano(nocors, server, api):
-    """La categoría la deduce el Panel (aquí, por otras páginas de la misma web) y se ve como la clasificación;
-    «Cambiar» abre los chips para elegir otra, y lo elegido a mano no lo pisa la detección."""
+    """La categoría la deduce el Panel (aquí, por otras páginas de la misma web) y la escribe en su campo, que se
+    puede escribir directamente; el botón de al lado despliega los chips (un extra), y lo elegido a mano no lo pisa
+    la detección."""
     for n in ("uno", "dos"):
         api.post("/api/resources", json={"url": f"https://catauto.invalid/{n}", "category": "E2E Auto"})
     api.post("/api/resources", json={"url": "https://otra-cat.invalid/", "category": "E2E Otra"})
     tab = {"url": "https://catauto.invalid/tres", "title": "Tres"}
     ctx, page, errors = open_ext(nocors, "popup.html", {"baseUrl": server, "token": "t"}, start=None, tab=tab)
     try:
-        page.wait_for_function("document.getElementById('catBadge').textContent === 'E2E Auto'")
+        page.wait_for_function("document.getElementById('vaultCategory').value === 'E2E Auto'")
         assert "catauto.invalid" in page.text_content("#catReason")
         assert page.get_attribute("#catDetected", "data-certain") == "true"
-        assert not page.is_visible("#catPicker")  # acertó: el selector sigue plegado
+        assert not page.is_visible("#catPicker")  # acertó: los chips siguen plegados
+        assert page.is_visible("#vaultCategory") and page.is_enabled("#vaultCategory")  # y el campo se escribe ya
         if SHOTS:
             page.screenshot(path=f"{SHOTS}/ext-popup-categoria.png", full_page=True)
         page.click("#catChange")
         if SHOTS:
             page.screenshot(path=f"{SHOTS}/ext-popup-categoria-cambiar.png", full_page=True)
         page.click("#vaultChips .chip:text-is('E2E Otra')")
-        assert page.text_content("#catBadge") == "E2E Otra" and page.text_content("#catReason") == "Elegida por ti"
+        assert page.input_value("#vaultCategory") == "E2E Otra" and page.text_content("#catReason") == "Elegida por ti"
         page.fill("#vaultUrl", "https://catauto.invalid/cuatro")  # otra URL: la detección no pisa lo elegido
         page.wait_for_timeout(700)
-        assert page.text_content("#catBadge") == "E2E Otra"
+        assert page.input_value("#vaultCategory") == "E2E Otra"
         page.click("#saveVault")
         page.wait_for_selector("#result[data-type=ok]")
         res = next(r for r in api.get("/api/resources").json()["resources"] if r["url"].endswith("/cuatro"))
@@ -355,12 +355,12 @@ def test_popup_baul_categoria_automatica_y_a_mano(nocors, server, api):
         assert not errors, errors
     finally:
         ctx.close()
-    # sin pistas: el selector se abre solo y, si no eliges, va a General
+    # sin pistas: los chips se despliegan solos y, si no escribes nada, va a General
     tab = {"url": "https://sin-pistas-cat.invalid/x", "title": "Zzqx"}
     ctx, page, errors = open_ext(nocors, "popup.html", {"baseUrl": server, "token": "t"}, start=None, tab=tab)
     try:
-        page.wait_for_function("document.getElementById('catBadge').textContent === 'Sin categoría'")
-        assert page.is_visible("#vaultCategory") and page.get_attribute("#catChange", "aria-expanded") == "true"
+        page.wait_for_function("document.getElementById('catReason').textContent.startsWith('Sin pistas')")
+        assert page.input_value("#vaultCategory") == "" and page.get_attribute("#catChange", "aria-expanded") == "true"
         page.click("#saveVault")
         page.wait_for_selector("#result[data-type=ok]")
         res = next(r for r in api.get("/api/resources").json()["resources"] if "sin-pistas-cat" in r["url"])
@@ -433,6 +433,23 @@ def test_tiempo_automatico_desde_el_navegador(nocors, server, api):
         page.wait_for_function("estadoTiempo().ahora && estadoTiempo().ahora.clase === 'ajedrez'")
         ahora = page.evaluate("estadoTiempo().ahora")
         assert ahora["paso"]["titulo"] == "Ajedrez: partida e2e" and ahora["paso"]["minutos"] >= 1
+        assert ahora["paso"]["segundos"] >= 60 and ahora["desde"] <= ahora["at"]  # el reloj del popup
+        # 2.14: al empezar a contar, una notificación; mientras siga la misma racha, ninguna más
+        avisos = [c for c in page.evaluate("__calls") if c[0] == "notify" and c[1].startswith("Contando")]
+        assert avisos == [["notify", "Contando ajedrez", avisos[0][2]]] and "Ajedrez: partida e2e" in avisos[0][2]
+        page.evaluate("vistazo()")
+        page.wait_for_timeout(200)
+        assert len([c for c in page.evaluate("__calls") if c[0] == "notify" and c[1].startswith("Contando")]) == 1
+        # Otra racha (se paró más de 2,5 min): al entrar en la página avisa ya, sin esperar al pulso del minuto
+        page.evaluate("racha = null; ahora = null")
+        page.evaluate("vistazo()")
+        page.wait_for_function("__calls.filter((c) => c[0] === 'notify' && c[1] === 'Contando ajedrez').length === 2")
+        assert page.evaluate("estadoTiempo().ahora.clase") == "ajedrez"  # el popup ya enseña el reloj
+        # Con el aviso apagado en las opciones, nada
+        page.evaluate("racha = null; browser.storage.local.set({ tiempoAviso: false }).then(() => vistazo())")
+        page.wait_for_timeout(300)
+        assert len([c for c in page.evaluate("__calls") if c[0] == "notify" and c[1].startswith("Contando")]) == 2
+        page.evaluate("browser.storage.local.set({ tiempoAviso: true })")
         # Un vídeo de ajedrez cuenta para Ajedrez aunque su canal no esté en el Baúl
         page.evaluate(
             "videoEnMarcha({ title: 'Magnus Carlsen juega la Siciliana', channel: '/@otro', channelName: 'Otro', video_id: 'x' })"
@@ -443,6 +460,22 @@ def test_tiempo_automatico_desde_el_navegador(nocors, server, api):
             )
             == "ajedrez"
         )
+        # La página de un curso (su enlace en la asignatura) dice de qué asignatura es, aunque el título no la nombre
+        curso = page.evaluate(
+            """() => {
+              const r = { webs: [{ host: 'campus.example.edu', clase: 'estudio', modo: 'preguntar' }],
+                          asignaturas: [{ id: 4, codigo: 'GP', nombres: ['Gestión de proyectos'],
+                                          urls: ['https://campus.example.edu/course/view.php?id=1234'] }] };
+              const c = (url) => Tiempo.clasificar(r, { url, title: 'Curso: Tema 4' });
+              return [c('https://campus.example.edu/course/view.php?id=1234&section=4'),
+                      c('https://campus.example.edu/course/view.php?id=1'), c('https://campus.example.edu/my/courses.php')];
+            }"""
+        )
+        assert [(x["clase"], x["modo"], x.get("asignatura_id")) for x in curso] == [
+            ("estudio", "preguntar", 4),
+            ("estudio", "preguntar", None),
+            ("estudio", "preguntar", None),
+        ]
         # Una web «preguntar» no cuenta hasta decir que sí
         api.put(
             "/api/tiempo-auto/ajustes",
@@ -456,7 +489,7 @@ def test_tiempo_automatico_desde_el_navegador(nocors, server, api):
         page.evaluate("tickTiempo()")
         page.wait_for_function("estadoTiempo().pregunta")
         assert page.evaluate("estadoTiempo()") == {
-            "pregunta": {"host": "campus.uni-ejemplo.es", "etiqueta": "Estudio"},
+            "pregunta": {"host": "campus.uni-ejemplo.es", "etiqueta": "estudio"},
             "ahora": None,
         }
         page.wait_for_function("window.__badge === '?'")
@@ -467,6 +500,81 @@ def test_tiempo_automatico_desde_el_navegador(nocors, server, api):
         assert not errors, errors
     finally:
         api.put("/api/tiempo-auto/ajustes", json={"webs": []})
+        ctx.close()
+
+
+def test_popup_reloj_del_tiempo_automatico(nocors, server):
+    """2.15: contando, la tarjeta dice «Contando X» y para qué paso a la izquierda y el reloj (la esfera del pomodoro)
+    a la derecha, que sigue solo entre pulsos; sin paso cuenta la racha. La pregunta de una web dudosa sigue siendo
+    texto con sus botones."""
+    ctx, page, errors = open_ext(nocors, "popup.html", {"baseUrl": server, "token": "t"}, start=None)
+    try:
+        page.evaluate(
+            """(st) => { window.__st = st; const orig = browser.runtime.sendMessage;
+                 browser.runtime.sendMessage = async (m) => (m.type === 'tiempo-estado' ? window.__st : orig(m)); }""",
+            {
+                "pregunta": None,
+                "ahora": {
+                    "clase": "ajedrez",
+                    "etiqueta": "Ajedrez",
+                    "at": 0,
+                    "desde": 0,
+                    "paso": {"titulo": "Partida", "minutos": 12, "segundos": 725, "objetivo": 20, "hecho": False},
+                },
+            },
+        )
+        page.evaluate("__st.ahora.at = __st.ahora.desde = Date.now() - 5000; showTiempo()")
+        page.wait_for_selector("#tiempo[data-state=ok] .esfera")
+        assert page.text_content("#tiempoText .tiempo-que") == "Contando ajedrez"
+        assert page.text_content("#tiempoText .tiempo-para") == "Para «Partida»"
+        assert page.is_visible("#tiempoReloj") and not page.is_visible("#tiempoAcc")
+        # texto a la izquierda, reloj a la derecha, y la tarjeta baja (más compacta que la 2.14)
+        texto, reloj = page.locator("#tiempoText").bounding_box(), page.locator("#tiempoReloj").bounding_box()
+        assert texto["x"] + texto["width"] <= reloj["x"] + 1
+        assert page.locator("#tiempo").bounding_box()["height"] <= 104
+        page.wait_for_timeout(1500)  # el anillo se llena y los dígitos suben hasta lo contado
+        t = page.text_content("#tiempoReloj .esfera-time")
+        assert t in ("12:10", "12:11", "12:12"), t
+        assert page.text_content("#tiempoReloj .esfera-phase") == "de 20 min"
+        assert page.get_attribute("#tiempoReloj", "aria-label").startswith("12 min contados de 20")
+        # Ligero: acabada la entrada, contando sin más es un cuadro por segundo (antes, 60 con un desenfoque)
+        page.evaluate(
+            "window.__raf = 0; const o = window.requestAnimationFrame;"
+            " window.requestAnimationFrame = (f) => { window.__raf++; return o.call(window, f); }; 0"
+        )
+        page.wait_for_timeout(3000)
+        assert 1 <= page.evaluate("__raf") <= 6, page.evaluate("__raf")
+        # el reloj no se sale del popup ni lo hace desplazarse
+        box = page.locator("#tiempo").bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= 380
+        if SHOTS:
+            Path(SHOTS).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=f"{SHOTS}/ext-popup-reloj.png", full_page=True)
+        # Al llegar al objetivo: lleno y «hecho»
+        page.evaluate(
+            "__st.ahora.paso = { ...__st.ahora.paso, segundos: 1200, minutos: 20, hecho: true }; showTiempo()"
+        )
+        page.wait_for_function("document.querySelector('#tiempoReloj').classList.contains('is-full')")
+        assert page.text_content("#tiempoReloj .esfera-phase") == "hecho"
+        # Sin paso: la racha, con más de una hora en «h:mm:ss»
+        page.evaluate(
+            "__st.ahora = { clase: 'estudio', etiqueta: 'Estudio', at: Date.now(), desde: Date.now() - 3725000 }; showTiempo()"
+        )
+        page.wait_for_function("document.querySelector('#tiempoReloj .esfera-phase').textContent === 'esta racha'")
+        page.wait_for_function("/^1:02:0[5-9]$/.test(document.querySelector('#tiempoReloj .esfera-time').textContent)")
+        assert page.text_content("#tiempoText .tiempo-que") == "Contando estudio"
+        assert page.text_content("#tiempoText .tiempo-para") == "Sin paso de rutina: va a Rendimiento"
+        # Sin pulso hace más de 90 s: quieto
+        page.evaluate("__st.ahora.at = Date.now() - 120000; showTiempo()")
+        page.wait_for_function("document.querySelector('#tiempoReloj').classList.contains('is-paused')")
+        # La pregunta: texto y botones, sin reloj
+        page.evaluate(
+            "__st = { pregunta: { host: 'campus.example.edu', etiqueta: 'estudio' }, ahora: null }; showTiempo()"
+        )
+        page.wait_for_selector("#tiempo[data-state=pregunta]")
+        assert not page.is_visible("#tiempoReloj") and page.is_visible("#tiempoSi")
+        assert not errors, errors
+    finally:
         ctx.close()
 
 

@@ -1,0 +1,91 @@
+/* Convertidor (static/js/convertir.js): zona para soltar, opciones y acciones en una barra, y una fila por archivo con
+   su «→ formato». Mismo lenguaje que SinRastro (sinrastro.css). */
+
+.cv { display: flex; flex-direction: column; gap: var(--sp-3); }
+
+.cv-drop {
+  display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-6, 24px) var(--sp-5); border-radius: var(--r-lg);
+  border: 1.5px dashed color-mix(in srgb, var(--text-3) 55%, transparent); background: var(--bg-elev);
+  transition: padding var(--dur-fast) var(--ease-out);
+}
+.cv-drop-ic { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; border-radius: var(--r-md); background: var(--tile-inbox); color: var(--tile-fg); }
+.cv-drop-txt { flex: 1; min-width: 0; }
+.cv-drop-txt p { margin: 0; text-wrap: pretty; }
+.cv-drop-t { font-weight: 650; font-size: var(--fs-15); margin-bottom: 2px !important; }
+.cv-drop.is-compacta { padding: var(--sp-3) var(--sp-4); }
+.cv-drop.is-compacta .cv-drop-ic { width: 36px; height: 36px; }
+.cv-drop.is-compacta .small { display: none; }
+
+.cv-barra { display: flex; flex-direction: column; gap: var(--sp-2); }
+.cv-opc, .cv-acc-g, .cv-todos { display: flex; align-items: center; gap: var(--sp-2) var(--sp-4); flex-wrap: wrap; }
+.cv-todos:empty { display: none; }
+.cv-campo { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.cv-campo .field-label { margin: 0; white-space: nowrap; }
+.cv-campo input[type='range'] { width: 130px; }
+@media (pointer: coarse) { .cv-campo input[type='range'] { min-height: var(--touch); } }
+.cv-campo output { min-width: 4ch; font-size: var(--fs-13); color: var(--text-2); }
+.cv-resumen { flex: 1; min-width: 160px; margin: 0; }
+.cv-acc-g .btn { flex-shrink: 0; }
+
+.cv-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.cv-fila {
+  position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto auto; align-items: center;
+  gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--bg-elev);
+  box-shadow: var(--shadow-1), 0 0 0 0.5px var(--separator); overflow: hidden;
+}
+.cv-thumb { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-md); background: var(--fill); color: var(--text-2); overflow: hidden; }
+.cv-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.cv-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cv-info p { margin: 0; }
+.cv-nombre { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-despues { color: var(--success); font-weight: 600; }
+.cv-error { color: var(--danger); overflow-wrap: anywhere; }
+.is-nada .cv-error { color: var(--text-3); }
+.cv-nota { overflow-wrap: anywhere; }
+.cv-a { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); }
+.cv-a .select { min-width: 9.5rem; }
+.cv-estado { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); white-space: nowrap; min-width: 0; }
+.cv-punto { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.cv-estado.is-hecho { color: var(--success); }
+.cv-estado.is-error { color: var(--danger); }
+.cv-estado.is-trabajando { color: var(--accent); }
+.cv-acc { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+.cv-fila.is-nada { opacity: 0.8; }
+
+.cv-progreso { position: absolute; inset: auto 0 0 0; height: 3px; background: color-mix(in srgb, var(--accent) 15%, transparent); overflow: hidden; }
+.cv-progreso > span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform 200ms linear; }
+.cv-progreso.is-indet > span { width: 35%; transform: none !important; animation: cv-indet 1.2s ease-in-out infinite; }
+@keyframes cv-indet { from { margin-left: -35%; } to { margin-left: 100%; } }
+
+.cv-pie { display: flex; gap: 8px; align-items: flex-start; margin: var(--sp-2) 0 0; text-wrap: pretty; }
+.cv-pie .icon-sm { flex-shrink: 0; margin-top: 2px; color: var(--success); }
+
+.cv-velo {
+  position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(3px);
+}
+.cv-velo p { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-5) var(--sp-6, 24px); border-radius: var(--r-lg); border: 2px dashed var(--accent); background: var(--bg-elev); font-weight: 650; box-shadow: var(--shadow-2); }
+
+@media (max-width: 899px) {
+  .cv-fila { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .cv-a { grid-column: 2 / -1; grid-row: 2; }
+  .cv-estado { grid-column: 3; grid-row: 1; }
+  .cv-acc { grid-column: 1 / -1; grid-row: 3; justify-content: flex-start; }
+  .cv-acc:not(:has(.btn:not(.btn-icon))) { grid-column: 3; grid-row: 2; }
+}
+@media (max-width: 767px) {
+  .cv-drop { flex-direction: column; align-items: stretch; text-align: center; }
+  .cv-drop-ic { align-self: center; }
+  .cv-drop.is-compacta { flex-direction: row; padding: var(--sp-2); }
+  .cv-drop.is-compacta .cv-drop-ic, .cv-drop.is-compacta .cv-drop-txt { display: none; }
+  .cv-drop.is-compacta .btn { flex: 1; }
+  .cv-campo { flex: 1 1 100%; justify-content: space-between; }
+  .cv-campo input[type='range'], .cv-campo .select { flex: 1; width: auto; min-width: 0; }
+  .cv-todos { flex: 1 1 100%; }
+  .cv-acc-g .btn { flex: 1 1 auto; }
+  .cv-a .select { flex: 1; min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-drop, .cv-progreso > span { transition: none; }
+  .cv-progreso.is-indet > span { animation: none; width: 100%; opacity: 0.5; }
+}

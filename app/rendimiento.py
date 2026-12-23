@@ -276,7 +276,7 @@ def bloques_auto(conn, fecha: str) -> list[dict]:
     lo que se sabe: recall previo si ese día hubo flashcards, recuerdo activo o su paso de la rutina marcado."""
     from app.registro import recall_del_dia
 
-    bl = bloques_de_estudio(fecha)
+    bl = bloques_de_estudio(fecha, conn)
     if not bl:
         return []
     recall = recall_del_dia(conn, fecha)
@@ -364,7 +364,7 @@ def api_dia(fecha: str | None = None):
             "asignaturas": _asignaturas(conn),
             "ajustes": aj,
             # P-2: lo cronometrado ese día en Universidad, por asignatura; sin bloques guardados, entran solos
-            "bloques_propuestos": bloques_de_estudio(fecha),
+            "bloques_propuestos": bloques_de_estudio(fecha, conn),
             "recall": recall_del_dia(conn, fecha),
         }
 
@@ -889,9 +889,9 @@ def api_respuesta(data: RespuestaIn):
     return {**r, **preguntas(r["fecha"])}
 
 
-def sumar_al_dia(fecha: str, valores: dict) -> dict:
-    """Suma unos valores al registro del día (las preguntas de 30 s, las medidas del reto). Si no había registro, el
-    resto sale de la sugerencia (último registro + rutinas) y los bloques, del contador."""
+def sumar_al_dia(fecha: str, valores: dict, bloques: list[dict] | None = None) -> dict:
+    """Suma unos valores al registro del día (las preguntas de 30 s, las medidas del reto, la placa). Si no había registro,
+    el resto sale de la sugerencia (último registro + rutinas) y los bloques, del contador. Con `bloques`, son esos."""
     fecha = _fecha(fecha)
     with get_db() as conn:
         aj = ajustes(conn)
@@ -901,8 +901,9 @@ def sumar_al_dia(fecha: str, valores: dict) -> dict:
     for k, v in valores.items():
         if k in COLUMNAS:
             base[k] = None if v == "" else v
-    bloques = (dia or {}).get("bloques") or []
-    if not bloques:  # lo cronometrado en Universidad (contador), si no se registró a mano
+    dados = bloques is not None
+    bloques = bloques if dados else (dia or {}).get("bloques") or []
+    if not bloques and not dados:  # lo cronometrado en Universidad (contador), si no se registró a mano
         with get_db() as conn:
             bloques = bloques_auto(conn, fecha)
     try:

@@ -4,7 +4,7 @@ search plus x check chevron-right chevron-left chevron-down chevron-up ellipsis 
 shuffle layers activity flame tag tags hash bold italic underline strikethrough code heading-1 heading-2 heading-3 link list list-ordered
 quote minus table sigma play scissors file-plus sun moon monitor log-out menu panel-left maximize-2 minimize-2 columns-2 refresh-cw calendar
 calendar-days shopping-cart user pin pin-off wand-sparkles star clock youtube globe bookmark external-link filter download upload copy undo-2 redo-2
-rotate-ccw triangle-alert info circle-check circle circle-dot square square-check grip-vertical send image music timer history folder
+rotate-ccw rotate-3d triangle-alert info circle-check circle circle-dot square square-check grip-vertical send image music timer history folder
 folder-tree sticky-note type move hand eraser mouse-pointer-2 zoom-in zoom-out arrow-right move-right salad beef wheat droplet scale target
 chart-column clipboard-list layout-grid house cloud wifi wifi-off skip-back skip-forward pause volume-2 alarm-clock share printer check-check
 archive-restore bell sunrise cookie coffee sparkles book-open lightbulb circle-plus arrow-left square-pen list-todo circle-play shield-check
@@ -82,3 +82,15 @@ git-branch-plus paintbrush
 folder-plus arrow-up-left
 droplets book crown monitor-off trophy
 panel-bottom hexagon triangle chevrons-up chevrons-down rocket
+# Herramientas (hojas, gráficas, convertidor, SinRastro)
+wrench sheet chart-spline arrow-right-left shield-off file-spreadsheet square-function scan-eye fingerprint file-input file-down file-image file-audio file-video file-type align-left align-center align-right baseline between-horizontal-start between-vertical-start crosshair locate-fixed variable house circle-plus
+euro
+# Grafo: «Descubrir»
+telescope
+dices
+arrow-down-a-z
+arrow-down-z-a
+move-horizontal
+heading
+file-code
+volume-x cloud-rain waves audio-lines

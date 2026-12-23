@@ -1,0 +1,26 @@
+/* Herramientas (static/js/herramientas.js): portada de tarjetas y el marco común de cada herramienta */
+.hr { display: flex; flex-direction: column; gap: var(--sp-6, 24px); }
+.hr-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--sp-4); }
+.hr-card { --hr: var(--tile); min-width: 0; }
+.hr-card-link {
+  position: relative; display: flex; align-items: flex-start; gap: var(--sp-3); height: 100%; padding: var(--sp-4);
+  border-radius: var(--r-lg); background: var(--bg-elev); color: var(--text); text-decoration: none; overflow: hidden;
+  box-shadow: var(--shadow-1), 0 0 0 0.5px var(--separator); transition: box-shadow var(--dur-fast), transform var(--dur-fast) var(--ease-out);
+}
+.hr-card-link:hover { text-decoration: none; box-shadow: var(--shadow-2), 0 0 0 1px color-mix(in srgb, var(--hr) 55%, transparent); transform: translateY(-1px); }
+.hr-card-link:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.hr-card-icon { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: var(--r-md); background: var(--hr); color: var(--tile-fg); }
+.hr-card-icon .icon { width: 22px; height: 22px; }
+.hr-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hr-card-title { font-size: var(--fs-17); font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+.hr-card-text { color: var(--text-2); font-size: var(--fs-14, 14px); line-height: 1.45; text-wrap: pretty; }
+.hr-card-meta { margin-top: 2px; color: var(--text-3); }
+.hr-card-chev { align-self: center; color: var(--text-3); transition: transform var(--dur-fast) var(--ease-out); }
+.hr-card-link:hover .hr-card-chev { transform: translateX(2px); color: var(--text-2); }
+.hr-h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-13, 13px); font-weight: 650; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.hr-rec-list { border-radius: var(--r-lg); background: var(--bg-elev); box-shadow: var(--shadow-1), 0 0 0 0.5px var(--separator); overflow: hidden; }
+.hr-rec .row-sub { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); }
+.hr-actions { display: flex; align-items: center; gap: var(--sp-2); }
+.hr-toolbar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.hr-toolbar:empty, .hr-actions:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .hr-card-link, .hr-card-chev { transition: none; } .hr-card-link:hover { transform: none; } }

@@ -18,11 +18,11 @@
   const ESTADOS = { idea: 'Idea', 'en-curso': 'En curso', pausado: 'Pausado', terminado: 'Terminado' };
   const PRIOS = { alta: 'Alta', media: 'Media', baja: 'Baja' };
   const PRIO_RANK = { alta: 0, media: 1, baja: 2 };
-  // Teclas 1–8 en este orden. Esquemas y Enlaces apenas se usan: van al botón «Más» (MORE), pero siguen con su tecla
+  // Teclas 1–9 en este orden. Historial, Esquemas y Enlaces apenas se usan: van al botón «Más» (MORE), pero siguen con su tecla
   const TABS = [['tareas', 'Tareas', 'list-todo'], ['versiones', 'Versiones', 'milestone'], ['cambios', 'Registro de cambios', 'history'],
-    ['ideas', 'Ideas', 'lightbulb'], ['cuaderno', 'Cuaderno', 'notebook-text'], ['historial', 'Historial', 'archive'],
+    ['ideas', 'Ideas', 'lightbulb'], ['cuaderno', 'Cuaderno', 'notebook-text'], ['hojas', 'Hojas', 'sheet'], ['historial', 'Historial', 'archive'],
     ['esquemas', 'Esquemas', 'shapes'], ['enlaces', 'Enlaces', 'link']];
-  const MORE = new Set(['esquemas', 'enlaces']);
+  const MORE = new Set(['historial', 'esquemas', 'enlaces']);
   const LIST_VIEWS = [['tarjetas', 'Tarjetas', 'layout-grid'], ['tablero', 'Tablero', 'square-kanban'], ['cronologia', 'Cronología', 'chart-gantt']];
   // El esquema pasó a ser el Mapa (como el de Tareas, con categorías y versiones), al final
   const TASK_VIEWS = [['versiones', 'Por versión', 'milestone'], ['cuadricula', 'Cuadrícula', 'layout-grid'], ['columnas', 'Tablero', 'square-kanban'], ['lista', 'Tabla', 'table-2'], ['cronologia', 'Cronología', 'chart-gantt'], ['mapa', 'Mapa', 'workflow']];
@@ -41,6 +41,8 @@
   const setPref = (k, v) => window.Prefs?.set(k, v);
   let P = null, tab = new URLSearchParams(location.search).get('pestana') || 'tareas';
   if (tab === 'bitacora') tab = 'cuaderno';  // la bitácora (una nota) pasó a ser el cuaderno del proyecto
+  let HOJAS = null;  // la pestaña «Hojas» montada (igual que el cuaderno: la hoja abierta sigue al repintar)
+  let hojaUrl = Number(new URLSearchParams(location.search).get('hoja')) || null;
   let CUAD = null;  // el cuaderno montado (se conserva al cambiar de pestaña: no se pierde nada a medio guardar)
   let ALL = [];
   // Búsqueda y filtros viven en la URL (se pueden recargar, compartir y volver con Atrás)
@@ -51,6 +53,7 @@
     const u = new URLSearchParams();
     if (slug) {
       u.set('pestana', tab);
+      if (tab === 'hojas' && hojaUrl) u.set('hoja', hojaUrl);
       if (tab === 'tareas') Object.entries({ tq: T.q, tprio: T.prio, tver: T.version }).forEach(([k, v]) => v && u.set(k, v));
     } else Object.entries(L).forEach(([k, v]) => v && u.set(k, v));
     const s = u.toString();
@@ -326,7 +329,7 @@
     });
     root.querySelector('[data-edit-proj]')?.addEventListener('click', () => projectDialog(P));
     root.querySelector('[data-open-folder]')?.addEventListener('click', () => Ctx.openFolder('proyecto', P.id));
-    ({ tareas: renderTareas, historial: renderHistorial, versiones: renderVersiones, cambios: renderCambios, ideas: renderIdeas, esquemas: renderEsquemas, cuaderno: renderCuaderno, enlaces: renderEnlaces }[tab] || renderTareas)($('pjBody'));
+    ({ tareas: renderTareas, historial: renderHistorial, versiones: renderVersiones, cambios: renderCambios, ideas: renderIdeas, esquemas: renderEsquemas, cuaderno: renderCuaderno, hojas: renderHojas, enlaces: renderEnlaces }[tab] || renderTareas)($('pjBody'));
   }
   function setTab(k) {
     if (!TABS.some(([x]) => x === k)) return;
@@ -552,7 +555,8 @@
       ${kids.length ? `<span class="tabular" title="Subtareas">${icon('list-todo', 'icon-sm')}${kids.filter((x) => x.done).length}/${kids.length}</span>` : ''}
       ${checks.length ? `<span class="tabular" title="Checklist">${icon('list-checks', 'icon-sm')}${checks.filter((c) => c.hecha).length}/${checks.length}</span>` : ''}
       ${ex.comentarios ? `<span class="tabular" title="Comentarios">${icon('message-square', 'icon-sm')}${ex.comentarios}</span>` : ''}
-      ${ex.adjuntos ? `<span class="tabular" title="Adjuntos">${icon('paperclip', 'icon-sm')}${ex.adjuntos}</span>` : ''}`;
+      ${ex.adjuntos ? `<span class="tabular" title="Adjuntos">${icon('paperclip', 'icon-sm')}${ex.adjuntos}</span>` : ''}
+      ${window.HojaVinculos?.chips(it) || ''}`;
   }
 
   function columnsFor(group, list) {
@@ -929,6 +933,8 @@
     if (tab === 'tareas' && $('pjTasks')) paintTasks();
     else if (tab === 'historial' && $('pjHist')) paintHistorial();
   });
+  // Los chips de las celdas vinculadas (hoja-vinculos.js) llegan después de las tareas
+  document.addEventListener('hojas:vinculos', () => { if (P && tab === 'tareas' && $('pjTasks') && !document.querySelector('.is-dragging')) paintTasks(); });
 
   /* ---------- Acciones de cada fila: copiar el texto y mandar al historial (o devolverla) ---------- */
   const line1 = (it) => it.text.split('\n')[0];
@@ -1283,10 +1289,12 @@
     if (first) { e.preventDefault(); focusRow(first); }
   });
 
+  let IDEAS = null;  // la lista montada: al repintar se desmonta la anterior
   function renderIdeas(box) {
+    IDEAS?.desmontar();
     box.innerHTML = `<div class="row pj-toolbar">${altaBtnHTML('idea')}</div><div id="pjIdeas"></div>`;
     wireAlta(box);
-    ItemList.mount($('pjIdeas'), { variant: 'page', filters: { contexto: 'proyectos', proyecto: P.id, type: 'idea' } });
+    IDEAS = ItemList.mount($('pjIdeas'), { variant: 'page', filters: { contexto: 'proyectos', proyecto: P.id, type: 'idea' } });
   }
 
   /* ---------- Versiones: crear, asignar tareas, progreso y cerrar con registro de cambios ---------- */
@@ -1444,6 +1452,13 @@
     CUAD = Cuaderno.mount(box, { tipo: 'proyecto', id: P.id, titulo: P.nombre });
   }
 
+  /* ---------- Hojas de cálculo del proyecto (hojas.js): la lista o la abierta; una tarea puede cambiar sus celdas ---------- */
+  function renderHojas(box) {
+    if (HOJAS && HOJAS.proyecto_id === P.id) { HOJAS.poner(box); return; }
+    HOJAS?.destruir();
+    HOJAS = Hojas.panel(box, { proyecto_id: P.id, abierta: hojaUrl, alCambiar: (id) => { hojaUrl = id; syncUrl(); } });
+  }
+
   /* ---------- Enlaces: repositorio, carpeta (abrir o copiar), Git (solo lectura) y los que quieras ---------- */
   async function renderEnlaces(box) {
     box.innerHTML = `<div class="pj-links">
@@ -1528,12 +1543,12 @@
   }
 
   /* =====================================================================
-     Atajos: N nuevo, / buscar, V vista, 1–8 pestañas, Mayús+H hechas al historial (los de cada fila, arriba)
+     Atajos: N nuevo, / buscar, V vista, 1–9 pestañas, Mayús+H hechas al historial (los de cada fila, arriba)
      ===================================================================== */
   const typing = (t) => /^(input|textarea|select)$/i.test(t?.tagName || '') || t?.isContentEditable;
   // «/» también es del panel (búsqueda global): aquí busca en la página, así que va antes, en captura
   document.addEventListener('keydown', (e) => {
-    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || document.querySelector('dialog[open]')) return;
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || e.target.closest?.('.hj') || document.querySelector('dialog[open]')) return;
     const input = $('pjSearch') || (tab === 'tareas' ? $('pjTq') : tab === 'historial' ? $('pjHq') : null);
     if (!input) return;
     e.preventDefault(); e.stopPropagation();
@@ -1564,7 +1579,7 @@
       return;
     }
     if (slug && e.key === 'H' && e.shiftKey && tab === 'tareas') { e.preventDefault(); archiveIds(mineFiltered().filter((i) => i.done).map((i) => i.id)); return; }
-    if (slug && /^[1-8]$/.test(e.key)) { e.preventDefault(); setTab(TABS[Number(e.key) - 1][0]); }
+    if (slug && /^[1-9]$/.test(e.key) && TABS[Number(e.key) - 1]) { e.preventDefault(); setTab(TABS[Number(e.key) - 1][0]); }
   });
   // En un campo de búsqueda, Esc lo vacía y devuelve el foco a la página
   document.addEventListener('keydown', (e) => {

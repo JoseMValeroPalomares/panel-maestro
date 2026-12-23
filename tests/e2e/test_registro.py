@@ -17,7 +17,7 @@ def test_registro_del_mes(page, server, api):
             expect(page.locator("#rdTab-registro")).to_have_attribute("aria-selected", "true")
             box = page.locator("#rdRegistro")
             expect(box.locator(".rt-hero-h")).to_be_visible()
-            expect(box.get_by_role("heading", name="Hábitos")).to_be_visible()
+            expect(box.get_by_role("heading", name="Hábitos", exact=True)).to_be_visible()
             for quitado in ("Estudiar", "Registro del día", "Problemas", "Nivel n-back", "Dígitos hacia atrás"):
                 expect(box.get_by_role("heading", name=quitado, exact=True)).to_have_count(0)
             assert box.locator(".rd-charts.rd-small").first.locator("#rtcSueno, #rtcEnergia, #rtcPal").count() == 3

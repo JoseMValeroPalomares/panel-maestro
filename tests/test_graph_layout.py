@@ -1,5 +1,4 @@
-"""Algoritmo del grafo automático (app/graph_layout.py): sin solapes, grupos separados, mayor al centro, anillos por
-profundidad, independientes fuera, fijados respetados y rendimiento con cientos de nodos."""
+"""Algoritmo del grafo automático (app/graph_layout.py): sin solapes, grupos separados, mayor al centro, anillos , fijados respetados y rendimiento con cientos de nodos."""
 
 import math
 import random
@@ -58,14 +57,24 @@ def test_sin_solapes_y_todos_colocados():
     assert gl.solapes(pos, por_id) == []
 
 
-def test_el_mayor_al_centro_y_mas_grande_mas_cerca():
+def test_el_mayor_al_centro_y_todo_junto():
     nodos, aristas = arbol(GRUPOS)
     pos = gl.disenar(nodos, aristas)
     assert pos["cat:Física"] == (0.0, 0.0)
-    dist = {r: math.hypot(*pos[f"cat:{r}"]) for r in ("Física", "Biología", "Química", "Arte")}
-    # tamaños: Física > Biología > Química > Arte → distancia no decreciente
-    orden = sorted(dist, key=dist.get)
-    assert orden[0] == "Física" and dist["Biología"] <= dist["Química"] + 1 <= dist["Arte"] + 2
+    # compacto: las cajas ocupan una parte apreciable del círculo que las contiene (en aros por profundidad, no)
+    radio = max(math.hypot(*p) for p in pos.values())
+    cajas = sum(gl.caja(n)[0] * gl.caja(n)[1] for n in nodos)
+    assert cajas / (math.pi * radio * radio) > 0.06
+
+
+def test_las_enlazadas_quedan_cerca():
+    nodos, aristas = arbol(
+        {"A": {"subs": [6], "notas": 6}, "B": {"subs": [], "notas": 3}, "C": {"subs": [], "notas": 3}}
+    )
+    enlaces = [{"from": f"cat:B/n{k}", "to": "cat:A/s10/n1", "type": "auto"} for k in range(3)]
+    sin, con = gl.disenar(nodos, aristas), gl.disenar(nodos, aristas + enlaces)
+    largo = lambda p: sum(math.dist(p[e["from"]], p[e["to"]]) for e in enlaces)  # noqa: E731
+    assert largo(con) < largo(sin)
 
 
 def test_grupos_separados():
@@ -77,20 +86,18 @@ def test_grupos_separados():
     assert minimo >= gl.GAP_GRUPOS * 0.6
 
 
-def test_anillos_por_profundidad_y_notas_junto_a_su_categoria():
+def test_subcategorias_alrededor_y_notas_junto_a_su_categoria():
     nodos, aristas = arbol({"Física": {"subs": [3, 4, 3], "notas": 1}})
     pos = gl.disenar(nodos, aristas)
-    prof = {n["id"]: n.get("depth") for n in nodos if n["type"] == "category"}
-    medio = {}
-    for i, d in prof.items():
-        medio.setdefault(d, []).append(math.hypot(*pos[i]))
-    medias = [sum(v) / len(v) for _, v in sorted(medio.items())]
-    assert medias == sorted(medias) and medias[0] == 0
-    # cada nota está más lejos del centro que su categoría y cerca de ella
+    assert pos["cat:Física"] == (0.0, 0.0)
     padres = {a["to"]: a["from"] for a in aristas}
     for n in nodos:
+        if n["type"] == "category" and n["id"] in padres:
+            assert math.dist(pos[n["id"]], pos[padres[n["id"]]]) < 700
+    # cada nota, pegada a su categoría
+    for n in nodos:
         if n["type"] == "note":
-            assert math.dist(pos[n["id"]], pos[padres[n["id"]]]) < 450
+            assert math.dist(pos[n["id"]], pos[padres[n["id"]]]) < 260
 
 
 def test_independientes_en_el_anillo_exterior_y_ordenadas():

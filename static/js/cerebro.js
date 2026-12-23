@@ -32,6 +32,7 @@ let passphraseMode = null;
 
 // Flashcards
 let fcQueue = [];
+let fcBien = 0;  // sabidas en esta tanda («Bien» o «Fácil»)
 let fcIndex = 0;
 let fcCurrentCard = null;
 
@@ -1784,15 +1785,17 @@ async function openFlashcardsModal() {
   const data = await api('/api/flashcards/due?limit=30');
   fcQueue = data.cards;
   fcIndex = 0;
+  fcBien = 0;
   showNextFlashcard();
 }
 function showNextFlashcard() {
   const area = $('fcCardArea');
   $('fcProgress').textContent = fcQueue.length && fcIndex < fcQueue.length ? `${fcIndex + 1} de ${fcQueue.length}` : '';
   if (!fcQueue.length || fcIndex >= fcQueue.length) {
-    area.innerHTML = emptyState({ iconName: 'circle-check', title: fcQueue.length ? '¡Repaso terminado!' : 'Nada que repasar', text: 'No quedan tarjetas pendientes por ahora. Crea más con «pregunta >> respuesta».', compact: true });
+    area.innerHTML = emptyState({ iconName: 'circle-check', title: fcQueue.length ? '¡Repaso terminado!' : 'Nada que repasar', text: (fcQueue.length ? `${fcBien} de ${fcQueue.length} bien o fácil. ` : '') + 'No quedan tarjetas pendientes por ahora. Crea más con «pregunta >> respuesta».', compact: true });
     $('fcGradeButtons').hidden = true;
     $('fcRevealBtn').hidden = true;
+    if (fcQueue.length) window.Fx?.logro(area.querySelector('.icon') || area);
     return;
   }
   fcCurrentCard = fcQueue[fcIndex];
@@ -1802,8 +1805,27 @@ function showNextFlashcard() {
   $('fcRevealBtn').hidden = false;
   $('fcRevealBtn').focus();
 }
+// La cara que se va queda un momento encima (una copia, fuera del foco y del lector de pantalla) y sale sola
+function fcCopia(keyframes, opts) {
+  if (!window.Mov || Mov.reduce()) return false;
+  const area = $('fcCardArea'), copia = area.cloneNode(true);
+  copia.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+  copia.removeAttribute('id');
+  copia.setAttribute('aria-hidden', 'true');
+  copia.inert = true;
+  copia.classList.add('fc-copia');
+  Object.assign(copia.style, { left: `${area.offsetLeft}px`, top: `${area.offsetTop}px`, width: `${area.offsetWidth}px`, height: `${area.offsetHeight}px` });
+  area.after(copia);
+  copia.animate(keyframes, { fill: 'forwards', ...opts }).finished.catch(() => {}).then(() => copia.remove());
+  return true;
+}
 function revealFlashcardAnswer() {
   window.TiempoAuto?.toque('flashcards');
+  window.Sonido?.play('voltear');
+  // Media vuelta: la pregunta gira hasta quedar de canto y la respuesta llega desde el otro lado
+  if (fcCopia([{ transform: 'perspective(1100px) rotateY(0)' }, { transform: 'perspective(1100px) rotateY(-90deg)' }], { duration: 150, easing: 'ease-in' })) {
+    $('fcCardArea').animate([{ transform: 'perspective(1100px) rotateY(90deg)' }, { transform: 'none' }], { duration: 340, delay: 150, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
+  }
   $('fcCardArea').insertAdjacentHTML('beforeend', `<div class="fc-answer">${escapeHtml(fcCurrentCard.answer)}</div>`);
   $('fcRevealBtn').hidden = true;
   $('fcGradeButtons').hidden = false;
@@ -1812,6 +1834,14 @@ function revealFlashcardAnswer() {
 async function gradeFlashcard(quality) {
   window.TiempoAuto?.toque('flashcards');
   const r = await api(`/api/flashcards/${fcCurrentCard.id}/review`, { method: 'POST', body: { quality } });
+  const bien = quality >= 4;
+  if (bien) fcBien++;
+  window.Sonido?.play(bien ? 'acierto' : 'fallo');
+  // Sale hacia la derecha si se sabía y hacia la izquierda si no; la siguiente sube desde detrás
+  const lado = bien ? 1 : -1;
+  if (fcCopia([{ transform: 'none', opacity: 1 }, { transform: `translateX(${lado * 70}%) rotate(${lado * 7}deg)`, opacity: 0 }], { duration: 300, easing: 'cubic-bezier(0.4, 0, 0.7, 0.4)' })) {
+    $('fcCardArea').animate([{ transform: 'scale(0.94)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 340, delay: 60, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
+  }
   if (r?.completado) toast(`«${r.completado.titulo}» hecho: no quedan flashcards pendientes`, { type: 'success', duration: 6000 });
   fcIndex++;
   showNextFlashcard();

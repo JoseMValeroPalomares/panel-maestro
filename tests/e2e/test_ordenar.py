@@ -68,6 +68,7 @@ def test_ordenar_categorias_del_baul(page, server, api):
         return [c for c in _ids(page, "#catOrderList .cat-order-row", "cat") if c.startswith("E2E Cat")]
 
     assert chips() == ["E2E Cat A", "E2E Cat B", "E2E Cat C"]
+    page.click("#catBtn")
     page.click("#catOrderBtn")
     page.wait_for_selector("#catOrderModal[open]")
     page.click("#catOrderList [data-cat='E2E Cat C'] [data-move='-1']")
@@ -93,6 +94,7 @@ def test_ordenar_categorias_del_baul(page, server, api):
     cats = [c for c in api.get("/api/resources/categories").json()["categories"] if c.startswith("E2E Cat")]
     assert cats == ["E2E Cat A", "E2E Cat C", "E2E Cat B"]
     # «Orden alfabético» lo deshace todo
+    page.click("#catBtn")
     page.click("#catOrderBtn")
     page.click("#catOrderReset")
     assert chips() == ["E2E Cat A", "E2E Cat B", "E2E Cat C"]

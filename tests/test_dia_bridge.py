@@ -65,6 +65,31 @@ def test_rutina_de_hoy_en_orden_y_con_lo_marcado(client):
     assert next(x for x in D.leer_rutina()["pasos"] if x["id"] == a)["ok"] is False
 
 
+def test_cada_rutina_es_un_grupo_con_su_titulo():
+    paso = lambda i, t, at=None: {"id": i, "title": t, "at": at, "end": None, "done": False}  # noqa: E731
+    dia = {
+        "rutinas": [
+            {"id": 9, "title": "Regar", "due_time": "12:00", "done": True, "steps": []},
+            {"id": 2, "title": "Tarde", "due_time": "16:00", "done": False, "steps": [paso(21, "Gimnasio")]},
+            {
+                "id": 1,
+                "title": "Mañana",
+                "due_time": "09:30",
+                "done": False,
+                "steps": [paso(12, "Estudiar"), paso(11, "Ducha", "09:30")],
+            },
+        ]
+    }
+    p = D.rutina_payload(dia, "2026-12-22")
+    assert p["titulo"] == "Rutina de hoy"
+    assert p["grupos"] == [{"t": "Mañana", "h": "09:30"}, {"t": "Tarde", "h": "16:00"}, {"t": "Otras"}]
+    assert [(x["id"], x["g"]) for x in p["pasos"]] == [(11, 0), (12, 0), (21, 1), (9, 2)]
+    # con más pasos de los que caben en la placa, no se manda ninguna rutina vacía
+    muchas = {"rutinas": [{**dia["rutinas"][2], "steps": [paso(i, "P") for i in range(20)]}] * 3}
+    p = D.rutina_payload(muchas, "2026-12-22")
+    assert len(p["pasos"]) == D.MAX_PASOS and len(p["grupos"]) == 2 and max(x["g"] for x in p["pasos"]) == 1
+
+
 def test_pomodoro_sync_sale_del_contador(client):
     assert D.leer_pomodoro() == {"type": "pomodoro_sync", "run": "stopped"}
     C.empezar(C.EmpezarIn(titulo="Repasar", pomodoro=C.PomodoroIn(trabajo=50, descanso=10)))

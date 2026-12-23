@@ -22,7 +22,10 @@
     host.style.cssText = 'position:fixed;z-index:2147483647;right:16px;bottom:16px;';
     const root = host.attachShadow({ mode: 'closed' });
     const oscuro = matchMedia('(prefers-color-scheme: dark)').matches;
-    root.innerHTML = `<style>
+    // Sin innerHTML (Firefox lo avisa): la hoja de estilo como texto y la tarjeta nodo a nodo
+    const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
+    const estilo = h('style');
+    estilo.textContent = `
       :host { all: initial; }
       .c { font: 14px/1.4 system-ui, sans-serif; width: 300px; padding: 14px; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.28);
            background: ${oscuro ? '#1e1e2e' : '#ffffff'}; color: ${oscuro ? '#cdd6f4' : '#1f2328'}; border: 1px solid ${oscuro ? '#45475a' : '#d0d7de'};
@@ -38,19 +41,21 @@
       button.si { background: ${oscuro ? '#89b4fa' : '#0969da'}; color: ${oscuro ? '#11111b' : '#ffffff'}; }
       button:focus-visible { outline: 2px solid ${oscuro ? '#89b4fa' : '#0969da'}; outline-offset: 2px; }
       label { display: flex; gap: 6px; align-items: center; font-size: 12px; margin-top: 10px; cursor: pointer; }
-    </style>
-    <div class="c" role="dialog" aria-label="Tiempo automático del Panel">
-      <p>¿Cuento este rato en <strong></strong> como <strong></strong>?</p>
-      <p class="s">Panel · tiempo automático. Si dices que sí, cuenta mientras sigas aquí.</p>
-      <div class="b"><button type="button" class="si">Sí, cuenta</button><button type="button" class="no">No</button></div>
-      <label><input type="checkbox" class="sm"> No volver a preguntar en esta web</label>
-    </div>`;
-    const [w, e] = root.querySelectorAll('strong');
-    w.textContent = web;
-    e.textContent = String(etiqueta || 'estudio').toLowerCase();
-    const siempre = () => root.querySelector('.sm').checked;
-    root.querySelector('.si').addEventListener('click', () => responder(true, siempre()));
-    root.querySelector('.no').addEventListener('click', () => responder(false, siempre()));
+    `;
+    const sm = h('input', { type: 'checkbox', className: 'sm' });
+    const si = h('button', { type: 'button', className: 'si' }, 'Sí, cuenta');
+    const no = h('button', { type: 'button', className: 'no' }, 'No');
+    const card = h('div', { className: 'c' },
+      h('p', {}, '¿Cuento este rato en ', h('strong', {}, String(web || '')), ' como ', h('strong', {}, String(etiqueta || 'estudio')), '?'),
+      h('p', { className: 's' }, 'Panel · tiempo automático. Si dices que sí, cuenta mientras sigas aquí.'),
+      h('div', { className: 'b' }, si, no),
+      h('label', {}, sm, ' No volver a preguntar en esta web'));
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', 'Tiempo automático del Panel');
+    root.append(estilo, card);
+    const siempre = () => sm.checked;
+    si.addEventListener('click', () => responder(true, siempre()));
+    no.addEventListener('click', () => responder(false, siempre()));
     root.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrar(); });
     document.documentElement.appendChild(host);
   }

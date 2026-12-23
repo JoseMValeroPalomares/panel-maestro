@@ -46,8 +46,9 @@
     current = { dlg, id, opts, editing: false };
     paint();
     wireAllDialogs?.();
-    openModal(dlg, { focus: '[data-close]', onClose: () => { keepWork(dlg, id); dlg.remove(); document.removeEventListener('items:changed', onItems); if (current?.dlg === dlg) current = null; opts.onChange?.(); } });
+    openModal(dlg, { focus: '[data-close]', onClose: () => { keepWork(dlg, id); dlg.remove(); document.removeEventListener('items:changed', onItems); document.removeEventListener('hojas:vinculos', onItems); if (current?.dlg === dlg) current = null; opts.onChange?.(); } });
     document.addEventListener('items:changed', onItems);
+    document.addEventListener('hojas:vinculos', onItems);  // el chip de la hoja (hoja-vinculos.js)
     if (drafts.has(id)) dlg.querySelector('#pfComIn').value = drafts.get(id);
     loadExtras();
   }
@@ -120,6 +121,17 @@
             <input id="pfStepIn" class="input input-sm" maxlength="2000" placeholder="Añadir una subtarea…"><button type="submit" class="btn btn-sm">${icon('plus', 'icon-sm')}<span class="sr-only">Añadir</span></button></form>
         </section>
 
+        ${window.HojaVinculos && it.type === 'tarea' ? (() => {
+          const vs = HojaVinculos.de(id);
+          return `<section class="pf-sec" aria-labelledby="pfHojaH">
+          <div class="pf-sec-head"><h3 id="pfHojaH">${icon('sheet', 'icon-sm')}Hoja de cálculo</h3><span class="grow"></span>
+            <button type="button" class="btn btn-ghost btn-sm" data-vincular>${icon('link', 'icon-sm')}${vs.length ? 'Otra celda' : 'Vincular'}</button></div>
+          ${vs.length ? `<div class="pf-hojas">${HojaVinculos.chips(it)}</div>
+            <p class="tiny muted">${vs.map((v) => `${esc(v.hoja)} ${esc(v.rango)}: ${esc(HojaVinculos.accionTexto(v))}`).join(' · ')}. Al volver a pendiente se deshace.</p>`
+            : '<p class="muted small">Al completarla puede marcar una casilla, sumar o restar en una celda o escribir un valor en una hoja de cálculo.</p>'}
+        </section>`;
+        })() : ''}
+
         <section class="pf-sec" aria-labelledby="pfAdjH">
           <div class="pf-sec-head"><h3 id="pfAdjH">${icon('paperclip', 'icon-sm')}Adjuntos</h3><span class="tiny tabular muted" data-adj-count></span></div>
           <div class="pf-adj" id="pfAdj"><span class="skeleton skeleton-line"></span></div>
@@ -178,6 +190,7 @@
       cb.addEventListener('change', () => upd({ details: toggleCheck(Items.get(id).details, i) }));
     });
     dlg.querySelector('[data-edit-desc]').addEventListener('click', editDesc);
+    dlg.querySelector('[data-vincular]')?.addEventListener('click', () => HojaVinculos.dialogo({ item: Items.get(id), proyecto_id: Items.get(id)?.proyecto_id }));
     dlg.querySelector('[data-add-check]').addEventListener('submit', (e) => {
       e.preventDefault();
       const input = e.currentTarget.querySelector('input'), t = input.value.trim();

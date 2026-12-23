@@ -51,7 +51,13 @@ def _meals_today(d: date) -> dict | None:
                 "franja": k,
                 "nombre": nombres.get(k, k),
                 "platos": [
-                    {"nombre": p["nombre"], "gramos": p["gramos"], "rol": p.get("rol"), "kcal": p["macros"]["kcal"]}
+                    {
+                        "id": p["meal_id"],
+                        "nombre": p["nombre"],
+                        "gramos": p["gramos"],
+                        "rol": p.get("rol"),
+                        "kcal": p["macros"]["kcal"],
+                    }
                     for p in v["platos"]
                 ],
                 "kcal": v["total"]["kcal"],

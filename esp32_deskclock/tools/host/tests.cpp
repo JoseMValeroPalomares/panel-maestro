@@ -13,11 +13,13 @@
 #include "../../src/model/media.h"
 #include "../../src/model/notes.h"
 #include "../../src/model/pomodoro.h"
+#include "../../src/model/registro.h"
 #include "../../src/model/rutina.h"
 #include "../../src/ui/ui.h"
 #include "../../src/ui/ui_internal.h"
 #include "host.h"
 #include "host_canvas.h"
+#include "registro_ejemplo.h"
 
 static int failures = 0, checks = 0;
 #define CHECK(cond)                                                       \
@@ -170,6 +172,13 @@ static void testCalendar() {
   CHECK(readFile("/eventos.json").find("Examen de Física") != std::string::npos);
   calendar::load();
   CHECK(calendar::count() == 1);
+  // Las horas que manda el panel: se guardan, ordenan el día y lo ya acabado deja de ser «lo próximo»
+  send(R"({"type":"calendar_sync_full","events":[{"uid":"t","date":"2026-10-19","title":"Tarde","type":"evento","time":"17:00","end":"18:00"},
+    {"uid":"m","date":"2026-10-19","title":"Clase","type":"evento","time":"09:00","end":"10:00"},{"uid":"d","date":"2026-10-20","title":"Todo el día","type":"evento"}]})");
+  calendar::load();
+  CHECK(calendar::count() == 3 && calendar::at(0).start == 9 * 60 && calendar::at(2).start == calendar::NO_TIME);
+  CHECK(calendar::firstFrom(todayDays(), 9 * 60 + 30) == 0 && calendar::firstFrom(todayDays(), 11 * 60) == 1);
+  CHECK(calendar::firstFrom(todayDays(), 19 * 60) == 2);
   // Archivo corrupto: se aparta, no se pisa
   writeRaw("/eventos.json", "{roto");
   calendar::load();
@@ -203,6 +212,27 @@ static void testRutina() {
   static Scene sc;
   sc.reset(0); ui::build(sc);
   CHECK(!sc.full());
+  // Varias rutinas: cada una con su título, y las horas de la rutina cuando los pasos no las tienen
+  send(R"({"type":"rutina_dia","fecha":"2026-12-16","titulo":"Rutina de hoy","grupos":[{"t":"Mañana","h":"09:30"},{"t":"Tarde","h":"16:00"},{"t":"Noche","h":"23:00"}],
+    "pasos":[{"id":1,"t":"Estudiar","ok":true,"g":0},{"id":2,"t":"Repasar","ok":false,"g":0},{"id":3,"t":"Gimnasio","ok":false,"g":1},
+    {"id":4,"t":"Leer","ok":false,"g":1},{"id":5,"t":"Meditar","ok":false,"g":2},{"id":6,"t":"Dormir","ok":false,"g":9}]})");
+  CHECK(rutina::groupCount() == 3 && strcmp(rutina::group(1).title, "Tarde") == 0 && rutina::at(3).group == 1);
+  CHECK(rutina::at(5).group == 2);  // un índice que no existe se queda con los anteriores
+  CHECK(rutina::current(10 * 60) == 1 && rutina::current(17 * 60) == 2 && rutina::current(9 * 60) == -1);
+  CHECK(rutina::next(10 * 60) == 2 && rutina::startOf(2) == 16 * 60 && rutina::startOf(3) == rutina::NO_TIME);
+  int done = 0;
+  CHECK(rutina::groupSteps(0, &done) == 2 && done == 1);
+  CHECK(ui::stepsGrouped() && ui::stepY(2) - ui::stepY(1) == ui::STEP_H + ui::GROUP_H + ui::GROUP_GAP);
+  ui::st.rutSel = 0; ui::st.rutScroll = 0;
+  for (int i = 0; i < 5; i++) {  // el elegido siempre se ve entero, y el primero de cada rutina con su título
+    ui::key(ui::K_DOWN);
+    const int y = ui::stepY(ui::st.rutSel) - ui::st.rutScroll;
+    CHECK(y >= 0 && y + ui::STEP_H <= ui::STEPS_VIEW);
+    sc.reset(0); ui::build(sc);
+    CHECK(!sc.full());
+  }
+  for (int i = 0; i < 5; i++) ui::key(ui::K_UP);
+  CHECK(ui::st.rutSel == 0 && ui::st.rutScroll == 0);
   // Al día siguiente la de ayer ya no vale y no se marca nada
   setDate(2026, 12, 17, 9, 0);
   CHECK(!rutina::forToday());
@@ -212,6 +242,158 @@ static void testRutina() {
   // Los mensajes de las antiguas listas se ignoran sin error
   send(R"({"type":"checklist_get_categories"})");
   CHECK(host::sent.empty());
+}
+
+// Tecla 9: el registro del día. Los campos los manda el panel; se devuelve solo lo tocado
+static int fieldAt(const char* key) {
+  for (int i = 0; i < registro::count(); i++)
+    if (!strcmp(registro::at(i).key, key)) return i;
+  return -1;
+}
+static std::string shownValue(const char* key) {
+  char v[48] = "?";
+  if (fieldAt(key) >= 0) registro::valueText(registro::at(fieldAt(key)), v, sizeof v);
+  return v;
+}
+
+static void testRegistro() {
+  freshSd("registro");
+  setDate(2026, 10, 19, 21, 30);
+  static HostCanvas canvas;
+  ui::begin(&canvas);
+  ui::goTo(ui::CALENDAR);
+  host::sent.clear();
+  ui::key(ui::K_9);
+  CHECK(ui::current() == ui::REGISTRO && registro::state() == registro::LOADING && sentHas("registro_pedir"));
+  ui::key(ui::K_OK);  // sin campos no se guarda nada
+  CHECK(!sentHas("registro_guardar"));
+  host::sent.clear();
+  host::ms += registro::RETRY_MS + 1;
+  ui::tick();
+  CHECK(sentHas("registro_pedir") && registro::unanswered());  // sin respuesta, se vuelve a pedir
+  send(REGISTRO_DIA);
+  CHECK(registro::state() == registro::READY && !registro::dirty() && !strcmp(registro::at(0).key, "acostarse"));
+  CHECK(shownValue("acostarse") == "23:40" && shownValue("activacion") == "Parcial" && shownValue("energia") == "—");
+  CHECK(shownValue("b0.minutos") == "100 min" && fieldAt("nuevo.minutos") < 0 && fieldAt("dopamina_hora") < 0);
+
+  // Flechas: horas de cinco en cinco (pasando la medianoche), a saltos si se mantiene, y vacío por debajo del mínimo
+  ui::key(ui::K_RIGHT);
+  CHECK(shownValue("acostarse") == "23:45" && registro::dirty());
+  for (int i = 0; i < 6; i++) registro::change(0, 1);
+  CHECK(shownValue("acostarse") == "00:15");
+  ui::key(ui::K_LEFT);
+  for (int i = 0; i < 40; i++) ui::key(ui::K_LEFT, true);
+  CHECK(shownValue("acostarse") == "20:00");  // manteniendo se queda en el mínimo
+  host::ms += 1000;
+  ui::key(ui::K_LEFT);
+  CHECK(shownValue("acostarse") == "—");
+  host::ms += 1000;
+  ui::key(ui::K_RIGHT);
+  CHECK(shownValue("acostarse") == "23:30");  // y desde vacío empieza por lo normal
+  // Deprisa (o manteniendo): tres de 5 min y luego de 30 en 30, en punto o a y media. Despacio, siempre de 5 en 5
+  const auto press = [&](ui::Key k, int times, int gap, bool hold) {
+    host::ms += 1000;
+    for (int i = 0; i < times; i++) { ui::key(k, hold && i); host::ms += gap; }
+  };
+  press(ui::K_RIGHT, 5, 200, false);
+  CHECK(shownValue("acostarse") == "00:30");  // 23:35, :40, :45, 0:00, 0:30
+  press(ui::K_LEFT, 5, 140, true);
+  CHECK(shownValue("acostarse") == "23:30");  // 0:25, :20, :15, 0:00, 23:30
+  press(ui::K_RIGHT, 5, 500, false);
+  CHECK(shownValue("acostarse") == "23:55");
+  press(ui::K_LEFT, 5, 500, false);
+  press(ui::K_LEFT, 30, 200, false);
+  CHECK(shownValue("acostarse") == "20:00");  // deprisa tampoco se vacía sin querer
+  host::ms += 1000;
+  ui::key(ui::K_LEFT);
+  host::ms += 1000;
+  ui::key(ui::K_RIGHT);
+  const int coffee = fieldAt("primer_cafe");
+  while (registro::at(coffee).value > registro::at(coffee).min) registro::change(coffee, -1, true, true);
+  registro::change(coffee, -1);
+  CHECK(shownValue("primer_cafe") == "No tomé");
+  // Un campo obligatorio no se vacía
+  registro::change(fieldAt("siesta"), -1);
+  CHECK(shownValue("siesta") == "Ninguna");
+
+  // Lo que depende de otro campo sale y se esconde con él
+  const int all = registro::count();
+  registro::change(fieldAt("entreno"), 1);  // Sí → No
+  CHECK(fieldAt("entreno_fin") < 0 && registro::count() == all - 3);
+  registro::change(fieldAt("entreno"), -1);
+  CHECK(registro::count() == all);
+  registro::change(fieldAt("nuevo.asignatura"), 1);
+  CHECK(fieldAt("nuevo.estado") > 0 && registro::count() == all + 5);
+
+  // Recorrer la lista: lo elegido siempre a la vista y la escena cabe
+  static Scene sc;
+  ui::st.regSel = 0; ui::st.regScroll = 0;
+  for (int i = 0; i < registro::count(); i++) {
+    const int y = ui::fieldY(ui::st.regSel) - ui::st.regScroll;
+    CHECK(y >= 0 && y + ui::STEP_H <= ui::STEPS_VIEW);
+    host::ms += 700;
+    sc.reset(0); ui::build(sc);
+    CHECK(!sc.full());
+    ui::key(ui::K_DOWN);
+  }
+  CHECK(ui::st.regSel == 0);  // del último al primero, y al revés
+  ui::key(ui::K_UP);
+  CHECK(ui::st.regSel == registro::count() - 1);
+
+  // Salir sin guardar lo conserva; el 9 lo retoma sin volver a pedirlo
+  ui::key(ui::K_BACK);
+  CHECK(ui::current() == ui::CALENDAR && registro::dirty());
+  host::sent.clear();
+  ui::key(ui::K_9);
+  CHECK(!sentHas("registro_pedir") && shownValue("primer_cafe") == "No tomé");
+  send(REGISTRO_DIA);  // y una respuesta tardía no lo pisa
+  CHECK(shownValue("primer_cafe") == "No tomé");
+
+  // OK guarda solo lo tocado
+  host::sent.clear();
+  ui::key(ui::K_OK);
+  CHECK(registro::state() == registro::SAVING && sentHas(R"("type":"registro_guardar","fecha":"2026-10-19")"));
+  CHECK(sentHas(R"("acostarse":"23:30")") && sentHas(R"("primer_cafe":null)") && sentHas(R"("entreno":"1")"));
+  CHECK(sentHas(R"("nuevo.asignatura":)") && !sentHas("despertar") && !sentHas("energia"));
+  const size_t once = host::sent.size();
+  ui::key(ui::K_OK);
+  ui::key(ui::K_RIGHT);
+  CHECK(host::sent.size() == once);  // mientras guarda, ni otra vez ni cambios
+  // El panel lo rechaza, o no contesta: no se pierde nada
+  send(R"({"type":"registro_guardado","ok":false,"error":"Respuesta no válida"})");
+  ui::tick();
+  CHECK(ui::current() == ui::REGISTRO && registro::dirty() && !strcmp(ui::st.toast, "Respuesta no válida"));
+  ui::key(ui::K_OK);
+  host::ms += registro::SAVE_MS + 1;
+  ui::tick();
+  CHECK(registro::state() == registro::READY && registro::dirty() && strstr(ui::st.toast, "sin guardar"));
+  ui::key(ui::K_OK);
+  send(R"({"type":"registro_guardado","ok":true,"alertas":2})");
+  ui::tick();
+  CHECK(ui::current() == ui::CALENDAR && !registro::dirty() && !strcmp(ui::st.toast, "Día guardado · 2 alertas"));
+
+  // Un borrador de ayer ya no vale… salvo de madrugada
+  ui::key(ui::K_9);
+  send(REGISTRO_DIA);
+  ui::key(ui::K_RIGHT);
+  ui::key(ui::K_BACK);
+  setDate(2026, 10, 20, 1, 0);
+  ui::key(ui::K_9);
+  CHECK(registro::state() == registro::READY && registro::dirty());
+  ui::key(ui::K_BACK);
+  setDate(2026, 10, 20, 9, 0);
+  ui::key(ui::K_9);
+  CHECK(registro::state() == registro::LOADING && !registro::dirty());
+
+  // Mensajes raros: ni se rompe ni enseña campos sin sentido
+  send(R"({"type":"registro_dia","fecha":"ayer"})");
+  CHECK(registro::state() == registro::LOADING);
+  send(R"({"type":"registro_dia","fecha":"2026-10-20","listas":{"a":[["1","Uno"]]},"campos":[{"k":"x","l":"a"},{"k":"y","l":"no"},
+    {"k":"z","c":"num","min":3,"max":1},{"c":"num","min":0,"max":9},{"k":"w","t":"Vale","c":"num","min":0,"max":9,"v":99,"s":7}]})");
+  CHECK(registro::count() == 1 && registro::at(0).value == 9 && registro::at(0).section == 0);
+  sc.reset(0); ui::build(sc);
+  ui::goTo(ui::CLOCK);
+  ui::st.toastUntil = 0;
 }
 
 static void testPomodoro() {
@@ -369,7 +551,7 @@ static void testNotes() {
   CHECK(ui::current() == ui::POMODORO);
 }
 
-// Interruptor del repaso automático (desde la web): se guarda y la nota espera al 9
+// Interruptor del repaso automático (desde la web): se guarda y la nota espera a * en el reloj
 static void testReviewToggle() {
   freshSd("review-toggle");
   static HostCanvas canvas;
@@ -381,7 +563,7 @@ static void testReviewToggle() {
   send(R"({"type":"review_note","note_id":"n9","title":"T","category":"C","snippet":"S"})");
   ui::tick();
   CHECK(ui::st.modal == ui::M_NONE && review::pending());
-  ui::key(ui::K_9);
+  ui::key(ui::K_BACK);
   CHECK(ui::st.modal == ui::M_REVIEW);
   ui::key(ui::K_BACK);
   ui::begin(&canvas);  // tras reiniciar sigue desactivado
@@ -401,21 +583,38 @@ static void testPartialRedraw() {
   setDate(2026, 10, 19, 18, 45);
   static HostCanvas canvas;
   ui::begin(&canvas);
+  send(R"({"type":"pomodoro_sync","run":"stopped"})");  // sin una cuenta atrás de otra prueba
+  ui::st.toastUntil = 0;  // ni un aviso
   ui::goTo(ui::CLOCK);
-  host::ms += 1000;
   ui::invalidate();
-  ui::tick();
+  auto play = [&](int ms) { for (int t = 0; t < ms; t += 16) { host::ms += 16; ui::tick(); } };
+  play(3000);
   canvas.pixels = 0;
   host::localTime.tm_min = 46;
-  host::ms += 1000;
-  ui::key(ui::K_9);  // fuerza fotograma (no hay nota: no hace nada más)
+  host::ms += 300;
   ui::tick();
-  CHECK(canvas.pixels > 0 && canvas.pixels < SCREEN_WIDTH * SCREEN_HEIGHT / 2);
+  CHECK(canvas.pixels < SCREEN_WIDTH * SCREEN_HEIGHT / 2);  // solo la cifra que rueda
+  play(3000);
   canvas.pixels = 0;
-  host::ms += 1000;
-  ui::key(ui::K_9);
-  ui::tick();
-  CHECK(canvas.pixels == 0);  // nada ha cambiado: nada se pinta
+  play(2000);
+  CHECK(canvas.pixels == 0 && !ui::busy());  // acabada la animación, en reposo no se pinta nada
+  // Lo repintado por partes es idéntico a pintarlo todo de una vez, también tras deslizar en los dos sentidos
+  auto same = [&]() {
+    static HostCanvas whole;
+    ui::shown().render(whole, Rect{0, 0, SCREEN_WIDTH, SCREEN_HEIGHT});
+    return canvas.scrolled == 0 && !memcmp(whole.fb, canvas.fb, sizeof whole.fb);
+  };
+  CHECK(same());
+  for (const ui::Key k : {ui::K_2, ui::K_DOWN, ui::K_RIGHT, ui::K_OK, ui::K_RIGHT, ui::K_BACK, ui::K_3, ui::K_4, ui::K_5,
+                          ui::K_OK, ui::K_BACK, ui::K_1}) {
+    ui::key(k);
+    play(90);  // a mitad de la animación
+    play(1500);
+    CHECK(same());
+  }
+  // Otra tecla con la pantalla a medio entrar: la primera se termina y la segunda también llega
+  ui::key(ui::K_2); play(60); CHECK(ui::sliding() && canvas.scrolled != 0);
+  ui::key(ui::K_3); play(1500); CHECK(same() && ui::current() == ui::RUTINA);
 }
 
 static void testProtocolRobust() {
@@ -568,6 +767,7 @@ int main() {
   testStorage();
   testCalendar();
   testRutina();
+  testRegistro();
   testPomodoro();
   testPomodoroSync();
   testReview();

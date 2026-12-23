@@ -9,6 +9,10 @@
 namespace notes {
 
 static Entry* entries = nullptr;  // en el montón: solo ocupa memoria si se usa la pantalla
+// Los textos van seguidos en bloques de 2 KB que no se mueven (huecos fijos por nota gastaban 30 KB; así son unos 10)
+static constexpr int BLOCK = 2048, MAX_BLOCKS = 20;
+static char* blocks[MAX_BLOCKS];
+static int blockN = 0, blockUsed = 0;
 static int n = 0;
 static State listSt = EMPTY;
 static uint32_t listAskedMs = 0;
@@ -27,6 +31,30 @@ static void sendJson(JsonDocument& doc) {
   if (len < sizeof buf) netBroadcast(buf, len);
 }
 
+// Copia de un texto en los bloques (recortado a maxLen bytes); nullptr si no queda memoria
+static const char* keep(const char* text, size_t maxLen) {
+  char tmp[96];
+  copyStr(tmp, text, maxLen + 1 < sizeof tmp ? maxLen + 1 : sizeof tmp);
+  const int need = (int)strlen(tmp) + 1;
+  if (!blockN || blockUsed + need > BLOCK) {
+    if (blockN >= MAX_BLOCKS) return nullptr;
+    if (!blocks[blockN] && !(blocks[blockN] = (char*)malloc(BLOCK))) return nullptr;
+    blockN++;
+    blockUsed = 0;
+  }
+  char* at = blocks[blockN - 1] + blockUsed;
+  memcpy(at, tmp, need);
+  blockUsed += need;
+  return at;
+}
+
+// Las categorías se repiten mucho: se comparte la copia
+static const char* keepCategory(const char* text) {
+  for (int i = n - 1; i >= 0; i--)
+    if (!strncmp(entries[i].category, text, 47) && strlen(entries[i].category) <= 47) return entries[i].category;
+  return keep(text, 47);
+}
+
 void requestList() {
   if (listSt == LOADING && nowMs() - listAskedMs < RETRY_MS) return;
   JsonDocument doc;
@@ -39,7 +67,7 @@ void requestList() {
 // La lista llega por partes (part 0..parts-1, de ~2 KB): entera eran 15 KB de JSON y la placa no tenía memoria para
 // analizarla (la descartaba en silencio y, con poca memoria libre, acababa en pánico). La parte 0 empieza la lista,
 // las demás añaden, y solo la última la da por buena. Sin «part» (panel antiguo) es una lista entera, como antes.
-static char keepId[sizeof(Entry::id)] = "";
+static char keepId[80] = "";
 static int nextPart = 0;
 
 void receiveList(JsonArrayConst arr, int part, int parts) {
@@ -51,6 +79,7 @@ void receiveList(JsonArrayConst arr, int part, int parts) {
     keepId[0] = 0;
     if (current >= 0 && current < n) copyStr(keepId, entries[current].id, sizeof keepId);
     n = 0;
+    blockN = blockUsed = 0;  // se reutilizan los bloques
     if (parts > 1) listSt = LOADING;  // las partes llegan seguidas: «cargando» solo un instante
   } else if (part != nextPart) {
     if (listSt != LOADING) return;  // una parte suelta con la lista ya completa: nada que hacer
@@ -64,10 +93,9 @@ void receiveList(JsonArrayConst arr, int part, int parts) {
     if (n >= MAX_NOTES) break;
     const char* id = o["id"] | "";
     if (!*id) continue;
-    copyStr(entries[n].id, id, sizeof entries[n].id);
-    copyStr(entries[n].title, o["title"] | "(sin título)", sizeof entries[n].title);
-    copyStr(entries[n].category, o["category"] | "", sizeof entries[n].category);
-    n++;
+    const Entry e = {keep(id, 79), keep(o["title"] | "(sin título)", 71), keepCategory(o["category"] | "")};
+    if (!e.id || !e.title || !e.category) { logf("notas: sin memoria; la lista se queda en %d", n); break; }
+    entries[n++] = e;
   }
   if (part < parts - 1) return;  // faltan partes: sigue «cargando»
   nextPart = 0;

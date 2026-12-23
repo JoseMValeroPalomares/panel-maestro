@@ -80,8 +80,23 @@ def build_sprite() -> None:
     print(f"Sprite: {len(symbols)} iconos en EXTENSION PANEL/icons.svg")
 
 
+# Lo que addons.mozilla.org rechaza al validar («"/description" must NOT have more than 250 characters»)
+AMO_LIMITES = {"name": 50, "description": 250}
+
+
+def comprobar_manifest(manifest: dict) -> list[str]:
+    return [
+        f"{clave}: {len(manifest.get(clave) or '')} caracteres (AMO admite {maximo})"
+        for clave, maximo in AMO_LIMITES.items()
+        if len(manifest.get(clave) or "") > maximo
+    ]
+
+
 def build_xpi() -> Path:
-    version = json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))["version"]
+    manifest = json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))
+    if fallos := comprobar_manifest(manifest):
+        raise SystemExit("manifest.json no pasaría la validación de AMO:\n  " + "\n  ".join(fallos))
+    version = manifest["version"]
     out = ROOT / "dist" / f"panel-firefox-{version}.xpi"
     out.parent.mkdir(exist_ok=True)
     files = sorted(

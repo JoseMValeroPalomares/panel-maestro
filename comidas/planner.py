@@ -39,6 +39,7 @@ from .core import (
 from .database import get_db
 from .generador import _build_meal_catalog, _build_week_state, _gramos_racion_para_objetivo
 from .plan import _plan_state, add_plato_to_slot
+from .plan_deshacer import guardar
 
 router = APIRouter(prefix="/api")
 ROL_RE = r"^(primero|segundo|guarnicion|postre|bebida|unico)$"
@@ -472,8 +473,9 @@ def apply_template(tid: int, data: ApplyIn):
             for i in json.loads(row["items"] or "[]")
             if conn.execute("SELECT 1 FROM meals WHERE id=?", (i["meal_id"],)).fetchone()
         ]
+        plan_id = _slot_id(conn, data.semana, data.dia, data.franja)
+        deshacer = guardar(conn, [plan_id])
         if data.reemplazar:
-            plan_id = _slot_id(conn, data.semana, data.dia, data.franja)
             conn.execute("DELETE FROM plan_items WHERE plan_id=?", (plan_id,))
             conn.execute("UPDATE weekly_plan SET meal_id=NULL, gramos_racion=NULL, rol=NULL WHERE id=?", (plan_id,))
     for i in items:
@@ -487,7 +489,7 @@ def apply_template(tid: int, data: ApplyIn):
                 rol=i.get("rol"),
             )
         )
-    return {"status": "success", "platos": len(items)}
+    return {"status": "success", "platos": len(items), **deshacer}
 
 
 # ─────────────────────────────────────────────

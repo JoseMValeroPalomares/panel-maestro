@@ -1,69 +1,84 @@
 {% extends "_layout.html" %}
 {% block head %}<link rel="stylesheet" href="{{ asset('/comidas/css/comidas.css') }}">{% endblock %}
+{% block body_class %}page-comidas{% endblock %}
 {% block title_icon %}{{ icon('utensils-crossed') }}{% endblock %}
+{% block subtitle %}<span id="cmSub" aria-live="polite"></span>{% endblock %}
+{% block toolbar %}
+<div class="segmented cm-tabs" role="tablist" aria-label="Secciones de Comidas">
+  <button type="button" role="tab" id="cmTab-plan" aria-controls="tab-plan" data-tab="plan" aria-selected="true">Plan</button>
+  <button type="button" role="tab" id="cmTab-platos" aria-controls="tab-platos" data-tab="platos" aria-selected="false" tabindex="-1">Platos</button>
+  <button type="button" role="tab" id="cmTab-compra" aria-controls="tab-compra" data-tab="compra" aria-selected="false" tabindex="-1">Compra</button>
+  <button type="button" role="tab" id="cmTab-ingredientes" aria-controls="tab-ingredientes" data-tab="ingredientes" aria-selected="false" tabindex="-1"><span class="cm-largo">Ingredientes</span><span class="cm-corto" aria-hidden="true">Ingred.</span></button>
+  <button type="button" role="tab" id="cmTab-objetivos" aria-controls="tab-objetivos" data-tab="objetivos" aria-selected="false" tabindex="-1"><span class="cm-largo">Objetivos</span><span class="cm-corto" aria-hidden="true">Objet.</span></button>
+</div>
+{% endblock %}
 {% block actions %}
-<div class="segmented tabs-seg hide-mobile" role="tablist" aria-label="Secciones de Comidas">
-  <button type="button" role="tab" data-tab="plan" aria-selected="true">Plan</button>
-  <button type="button" role="tab" data-tab="platos" aria-selected="false">Platos</button>
-  <button type="button" role="tab" data-tab="compra" aria-selected="false">Compra</button>
-  <button type="button" role="tab" data-tab="ingredientes" aria-selected="false">Ingredientes</button>
-  <button type="button" role="tab" data-tab="objetivos" aria-selected="false">Objetivos</button>
+{# Las acciones de cada pestaña: solo se ven las de la abierta (switchTab) #}
+<div class="cm-acc" data-acc="plan">
+  <div class="cal-nav">
+    <button type="button" class="btn btn-ghost btn-icon" data-call="changeWeek" data-args='[-7]' aria-label="Semana anterior">{{ icon('chevron-left') }}</button>
+    <button type="button" class="btn btn-sm tabular" id="weekLabel" data-call="goThisWeek">Esta semana</button>
+    <button type="button" class="btn btn-ghost btn-icon" data-call="changeWeek" data-args='[7]' aria-label="Semana siguiente">{{ icon('chevron-right') }}</button>
+  </div>
+  <div class="segmented hide-mobile" role="group" aria-label="Vista del plan (R)">
+    <button type="button" data-plan-vista="semana" aria-pressed="true" title="Semana (R)">{{ icon('calendar-range', 'icon-sm') }}<span class="cm-largo">Semana</span></button>
+    <button type="button" data-plan-vista="dia" aria-pressed="false" title="Día (R)">{{ icon('calendar', 'icon-sm') }}<span class="cm-largo">Día</span></button>
+  </div>
+  <button type="button" class="btn btn-ghost btn-icon" data-call="openPlanMenu" data-args='["$el"]' aria-label="Más acciones del plan" title="Generar, compra, comidas a la vista…" aria-haspopup="menu">{{ icon('ellipsis') }}</button>
+  <button type="button" class="btn btn-primary btn-sm" id="btnPlanTexto" data-call="openPlanTexto" aria-label="Escribir la semana" title="Escribe lo que se come y se cena de martes a lunes, como se decide en casa">{{ icon('notebook-pen', 'icon-sm') }}<span class="hide-mobile">Escribir<span class="cm-largo"> la semana</span></span></button>
+</div>
+<div class="cm-acc" data-acc="platos" hidden>
+  <button type="button" class="btn btn-ghost btn-sm" id="mealSort" aria-haspopup="menu" title="Ordenar los platos">{{ icon('arrow-up-down', 'icon-sm') }}<span class="hide-mobile" id="mealSortLabel">Ordenar</span><span class="sr-only show-mobile">Ordenar</span></button>
+  <div class="segmented" role="group" aria-label="Vista de los platos (R)">
+    <button type="button" data-meal-vista="cuadricula" aria-pressed="true" aria-label="Cuadrícula" title="Cuadrícula (R)">{{ icon('layout-grid', 'icon-sm') }}</button>
+    <button type="button" data-meal-vista="lista" aria-pressed="false" aria-label="Lista" title="Lista (R)">{{ icon('layout-list', 'icon-sm') }}</button>
+  </div>
+  <button type="button" class="btn btn-primary btn-sm" id="qmOpen" data-call="openQuickMeal" aria-label="Nuevo plato" title="Nuevo plato (C)">{{ icon('plus', 'icon-sm') }}<span class="hide-mobile">Nuevo plato</span></button>
+</div>
+<div class="cm-acc" data-acc="compra" hidden>
+  <button type="button" class="btn btn-ghost btn-icon" data-call="openShopMenu" data-args='["$el"]' aria-label="Más acciones de la lista" aria-haspopup="menu">{{ icon('ellipsis') }}</button>
+  <button type="button" class="btn btn-primary btn-sm" data-call="generateWeekShoppingList" aria-label="Añadir lo del plan de la semana" title="Añade los ingredientes del plan de la semana que se ve en «Plan»; repetirlo no duplica">{{ icon('calendar-days', 'icon-sm') }}<span>Desde el plan</span></button>
+</div>
+<div class="cm-acc" data-acc="ingredientes" hidden>
+  <button type="button" class="btn btn-primary btn-sm" id="qiOpen" data-call="openQuickIngredient" aria-label="Nuevo ingrediente" title="Nuevo ingrediente (C)">{{ icon('plus', 'icon-sm') }}<span class="hide-mobile">Nuevo ingrediente</span></button>
 </div>
 {% endblock %}
 {% block content %}
-<div class="segmented tabs-seg tabs-mobile show-mobile" role="tablist" aria-label="Secciones de Comidas">
-  <button type="button" role="tab" data-tab="plan" aria-selected="true">Plan</button>
-  <button type="button" role="tab" data-tab="platos" aria-selected="false">Platos</button>
-  <button type="button" role="tab" data-tab="compra" aria-selected="false">Compra</button>
-  <button type="button" role="tab" data-tab="ingredientes" aria-selected="false">Ingredientes</button>
-  <button type="button" role="tab" data-tab="objetivos" aria-selected="false">Objetivos</button>
-</div>
-
+<div class="cm">
 <!-- ═════════ PLAN ═════════ -->
-<section id="tab-plan" class="tab-panel" role="tabpanel" aria-label="Plan semanal">
-  <div class="plan-toolbar">
-    <div class="week-nav">
-      <button type="button" class="btn btn-ghost btn-icon" data-call="changeWeek" data-args='[-7]' aria-label="Semana anterior">{{ icon('chevron-left') }}</button>
-      <h2 id="weekLabel" class="week-label tabular"></h2>
-      <button type="button" class="btn btn-ghost btn-icon" data-call="changeWeek" data-args='[7]' aria-label="Semana siguiente">{{ icon('chevron-right') }}</button>
-      <button type="button" class="btn btn-sm" id="btnThisWeek" data-call="goThisWeek">Hoy</button>
-    </div>
-    <span class="grow"></span>
-    <div class="segmented" role="group" aria-label="Comidas al día">
-      <button type="button" data-mode="4" aria-pressed="true">Todas</button>
-      <button type="button" data-mode="2" aria-pressed="false">Comida y cena</button>
-    </div>
-    <button type="button" class="btn" id="btnPlanTexto" data-call="openPlanTexto" aria-label="Escribir la semana" title="Escribe lo que se come y se cena de martes a lunes, como se decide en casa">{{ icon('notebook-pen') }}<span>Escribir la semana</span></button>
-    <button type="button" class="btn btn-tinted" id="btnGenerate" aria-label="Generar semana" data-call="generateWeek">{{ icon('wand-sparkles') }}<span>Generar semana</span></button>
-    <button type="button" class="btn btn-ghost btn-icon" data-call="openPlanMenu" data-args='["$el"]' aria-label="Más acciones del plan" aria-haspopup="menu">{{ icon('ellipsis') }}</button>
+<section id="tab-plan" class="tab-panel" role="tabpanel" aria-labelledby="cmTab-plan" data-vista="semana">
+  <div class="day-strip" id="dayStrip" role="group" aria-label="Días de la semana"></div>
+  <div class="week-empty" id="weekEmpty" hidden>
+    {{ icon('notebook-pen') }}<p><b>Semana sin planificar.</b> Escríbela de martes a lunes, arrastra o añade platos en cada comida, o deja que se proponga una que cuadre con tus objetivos.</p>
+    <button type="button" class="btn btn-sm" id="btnGenerate" data-call="generateWeek">{{ icon('wand-sparkles', 'icon-sm') }}Generar semana</button>
   </div>
-
   <div class="plan-layout">
-    <div class="plan-main">
-      <div class="day-strip" id="dayStrip" role="tablist" aria-label="Días de la semana"></div>
-      <div class="week-empty" id="weekEmpty" hidden>
-        {{ icon('wand-sparkles') }}<p><b>Semana sin planificar.</b> «Generar semana» propone platos que cuadran con tus objetivos; también puedes añadirlos a mano en cada comida.</p>
-        <button type="button" class="btn btn-primary btn-sm" data-call="generateWeek">Generar semana</button>
-      </div>
-      <div class="planner-wrap hide-below-desktop"><div class="planner-grid" id="plannerGrid"></div></div>
-    </div>
-    <aside class="panel day-panel" id="dayPanel" aria-live="polite"></aside>
+    <div class="plan-main" id="planMain"><div class="planner-grid" id="plannerGrid"></div></div>
+    <section class="panel day-panel" id="dayPanel" aria-label="Día"></section>
     <section class="panel week-summary" aria-labelledby="weekSummaryTitle">
-      <div class="panel-header"><h2 id="weekSummaryTitle">Semana</h2><span class="grow"></span><span class="small muted" id="weekSummarySub"></span></div>
+      <div class="panel-header"><h2 id="weekSummaryTitle">{{ icon('gauge', 'icon-sm') }}La semana frente a tu objetivo</h2></div>
       <div class="panel-body" id="weekSummary"></div>
     </section>
   </div>
 </section>
 
 <!-- ═════════ PLATOS ═════════ -->
-<section id="tab-platos" class="tab-panel" role="tabpanel" aria-label="Platos" hidden>
-  <div class="list-toolbar">
-    <div class="search grow">{{ icon('search') }}<input type="search" id="mealSearch" class="input" placeholder="Buscar platos" aria-label="Buscar platos"></div>
-    <button type="button" class="btn btn-primary" id="qmOpen" data-call="openQuickMeal">{{ icon('plus') }}<span>Nuevo plato</span></button>
+<section id="tab-platos" class="tab-panel" role="tabpanel" aria-labelledby="cmTab-platos" hidden>
+  <div class="cm-buscar">{{ icon('search', 'icon-sm') }}
+    <input type="search" id="mealSearch" class="input" placeholder="Buscar platos o etiquetas" aria-label="Buscar platos">
+    <kbd class="hide-mobile" aria-hidden="true">/</kbd>
+    <div class="segmented" id="franjaChips" role="group" aria-label="Qué platos se ven">
+      <button type="button" data-franja="" aria-pressed="true" title="Todos">{{ icon('utensils', 'icon-sm') }}<span class="cm-txt">Todos</span></button>
+      <button type="button" data-franja="desayuno" aria-pressed="false" title="Desayuno">{{ icon('coffee', 'icon-sm') }}<span class="cm-txt">Desayuno</span></button>
+      <button type="button" data-franja="comida" aria-pressed="false" title="Comida">{{ icon('utensils-crossed', 'icon-sm') }}<span class="cm-txt">Comida</span></button>
+      <button type="button" data-franja="merienda" aria-pressed="false" title="Merienda">{{ icon('apple', 'icon-sm') }}<span class="cm-txt">Merienda</span></button>
+      <button type="button" data-franja="cena" aria-pressed="false" title="Cena">{{ icon('moon', 'icon-sm') }}<span class="cm-txt">Cena</span></button>
+      <button type="button" data-franja="fav" aria-pressed="false" title="Favoritos">{{ icon('star', 'icon-sm') }}<span class="cm-txt">Favoritos</span></button>
+    </div>
   </div>
   <section class="panel qf-panel" id="qmPanel" aria-labelledby="qmTitle" hidden>
     <form class="qf" id="qmForm" autocomplete="off" novalidate>
-      <div class="row"><h2 class="section-title grow" id="qmTitle" style="margin:0">Nuevo plato</h2>
+      <div class="row"><h2 class="section-title grow" id="qmTitle">Nuevo plato</h2>
         <button type="button" class="btn btn-ghost btn-sm" data-call="quickMealFull" aria-label="Formulario completo" title="Formulario completo (foto, ración…)">{{ icon('square-pen', 'icon-sm') }}<span class="hide-mobile">Formulario completo</span></button>
         <button type="button" class="btn btn-ghost btn-icon btn-sm" data-qf-close aria-label="Cerrar sin crear">{{ icon('x', 'icon-sm') }}</button></div>
       <label class="qf-label" for="qmLine">Nombre <span class="subtle">(y, si quieres, franja, tiempo y +etiquetas)</span></label>
@@ -90,29 +105,25 @@
       </div>
     </form>
   </section>
-  <div class="chips chips-scroll" id="franjaChips" role="group" aria-label="Franja">
-    <button type="button" class="chip" data-franja="" aria-pressed="true">Todas</button>
-    <button type="button" class="chip" data-franja="desayuno" aria-pressed="false">Desayuno</button>
-    <button type="button" class="chip" data-franja="comida" aria-pressed="false">Comida</button>
-    <button type="button" class="chip" data-franja="merienda" aria-pressed="false">Merienda</button>
-    <button type="button" class="chip" data-franja="cena" aria-pressed="false">Cena</button>
-  </div>
   <div class="meals-grid" id="mealsGrid">{% for _ in range(8) %}<span class="skeleton skeleton-card"></span>{% endfor %}</div>
 </section>
 
 <!-- ═════════ COMPRA ═════════ -->
-<section id="tab-compra" class="tab-panel" role="tabpanel" aria-label="Lista de la compra" hidden>
-  <div class="list-toolbar">
-    <div class="grow"><h2 class="section-title" style="margin:0">Lista de la compra</h2><p class="small muted" id="shopCountLabel"></p></div>
-    <button type="button" class="btn btn-tinted" data-call="generateWeekShoppingList">{{ icon('calendar-days') }}<span>Desde el plan</span></button>
-    <button type="button" class="btn btn-primary" data-call="openAddShopping">{{ icon('plus') }}<span>Añadir</span></button>
-    <button type="button" class="btn btn-ghost btn-icon" data-call="openShopMenu" data-args='["$el"]' aria-label="Más acciones de la lista" aria-haspopup="menu">{{ icon('ellipsis') }}</button>
-  </div>
+<section id="tab-compra" class="tab-panel" role="tabpanel" aria-labelledby="cmTab-compra" hidden>
   <div class="shop-layout">
-    <div id="shopLists" class="shop-lists"></div>
+    <div class="shop-main">
+      <!-- Añadir escribiendo: una o varias cosas («leche 1 l, 6 huevos»); pegar una lista las mete todas -->
+      <form class="shop-add" id="shopAdd" autocomplete="off">
+        {{ icon('plus', 'icon-sm') }}
+        <label class="sr-only" for="shopText">Añadir a la lista de la compra</label>
+        <textarea id="shopText" class="input" rows="1" maxlength="10000" enterkeyhint="done" placeholder="Leche 1 l, 6 huevos…" title="Una o varias cosas, separadas por comas o por líneas (C)"></textarea>
+        <button type="submit" class="btn btn-tinted btn-sm">Añadir</button>
+      </form>
+      <div id="shopLists" class="shop-lists"></div>
+    </div>
     <!-- P-9 · Esenciales: al lado en escritorio, debajo en el móvil -->
     <aside class="panel esenciales" aria-labelledby="esTitle">
-      <div class="panel-header"><h2 id="esTitle">Esenciales</h2><span class="grow"></span>
+      <div class="panel-header"><h2 id="esTitle">{{ icon('bookmark-check', 'icon-sm') }}Esenciales</h2><span class="grow"></span>
         <button type="button" class="btn btn-ghost btn-sm" id="esAll" hidden>{{ icon('list-plus', 'icon-sm') }}<span>Añadir los que faltan</span></button>
         <button type="button" class="btn btn-ghost btn-sm" id="esEdit" aria-pressed="false">{{ icon('pencil', 'icon-sm') }}<span>Editar</span></button></div>
       <div class="panel-body stack">
@@ -122,7 +133,7 @@
           <label class="sr-only" for="esName">Ingrediente esencial</label>
           <input type="text" id="esName" class="input" list="ingredientOptions" maxlength="120" placeholder="Añadir esencial" required>
           <label class="sr-only" for="esQty">Cantidad habitual en gramos (opcional)</label>
-          <input type="number" id="esQty" class="input tabular" min="1" max="1000000" step="1" inputmode="numeric" placeholder="g">
+          <input type="number" id="esQty" data-nativo class="input tabular" min="1" max="1000000" step="1" inputmode="numeric" placeholder="g">
           <button type="submit" class="btn btn-tinted btn-icon" aria-label="Añadir a esenciales">{{ icon('plus') }}</button>
         </form>
       </div>
@@ -131,14 +142,15 @@
 </section>
 
 <!-- ═════════ INGREDIENTES ═════════ -->
-<section id="tab-ingredientes" class="tab-panel" role="tabpanel" aria-label="Ingredientes" hidden>
-  <div class="list-toolbar">
-    <div class="search grow">{{ icon('search') }}<input type="search" id="ingSearch" class="input" placeholder="Buscar ingredientes" aria-label="Buscar ingredientes"></div>
-    <button type="button" class="btn btn-primary" id="qiOpen" data-call="openQuickIngredient">{{ icon('plus') }}<span>Nuevo ingrediente</span></button>
+<section id="tab-ingredientes" class="tab-panel" role="tabpanel" aria-labelledby="cmTab-ingredientes" hidden>
+  <div class="cm-buscar">{{ icon('search', 'icon-sm') }}
+    <input type="search" id="ingSearch" class="input" placeholder="Buscar ingredientes" aria-label="Buscar ingredientes">
+    <kbd class="hide-mobile" aria-hidden="true">/</kbd>
+    <button type="button" class="btn btn-ghost btn-sm" id="ingCat" aria-haspopup="menu">{{ icon('list-filter', 'icon-sm') }}<span id="ingCatLabel">Todas las categorías</span></button>
   </div>
   <section class="panel qf-panel" id="qiPanel" aria-labelledby="qiTitle" hidden>
     <form class="qf" id="qiForm" autocomplete="off" novalidate>
-      <div class="row"><h2 class="section-title grow" id="qiTitle" style="margin:0">Nuevo ingrediente</h2>
+      <div class="row"><h2 class="section-title grow" id="qiTitle">Nuevo ingrediente</h2>
         <button type="button" class="btn btn-ghost btn-sm" data-call="quickIngredientFull" aria-label="Formulario completo" title="Formulario completo (saturadas, azúcares, sal…)">{{ icon('square-pen', 'icon-sm') }}<span class="hide-mobile">Formulario completo</span></button>
         <button type="button" class="btn btn-ghost btn-icon btn-sm" data-qf-close aria-label="Cerrar sin crear">{{ icon('x', 'icon-sm') }}</button></div>
       <label class="qf-label" for="qiLine">Nombre y valores por 100 g <span class="subtle">(kcal, proteínas, hidratos, grasas)</span></label>
@@ -159,16 +171,16 @@
       </div>
     </form>
   </section>
-  <div class="chips chips-scroll" id="ingCatChips" role="group" aria-label="Categoría"></div>
   <div id="ingValidation"></div>
   <div id="ingredientsTable"></div>
 </section>
 
 <!-- ═════════ OBJETIVOS ═════════ -->
-<section id="tab-objetivos" class="tab-panel" role="tabpanel" aria-label="Objetivos" hidden>
+<section id="tab-objetivos" class="tab-panel" role="tabpanel" aria-labelledby="cmTab-objetivos" hidden>
   <div class="goals-layout">
+    <div class="goals-col" id="goalsMain">
     <form class="panel" id="profileForm" aria-labelledby="profileTitle">
-      <div class="panel-header"><h2 id="profileTitle">Tus datos</h2></div>
+      <div class="panel-header"><h2 id="profileTitle">{{ icon('user', 'icon-sm') }}Tus datos</h2></div>
       <div class="panel-body goals-form">
         <label class="field"><span class="field-label">Edad</span><input type="number" id="pEdad" class="input" min="10" max="120" inputmode="numeric" required></label>
         <label class="field"><span class="field-label">Peso (kg)</span><input type="number" id="pPeso" class="input" min="20" max="400" step="0.1" inputmode="decimal" required></label>
@@ -208,15 +220,8 @@
         <button type="submit" class="btn btn-primary">Guardar objetivos</button>
       </div>
     </form>
-    <section class="panel" aria-labelledby="resultTitle">
-      <div class="panel-header"><h2 id="resultTitle">Objetivo diario</h2></div>
-      <div class="panel-body" id="goalsResult"></div>
-    </section>
-  </div>
-
-  <div class="goals-layout goals-more">
     <section class="panel body-panel" aria-labelledby="bodyTitle">
-      <div class="panel-header"><h2 id="bodyTitle">Peso y medidas</h2><span class="grow"></span>
+      <div class="panel-header"><h2 id="bodyTitle">{{ icon('scale', 'icon-sm') }}Peso y medidas</h2><span class="grow"></span>
         <div class="segmented" role="group" aria-label="Periodo">
           <button type="button" data-body-days="30" aria-pressed="false">1 mes</button>
           <button type="button" data-body-days="90" aria-pressed="true">3 meses</button>
@@ -232,24 +237,32 @@
           <label class="field"><span class="field-label">Brazo (cm)</span><input type="number" id="bBrazo" class="input" min="10" max="100" step="0.5" inputmode="decimal"></label>
           <label class="field"><span class="field-label">Muslo (cm)</span><input type="number" id="bMuslo" class="input" min="20" max="150" step="0.5" inputmode="decimal"></label>
           <label class="field"><span class="field-label">Grasa (%)</span><input type="number" id="bGrasa" class="input" min="2" max="70" step="0.1" inputmode="decimal"></label>
-          <button type="submit" class="btn btn-primary body-save">{{ icon('save', 'icon-sm') }}Guardar</button>
+          <button type="submit" class="btn btn-tinted body-save">{{ icon('save', 'icon-sm') }}Guardar</button>
         </form>
         <div id="bodyTrend" class="body-trend" aria-live="polite"></div>
         <figure class="body-chart" id="bodyChart" aria-label="Evolución del peso"></figure>
         <details class="body-table-wrap"><summary>Ver todos los registros</summary><div id="bodyTable"></div></details>
       </div>
     </section>
+    </div>
+    <div class="goals-col">
+    <section class="panel" aria-labelledby="resultTitle">
+      <div class="panel-header"><h2 id="resultTitle">{{ icon('target', 'icon-sm') }}Objetivo diario</h2></div>
+      <div class="panel-body" id="goalsResult"></div>
+    </section>
     <section class="panel" aria-labelledby="franjasTitle">
-      <div class="panel-header"><h2 id="franjasTitle">Comidas del día</h2><span class="grow"></span>
-        <button type="button" class="btn btn-sm" id="btnAddFranja">{{ icon('plus', 'icon-sm') }}Añadir</button></div>
+      <div class="panel-header"><h2 id="franjasTitle">{{ icon('clock', 'icon-sm') }}Comidas del día</h2><span class="grow"></span>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnAddFranja">{{ icon('plus', 'icon-sm') }}Añadir</button></div>
       <div class="panel-body stack">
         <p class="small muted">La parte de las kcal del día de cada comida la usa «Generar semana». Las que tienen 0 % (extras…) se rellenan a mano, con plantillas o con «1.º y 2.º».</p>
         <ul class="list franjas-list" id="franjasList"></ul>
         <p class="small" id="franjasSum"></p>
       </div>
     </section>
+    </div>
   </div>
 </section>
+</div>
 
 <!-- Detalle de plato -->
 <dialog class="modal" id="recipeModal" aria-labelledby="recipeTitle">
@@ -258,8 +271,9 @@
   <div class="modal-body" id="recipeBody"></div>
   <div class="modal-footer">
     <button type="button" class="btn" id="recipeShopBtn">{{ icon('shopping-cart', 'icon-sm') }}A la compra</button>
+    <button type="button" class="btn" id="recipePlanBtn">{{ icon('calendar-plus', 'icon-sm') }}<span>Al plan…</span></button>
     <span class="spacer"></span>
-    <button type="button" class="btn btn-tinted" id="recipeEditBtn">{{ icon('pencil', 'icon-sm') }}Editar</button>
+    <button type="button" class="btn btn-icon" id="recipeEditBtn" aria-label="Editar el plato" title="Editar el plato">{{ icon('pencil', 'icon-sm') }}</button>
     <button type="button" class="btn btn-primary" id="recipeCookBtn">{{ icon('chef-hat', 'icon-sm') }}<span>Cocinar</span></button>
   </div>
 </dialog>
@@ -395,19 +409,6 @@
     <button type="submit" form="ingForm" class="btn btn-primary">Guardar</button>
   </div>
 </dialog>
-
-<!-- Añadir a la compra -->
-<dialog class="modal modal-sm" id="shopModal" aria-labelledby="shopTitle">
-  <div class="modal-header"><h2 id="shopTitle">Añadir a la lista</h2>
-    <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">{{ icon('x') }}</button></div>
-  <form class="modal-body stack" id="shopForm">
-    <label class="field"><span class="field-label">Producto</span><input type="text" id="shopName" class="input" list="ingredientOptions" maxlength="200" required placeholder="Tomates"></label>
-    <label class="field"><span class="field-label">Cantidad (g)</span><input type="number" id="shopQty" class="input" min="0" max="1000000" value="500" inputmode="numeric"></label>
-  </form>
-  <div class="modal-footer">
-    <button type="button" class="btn" data-close>Cancelar</button>
-    <button type="submit" form="shopForm" class="btn btn-primary">Añadir</button>
-  </div>
-</dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ asset('/comidas/js/comidas.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('/comidas/js/comidas-mover.js') }}"></script>
+<script src="{{ asset('/comidas/js/comidas.js') }}"></script>{% endblock %}

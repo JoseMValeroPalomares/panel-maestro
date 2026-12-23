@@ -52,6 +52,7 @@ NAV_GROUPS = [
             ("estudio", "Estudio", "/estudio/", "graduation-cap"),
             ("economia", "Economía", "/economia", "wallet"),
             ("rendimiento", "Rendimiento", "/rendimiento", "activity"),
+            ("herramientas", "Herramientas", "/herramientas", "wrench"),
         ],
     ),
     (

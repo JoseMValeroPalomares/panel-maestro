@@ -3,10 +3,43 @@
 .vault-search { width: 260px; }
 .vault-controls { display: flex; flex-direction: column; gap: var(--sp-3); margin-bottom: var(--sp-6); }
 .vault-controls > .segmented { align-self: flex-start; }
-.filter-bar { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
-.filter-bar .cat-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
-.filter-bar .chips { flex: 1; min-width: 0; }
-.cat-bar > .btn { flex-shrink: 0; color: var(--text-2); }
+/* En la cabecera: qué se ve (tipo y categoría) junto al título, las vistas en medio y el buscador a la derecha */
+.vault-filtros { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.vault-vistas { margin-inline: auto; }
+.cat-btn { gap: 6px; max-width: 220px; }
+.cat-btn > #catBtnLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-btn > .icon { flex-shrink: 0; color: var(--text-3); transition: transform var(--dur) var(--ease-out); }
+.cat-btn[aria-expanded="true"] > .icon { transform: rotate(180deg); }
+.cat-btn > .dot, .cat-op > .dot { width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; }
+/* Todas las categorías a la vez, en columnas para que no llegue muy abajo; si aun así no caben, se desplaza por dentro */
+.cat-pop {
+  position: fixed; inset: auto; margin: 0; width: min(560px, 100vw - 24px); padding: var(--sp-2); border: 0; border-radius: var(--r-md);
+  background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow-3), 0 0 0 0.5px var(--separator-strong);
+}
+.cat-pop:popover-open { display: flex; flex-direction: column; animation: pop-in var(--dur) var(--ease-out); }
+.cat-pop-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 2px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
+.cat-op { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: 34px; padding: 4px var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-13); font-weight: 500; text-align: left; }
+.cat-op > .icon { width: 9px; height: 9px; scale: 1.5; color: var(--text-2); flex-shrink: 0; }
+.cat-op-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-op-n { font-size: var(--fs-12); color: var(--text-3); }
+.cat-op:focus-visible { outline-offset: -2px; }
+.cat-op:hover { background: var(--hover); }
+.cat-op[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.cat-op[aria-pressed="true"] .cat-op-n { color: inherit; }
+.cat-op.is-cero:not([aria-pressed="true"]) .cat-op-txt { color: var(--text-3); }
+.cat-pop-orden { align-self: flex-start; flex-shrink: 0; margin-top: var(--sp-1); color: var(--text-2); }
+@media (pointer: coarse) { .cat-op { min-height: var(--touch); } }
+@media (prefers-reduced-motion: reduce) { .cat-pop:popover-open { animation: none; } .cat-btn > .icon { transition: none; } }
+@media (min-width: 768px) and (max-width: 1500px) {  /* sin sitio para todo en una línea: los tipos quedan en iconos */
+  .vault-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .vault-search { width: 180px; }
+  .cat-btn { max-width: 160px; }
+}
+@media (min-width: 768px) and (max-width: 1400px) {
+  .vault-search { width: 156px; }
+  .vault-anadir { width: 40px; padding: 0; }
+  .vault-anadir > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* Ordenar categorías (vault.js:renderCatOrder) */
 .cat-order { max-height: min(60vh, 480px); overflow-y: auto; overscroll-behavior: contain; }
@@ -21,6 +54,7 @@
 .main-tab .badge { height: 18px; min-width: 18px; font-size: 12px; margin-left: 2px; background: var(--fill); }  /* sobre el fondo del selector, fill-strong bajaba de AA en Everforest y Dawn */
 
 .vault-section + .vault-section { margin-top: var(--sp-10); }
+.vault-section > .section-title + .cat-header, .vault-section > .section-title + .vgroup > .cat-header { margin-top: var(--sp-3); }
 .vault-section > .section-title { display: flex; align-items: center; gap: var(--sp-2); }
 .vault-section > .section-title .icon { color: var(--text-2); }
 .cat-header {
@@ -86,9 +120,13 @@
 .web-row .row-trail .btn-icon { color: var(--text-3); }
 
 @media (max-width: 767px) {
-  .filter-bar { flex-direction: column; align-items: stretch; }
-  .vault-controls .segmented { align-self: stretch; }
-  .vault-controls .segmented > button { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding-inline: var(--sp-2); }  /* «Para más tarde 17» en una línea */
+  .vault-controls .segmented { align-self: stretch; }  /* Universidad comparte .vault-controls */
+  .vault-controls .segmented > button { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding-inline: var(--sp-2); }
+  .vault .vault-controls { margin-bottom: var(--sp-4); }
+  .vault-filtros, .vault-vistas { width: 100%; }
+  .vault-filtros > .segmented { flex: 1; }
+  .cat-btn { max-width: 45%; }
+  .vault-filtros .segmented > button, .vault-vistas > button { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding-inline: var(--sp-2); }  /* «Para más tarde 17» en una línea */
   .yt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-3); }
   .yt-title { font-size: var(--fs-13); }
 }

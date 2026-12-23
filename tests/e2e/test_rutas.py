@@ -9,7 +9,7 @@ import uuid
 import pytest
 
 from tests.e2e.helpers import mouse_drag, wait_still
-from tests.e2e.test_board import doc, drag, saved, screen
+from tests.e2e.test_board import doc, drag, paneles, saved, screen
 
 
 def _sembrar(server_dir, con_hoja=True):
@@ -61,8 +61,8 @@ def _abrir_tablero(page, server, api, c):
     c["board"] = api.post(f"/api/rutas/{c['ruta']}/tablero", json={}).json()["board_id"]
     page.add_init_script(
         f"localStorage.setItem('board-view:{c['board']}', JSON.stringify({{x: 10, y: 10, zoom: 0.6}}));"
-        "localStorage.setItem('board-elementos', '0');"  # sin la banda de «Elementos»: todo el alto para el lienzo
     )
+    paneles(page, server)  # sin la banda de «Elementos»: todo el alto para el lienzo
     page.goto(f"{server}/inbox?esquema={c['board']}")
     page.wait_for_function("window.__board && __board.state.boardId === %d" % c["board"])
     page.wait_for_selector(".rl-video .rl-b")
@@ -243,7 +243,7 @@ def test_lista_propia_en_hoja_de_ruta(page, server, api, canal):
 def test_hoja_a_mano_desde_el_inbox(page, server, api):
     """«Nuevo» → «Hoja de ruta…»: título y ramas, pasos escritos rama a rama, marcar uno y verlo en el lienzo."""
     titulo = f"Hoja a mano {uuid.uuid4().hex[:6]}"
-    page.add_init_script("localStorage.setItem('board-elementos', '0')")
+    paneles(page, server)
     page.goto(f"{server}/inbox")
     page.wait_for_function("window.__board && window.Rutas")
     page.locator("#btnNewBoard").click()

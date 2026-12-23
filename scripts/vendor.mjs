@@ -13,7 +13,6 @@ const files = [
   ['node_modules/@highlightjs/cdn-assets/highlight.min.js', 'highlight/highlight.min.js'],
   ['node_modules/@highlightjs/cdn-assets/styles/github.min.css', 'highlight/github.min.css'],
   ['node_modules/@highlightjs/cdn-assets/styles/github-dark.min.css', 'highlight/github-dark.min.css'],
-  ['node_modules/gl-matrix/gl-matrix-min.js', 'gl-matrix/gl-matrix-min.js'],
   ['node_modules/vis-network/standalone/umd/vis-network.min.js', 'vis-network/vis-network.min.js'],
   // Lector de PDF de Universidad (static/js/pdf-visor.js): módulo + worker, mapas de caracteres, fuentes estándar,
   // perfil ICC y los decodificadores en JS (useWasm: false, así la CSP no necesita 'wasm-unsafe-eval').
@@ -25,6 +24,12 @@ const files = [
   ['node_modules/pdfjs-dist/iccs', 'pdfjs/iccs'],
   ['node_modules/pdfjs-dist/wasm/jbig2_nowasm_fallback.js', 'pdfjs/wasm/jbig2_nowasm_fallback.js'],
   ['node_modules/pdfjs-dist/wasm/openjpeg_nowasm_fallback.js', 'pdfjs/wasm/openjpeg_nowasm_fallback.js'],
+  // SinRastro (static/js/sinrastro/, módulos ES en un worker): metadatos de imágenes, PDF y Office
+  ['node_modules/exifr/dist/full.esm.mjs', 'exifr/exifr.mjs'],
+  ['node_modules/exifr/LICENSE', 'exifr/LICENSE'],
+  ['node_modules/pdf-lib/dist/pdf-lib.esm.min.js', 'pdf-lib/pdf-lib.mjs'],
+  ['node_modules/pdf-lib/LICENSE.md', 'pdf-lib/LICENSE.md'],
+  ['node_modules/jszip/LICENSE.markdown', 'jszip/LICENSE.markdown'],
 ];
 for (const [src, dst] of files) {
   const target = `${out}/${dst}`;
@@ -41,6 +46,11 @@ const katexCss = readFileSync(`${out}/katex/katex.min.css`, 'utf8')
   .replace(/,\s*url\([^)]*\.ttf\)\s*format\("truetype"\)/g, '');
 if (/\.(woff|ttf)\)/.test(katexCss)) { console.error('katex.min.css sigue citando fuentes woff/ttf'); process.exitCode = 1; }
 writeFileSync(`${out}/katex/katex.min.css`, katexCss);
+// JSZip solo viene como UMD: se envuelve en un módulo ES (sin eval, que la CSP no deja). El UMD ve `module` y
+// `exports` y se cuelga ahí en vez de en window/self.
+writeFileSync(`${out}/jszip/jszip.mjs`, 'var module = { exports: {} }, exports = module.exports;\n' +
+  readFileSync('node_modules/jszip/dist/jszip.min.js', 'utf8').replace(/\/\/# sourceMappingURL=.*$/m, '') +
+  '\nexport default module.exports;\n');
 console.log(`Vendor copiado a ${out} (${files.length} entradas + ${katexFonts.length} fuentes woff2 de KaTeX)`);
 
 // Fuente de interfaz (Inter Variable) para equipos sin SF Pro.

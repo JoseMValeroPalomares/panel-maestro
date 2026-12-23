@@ -840,6 +840,7 @@
     g.setAttribute('aria-hidden', 'true');
     Object.assign(g.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
     document.body.appendChild(g);
+    window.Sonido?.play('coger');
     src.classList.add('is-origin');
     const dx = x0 - r.left, dy = y0 - r.top;
     const calm = !window.Mov || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -864,6 +865,7 @@
       // Vuela a `to` (el rectángulo de pantalla donde ya está el evento) o, sin él, de vuelta a su sitio, y se funde
       // con él al llegar. Solo translate, scale y opacidad (regla de movimiento de DESIGN.md).
       async land(to = r) {
+        window.Sonido?.play('soltar');
         lean?.stop();
         clearTimeout(leanT);
         if (!calm) {
@@ -1165,6 +1167,8 @@
   // días: 7
   // ```
   function mountEmbeds(root) {
+    // La nota se repinta a menudo: los calendarios de la vez anterior ya no están en la página
+    instances.forEach((c) => { if (c.compact && !c.el.isConnected) instances.delete(c); });
     root.querySelectorAll('pre > code.language-calendario, pre > code.lang-calendario').forEach((code) => {
       const pre = code.parentElement;
       const conf = Object.fromEntries(code.textContent.split('\n').map((l) => l.split(':').map((x) => x.trim().toLowerCase())).filter((p) => p.length === 2));

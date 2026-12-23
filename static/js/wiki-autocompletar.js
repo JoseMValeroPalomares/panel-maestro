@@ -68,25 +68,25 @@
   }
 
   /* ---------- Dónde está el cursor: un espejo del textarea con el mismo texto ---------- */
-  function posicion(hasta) {
-    const cs = getComputedStyle(ta), esp = document.createElement('div');
+  function posicion(hasta, campo) {
+    const cs = getComputedStyle(campo), esp = document.createElement('div');
     ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'wordSpacing', 'tabSize',
       'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
       'overflowWrap', 'wordBreak', 'textIndent', 'fontFeatureSettings'].forEach((p) => { esp.style[p] = cs[p]; });
     Object.assign(esp.style, { position: 'absolute', visibility: 'hidden', top: 0, left: '-9999px', whiteSpace: 'pre-wrap', boxSizing: 'border-box',
-      width: `${ta.clientWidth + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)}px`, borderStyle: 'solid', borderColor: 'transparent' });
-    esp.textContent = ta.value.slice(0, hasta);
+      width: `${campo.clientWidth + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)}px`, borderStyle: 'solid', borderColor: 'transparent' });
+    esp.textContent = campo.value.slice(0, hasta);
     const marca = document.createElement('span');
     marca.textContent = '​';
     esp.appendChild(marca);
     document.body.appendChild(esp);
-    const r = ta.getBoundingClientRect();
-    const p = { x: r.left + marca.offsetLeft - ta.scrollLeft, y: r.top + marca.offsetTop - ta.scrollTop, h: parseFloat(cs.lineHeight) || marca.offsetHeight };
+    const r = campo.getBoundingClientRect();
+    const p = { x: r.left + marca.offsetLeft - campo.scrollLeft, y: r.top + marca.offsetTop - campo.scrollTop, h: parseFloat(cs.lineHeight) || marca.offsetHeight };
     esp.remove();
     return p;
   }
   function colocar() {
-    const p = posicion(ctx.ini), r = ta.getBoundingClientRect();
+    const p = posicion(ctx.ini, ta), r = ta.getBoundingClientRect();
     const vh = window.visualViewport?.height || innerHeight, vw = document.documentElement.clientWidth;
     caja.style.maxHeight = '';
     const alto = caja.offsetHeight, abajo = vh - (p.y + p.h) - 10, arriba = p.y - 10;
@@ -177,5 +177,5 @@
     caja.addEventListener('pointermove', (e) => { const b = e.target.closest('[data-i]'); if (b && Number(b.dataset.i) !== sel) marcar(Number(b.dataset.i)); });
   }
   function abrir() { cerrado = -1; pintar(); }
-  window.WikiAuto = { mount, abrir };
+  window.WikiAuto = { mount, abrir, posicion: (campo, hasta) => posicion(hasta, campo) };
 })();

@@ -6,9 +6,8 @@
 #include "../platform/platform.h"
 
 SPIClass& device_spi();
-bool device_sdMount();
-void device_sdPoll();
-void device_onSdMounted();       // recarga los datos al volver la tarjeta
+void device_storageBegin();      // monta la flash interna
+void device_rescueSd();          // al arrancar, una vez: copia a la flash lo que hubiera en la SD y la suelta
 void device_netInfo(SysInfo& o);
 void device_timeInfo(SysInfo& o);
 void device_envInfo(SysInfo& o);

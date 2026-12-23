@@ -14,6 +14,9 @@ Placa → panel
                   de forma idempotente (empezar, pausar, seguir, cerrar o cambiar los minutos), así un eco nunca
                   provoca un bucle: el contador cambia, sale un `pomodoro_sync` y la placa ya estaba así.
 
+El registro del día (tecla 9: `registro_pedir`, `registro_guardar`) está en `estudio/registro_placa.py`; aquí solo se
+contesta, y solo cuando la placa lo pide.
+
 Todo lo que toca la BD va en un hilo (`asyncio.to_thread`): esto corre en el bucle de asyncio."""
 
 from __future__ import annotations
@@ -26,12 +29,15 @@ from datetime import date
 
 from fastapi import HTTPException
 
+from . import registro_placa
+
 log = logging.getLogger(__name__)
 
 RUTINA_CADA_S = 30
 POMO_MIRAR_S = 2
 POMO_REENVIO_S = 60
-MAX_PASOS = 24
+MAX_PASOS = 24  # rutina::MAX_STEPS
+MAX_GRUPOS = 8  # rutina::MAX_GROUPS
 TITULO_BYTES = 39  # char[40] en la placa (pomodoro::what, rutina::name)
 PASO_BYTES = 47  # char[48]
 
@@ -52,27 +58,48 @@ def _corta(texto: str, max_bytes: int) -> str:
 
 
 def rutina_payload(dia: dict, fecha: str) -> dict:
-    """De `/api/routines/day` a `rutina_dia`: todos los pasos de hoy de todas las rutinas, en orden de reloj.
-    Una rutina sin pasos es un paso ella misma."""
-    pasos: list[dict] = []
-    for r in dia.get("rutinas", []):
+    """De `/api/routines/day` a `rutina_dia`: las rutinas de hoy por su hora y, dentro, sus pasos (los que tienen hora, en
+    orden). `grupos` son los títulos y `g`, a cuál va cada paso: la placa las separa (firmware 2026.12.3; las anteriores
+    lo ignoran y sale una lista). Las rutinas sin pasos son un paso ellas mismas y van juntas en «Otras»."""
+    rutinas = sorted(dia.get("rutinas", []), key=lambda r: r.get("due_time") or "99:99")
+    bloques: list[tuple[str, str | None, list[dict]]] = []
+    sueltas: list[dict] = []
+    for r in rutinas:
         if r.get("steps"):
-            for s in r["steps"]:
-                pasos.append({"id": s["id"], "t": s["title"], "h": s.get("at"), "f": s.get("end"), "ok": s["done"]})
+            pasos = [
+                {"id": s["id"], "t": s["title"], "h": s.get("at"), "f": s.get("end"), "ok": s["done"]}
+                for s in r["steps"]
+            ]
+            pasos.sort(key=lambda p: p["h"] or "99:99")
+            bloques.append((r["title"], r.get("due_time"), pasos))
         else:
-            pasos.append({"id": r["id"], "t": r["title"], "h": r.get("due_time"), "f": None, "ok": r["done"]})
-    pasos.sort(key=lambda p: p["h"] or "99:99")
-    out = []
-    for p in pasos[:MAX_PASOS]:
-        q = {"id": p["id"], "t": _corta(p["t"], PASO_BYTES), "ok": bool(p["ok"])}
-        if p["h"]:
-            q["h"] = p["h"][:5]
-        if p["f"]:
-            q["f"] = p["f"][:5]
-        out.append(q)
-    rutinas = dia.get("rutinas", [])
+            sueltas.append({"id": r["id"], "t": r["title"], "h": r.get("due_time"), "f": None, "ok": r["done"]})
+    if sueltas:
+        bloques.append(("Otras", None, sueltas))
+    grupos: list[dict] = []
+    out: list[dict] = []
+    for titulo, hora, pasos in bloques[:MAX_GRUPOS]:
+        if len(out) >= MAX_PASOS:
+            break
+        g = {"t": _corta(titulo, TITULO_BYTES)}
+        if hora:
+            g["h"] = hora[:5]
+        grupos.append(g)
+        for p in pasos[: MAX_PASOS - len(out)]:
+            q = {"id": p["id"], "t": _corta(p["t"], PASO_BYTES), "ok": bool(p["ok"]), "g": len(grupos) - 1}
+            if p["h"]:
+                q["h"] = p["h"][:5]
+            if p["f"]:
+                q["f"] = p["f"][:5]
+            out.append(q)
     titulo = rutinas[0]["title"] if len(rutinas) == 1 else "Rutina de hoy"
-    return {"type": "rutina_dia", "fecha": fecha, "titulo": _corta(titulo, TITULO_BYTES), "pasos": out}
+    return {
+        "type": "rutina_dia",
+        "fecha": fecha,
+        "titulo": _corta(titulo, TITULO_BYTES),
+        "grupos": grupos,
+        "pasos": out,
+    }
 
 
 def pomodoro_payload(estado: dict) -> dict:
@@ -162,6 +189,7 @@ class DiaBridge:
         self._despierta = asyncio.Event()
         self._ultima_rutina: str | None = None
         self._ultimo_pomo: str | None = None
+        self._bloques: dict[str, list[dict]] = {}  # los que enseña la placa en su registro del día (por fecha)
 
     def latido(self, data: dict) -> None:
         nuevo = bool(data.get("rutina"))
@@ -169,7 +197,21 @@ class DiaBridge:
             self._despierta.set()
         self.activo = nuevo
 
-    async def recibir(self, data: dict) -> None:
+    async def _registro(self, data: dict, ws) -> None:
+        if data["type"] == "registro_pedir":
+            fecha = registro_placa.dia_a_registrar()
+            out, bloques = await asyncio.to_thread(registro_placa.registro_payload, fecha)
+            self._bloques = {fecha: bloques}
+        else:
+            fecha, valores = str(data.get("fecha") or ""), data.get("valores")
+            out = await asyncio.to_thread(
+                registro_placa.guardar, fecha, valores if isinstance(valores, dict) else {}, self._bloques.get(fecha)
+            )
+            self._ultima_rutina = None  # guardar marca el paso «Registro del día»: que la placa lo vea ya
+            self._despierta.set()
+        await ws.send_str(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+
+    async def recibir(self, data: dict, ws=None) -> None:
         tipo = data.get("type")
         try:
             if tipo == "rutina_marcar" and data.get("id"):
@@ -179,6 +221,8 @@ class DiaBridge:
             elif tipo == "pomodoro_action":
                 await asyncio.to_thread(aplicar_accion, data)
                 self._despierta.set()
+            elif tipo in ("registro_pedir", "registro_guardar") and ws is not None:
+                await self._registro(data, ws)
         except Exception:  # noqa: BLE001 — un fallo de aquí no debe tirar la conexión de la música
             log.exception("dia-bridge: no se pudo aplicar %s", tipo)
 

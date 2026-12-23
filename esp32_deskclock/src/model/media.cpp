@@ -161,11 +161,12 @@ namespace look {
 static constexpr const char* BG_FILE = "/background.bin";
 static constexpr int BG_W = 160, BG_H = 120;
 static bool image = false, manual = false;
-static uint16_t bgColor = pal::base, manualAccent = pal::blue, manualComp = pal::peach;
+static uint16_t bgColor = pal::bg, manualAccent = pal::blue, manualComp = pal::peach;
 static uint32_t ver = 1;
 
 void load() {
-  bgColor = (uint16_t)prefGet("bg_color", pal::base);
+  bgColor = (uint16_t)prefGet("bg_color", pal::bg);
+  if (bgColor == pal::base) bgColor = pal::bg;  // el fondo «automático» de los firmwares anteriores
   manual = prefGet("accent_manual", 0) != 0;
   manualAccent = (uint16_t)prefGet("accent", pal::blue);
   manualComp = (uint16_t)prefGet("accent2", pal::peach);
@@ -227,7 +228,7 @@ void setManualAccent(uint16_t a, uint16_t c) {
 void setAuto() {
   manual = false;
   prefSet("accent_manual", 0);
-  setColor(pal::base);
+  setColor(pal::bg);
 }
 
 // Lleva un color a la gama pastel de Catppuccin: legible sobre fondo oscuro

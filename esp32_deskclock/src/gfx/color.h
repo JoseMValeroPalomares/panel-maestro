@@ -31,13 +31,17 @@ inline int luma565(uint16_t c) {
 }
 
 namespace pal {
-// Catppuccin Mocha
-constexpr uint16_t crust = hex565(0x11111b), mantle = hex565(0x181825), base = hex565(0x1e1e2e);
-constexpr uint16_t surface0 = hex565(0x313244), surface1 = hex565(0x45475a), surface2 = hex565(0x585b70);
-constexpr uint16_t overlay0 = hex565(0x6c7086), overlay1 = hex565(0x7f849c);
-constexpr uint16_t subtext0 = hex565(0xa6adc8), subtext1 = hex565(0xbac2de), text = hex565(0xcdd6f4);
+// Catppuccin Mocha, el tema por defecto del panel (core/themes.py). Mismas capas que la app, pero los paneles suben un
+// escalón (elev2 en vez de elev): en esta pantalla, con 5 bits por canal, elev no se distingue del fondo.
+constexpr uint16_t sunken = hex565(0x11111b), bg = hex565(0x181825), base = hex565(0x1e1e2e), panel = hex565(0x28283a);
+constexpr uint16_t fill = hex565(0x393a4e), line = hex565(0x363749);  // controles y separadores
+constexpr uint16_t overlay0 = hex565(0x6c7086), overlay1 = hex565(0x8a90a9);
+constexpr uint16_t text3 = hex565(0xa6adc8), text2 = hex565(0xbac2de), text = hex565(0xcdd6f4), white = hex565(0xe8edff);
 constexpr uint16_t blue = hex565(0x89b4fa), lavender = hex565(0xb4befe), mauve = hex565(0xcba6f7);
 constexpr uint16_t peach = hex565(0xfab387), green = hex565(0xa6e3a1), red = hex565(0xf38ba8);
 constexpr uint16_t yellow = hex565(0xf9e2af), teal = hex565(0x94e2d5), sky = hex565(0x89dceb);
-constexpr uint16_t pink = hex565(0xf5c2e7);
+constexpr uint16_t pink = hex565(0xf5c2e7), gray = hex565(0x9399b2);
+// Azulejo de cada sección (tiles de core/themes.py); el glifo va en tileFg
+constexpr uint16_t tileFg = sunken, tileCalendario = blue, tileRutinas = pink, tileNotas = lavender, tileEstudio = red,
+                   tileAjustes = gray, tileRepaso = mauve, tileRendimiento = hex565(0xeba0ac);
 }  // namespace pal

@@ -141,12 +141,28 @@
       }
       pintar();
     }
-    // Como poco, hasta abajo de la pantalla: se escribe en una hoja, no en un recuadro
+    // Lo que se desplaza: la página o, a pantalla completa, el propio cuaderno
+    const marco = () => (el.classList.contains('is-completo') ? el : el.closest('.page-body'));
+    // Como poco, hasta abajo de la pantalla: se escribe en una hoja, no en un recuadro. Escribir no mueve la página:
+    // al medir, la caja de fuera conserva su alto (si encogiese con el texto, el navegador recortaría el
+    // desplazamiento) y el hueco se cuenta desde arriba del todo, no desde donde se esté.
     function autoAlto() {
-      if (ta.hidden) return;
-      const hueco = Math.max(360, window.innerHeight - Math.max(0, ta.getBoundingClientRect().top) - 32);
+      if (ta.hidden || !ta.isConnected) return;
+      const cuerpo = ta.parentElement;
+      const hueco = Math.max(360, window.innerHeight - Math.max(0, ta.getBoundingClientRect().top + (marco()?.scrollTop || 0)) - 32);
+      cuerpo.style.minHeight = `${cuerpo.offsetHeight}px`;
       ta.style.height = 'auto';
       ta.style.height = `${Math.max(ta.scrollHeight + 2, hueco)}px`;
+      cuerpo.style.minHeight = '';
+    }
+    // Tras una línea puesta por código (el navegador solo sigue al cursor cuando se teclea): baja lo que falte para
+    // verla y, si ya se ve, nada
+    function asomarCursor() {
+      const m = marco(), p = window.WikiAuto?.posicion(ta, ta.selectionStart);
+      if (!m || !p) return;
+      const vv = window.visualViewport, borde = m.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(m).scrollPaddingBottom) || 0);
+      const falta = p.y + p.h - Math.min(borde, vv ? vv.offsetTop + vv.height : borde);
+      if (falta > 0) m.scrollTop += falta;
     }
     /* ---------- Sitio: al lado y pantalla completa ---------- */
     function setAlLado(on) {
@@ -202,6 +218,7 @@
       const sig = /\[[ xX]\]/.test(linea) ? `${sangria}${marca} [ ] ` : /\d/.test(marca) ? `${sangria}${Number(marca) + 1}. ` : `${sangria}${marca} `;
       ta.setRangeText(`\n${sig}`, pos, pos, 'end');
       editado();
+      asomarCursor();
     }
     let previa = null;  // la vista previa de al lado (pantalla ancha) sigue lo que se escribe, sin repintar en cada tecla
     function editado() {
@@ -300,7 +317,7 @@
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setCompleto(!el.classList.contains('is-completo')); }
     });
     setAlLado(!!Prefs.get(AL_LADO, false));
-    el.querySelector('.cuad-tools').addEventListener('click', (e) => { const b = e.target.closest('[data-md]'); if (b) { ACCIONES[b.dataset.md](); ta.focus(); } });
+    el.querySelector('.cuad-tools').addEventListener('click', (e) => { const b = e.target.closest('[data-md]'); if (b) { ACCIONES[b.dataset.md](); ta.focus({ preventScroll: true }); } });
     ta.addEventListener('input', editado);
     ta.addEventListener('keydown', (e) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -341,7 +358,7 @@
       poner(otra) {  // volver a ponerlo en otra caja sin perder el foco ni el cursor
         const activo = document.activeElement === ta, a = ta.selectionStart, b = ta.selectionEnd;
         otra.replaceChildren(el);
-        if (activo) { ta.focus(); ta.setSelectionRange(a, b); }
+        if (activo) { ta.focus({ preventScroll: true }); ta.setSelectionRange(a, b); }
       },
       destruir() {
         vivo = false;

@@ -18,6 +18,9 @@ extern const char* const WEEKDAYS_SHORT_ES[7];  // "L","M","X"…
 
 // «hoy», «mañana», «en 3 días», «hace 2 días»
 void relativeDayEs(int deltaDays, char* out, size_t size);
+// «HH:MM» ↔ minutos desde medianoche (0xFFFF si no es una hora); out ≥ 6 bytes
+uint16_t parseHhmm(const char* s);
+void formatHhmm(uint16_t minutes, char* out);
 // Primera letra en mayúscula (UTF-8 simple: solo ASCII y las vocales con tilde / ñ)
 void capitalizeEs(char* s);
 

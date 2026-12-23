@@ -23,6 +23,9 @@ let statusFilter = 'all';
 let colorMode = 'status'; // 'status' | 'stale'
 let orphanHighlight = false;
 let collapsedCats = new Set();
+let estiloBase = { nodos: [], enlaces: [] };  // como los pintó renderGraph: para devolverlos al quitar el foco
+let foco = null;               // lo que «Explorar» destaca (enfocar)
+let focoPintado = null;        // el que tiene ahora vis-network
 let panelReturn = null;        // botón de la lista desde el que se abrió la ficha (U-3)
 const movedNodes = new Set();   // nodos arrastrados a mano desde la última vez que se guardó: pasan a «fijados»
 
@@ -40,7 +43,7 @@ function themePalette() {
   const v = (name) => cs.getPropertyValue(name).trim();
   return {
     text: v('--text'), text2: v('--text-2'), bg: v('--bg'), elev: v('--bg-elev'),
-    separator: v('--separator-strong'), accent: v('--accent'), warning: v('--warning'), danger: v('--danger'),
+    separator: v('--separator-strong'), accent: v('--accent'), oculta: v('--success'), warning: v('--warning'), danger: v('--danger'),
     status: { 'por-escribir': v('--st-draft'), 'en-desarrollo': v('--st-wip'), 'consolidado': v('--st-done'), 'indice': v('--st-index') },
   };
 }
@@ -68,6 +71,7 @@ async function initGraph() {
   await Prefs.ready;
   const modo = Prefs.get(claveModo(), 'normal');
   mostrarModo(modo === 'galaxia' || modo === 'cerebro' ? modo : 'normal');
+  GrafoDescubrir.cargar();
 }
 
 /* Quita las categorías sin nada visible dentro (p. ej. con el filtro de estado). Las plegadas se quedan siempre:
@@ -134,6 +138,7 @@ function mostrarModo(modo) {
   modoGrafo = modo;
   document.querySelectorAll('[data-modo-grafo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modoGrafo === modo)));
   document.querySelectorAll('[data-plano]').forEach(b => { b.hidden = modo !== 'normal'; });
+  document.getElementById('btnGirar').hidden = modo === 'normal';
   document.getElementById('btnAutoUndo').hidden = modo !== 'normal' || !rawData.hay_deshacer;
   refreshEditBanner();
   renderGraph();
@@ -153,9 +158,17 @@ document.querySelectorAll('[data-modo-grafo]').forEach(b => b.addEventListener('
   mostrarModo(b.dataset.modoGrafo);
 }));
 
+// Galaxia y Cerebro: con «Girar» puesto, arrastrar gira en vez de desplazar (también con Mayús, el botón derecho o dos dedos)
+document.getElementById('btnGirar').addEventListener('click', (e) => {
+  const si = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+  e.currentTarget.setAttribute('aria-pressed', String(si));
+  espacio?.girarAlArrastrar(si);
+});
+
 function renderGraph() {
   const recuperarFoco = document.getElementById('graph-container').contains(document.activeElement);
   hideTooltip();
+  pararFisica();
   cancelarHalo?.();
   haloActivo = null;
   plegando = false;
@@ -198,11 +211,12 @@ function renderGraph() {
   const now = Date.now() / 1000;
   const font = { color: P.text, face: getComputedStyle(document.body).fontFamily, strokeWidth: 3, strokeColor: P.bg };
 
-  // Al repintar (plegar, filtros, tema) cada nodo sigue donde estaba en pantalla: solo los nuevos usan la física
+  // Al repintar (plegar, filtros, tema) cada nodo sigue donde estaba en pantalla; los nuevos ya tienen sitio junto a los suyos
   const colores = catPalette();
+  if (modoGrafo === 'normal') colocarNuevas(nodes, edges);
   const place = (node, n) => {
     const at = posicionesPlanas.get(n.id) || (n.x != null && n.y != null ? n : null);  // lo de pantalla manda: lo arrastrado sin guardar no vuelve atrás
-    if (at) Object.assign(node, { x: at.x, y: at.y, physics: false }); else node.physics = true;
+    if (at) Object.assign(node, { x: at.x, y: at.y });
     return node;
   };
   const visNodes = nodes.map(n => {
@@ -267,33 +281,33 @@ function renderGraph() {
 
   nodesDS = new vis.DataSet(visNodes);
   edgesDS = new vis.DataSet(visEdges);
+  estiloBase = { nodos: visNodes, enlaces: visEdges };
+  focoPintado = null;
   if (panelNodeId && !shownIds.has(panelNodeId)) closePanel();
   if (linkSource && !shownIds.has(linkSource)) cancelConnect();
   if (modoGrafo !== 'normal') {
     const estilos = new Map(visNodes.map(n => [n.id, n]));
     espacio = Grafo3D.montar(document.getElementById('graph-container'), {
-      modo: modoGrafo, clave: viewKey() + '-' + modoGrafo, paleta: P, todos: rawData.nodes,
+      modo: modoGrafo, clave: viewKey() + '-' + modoGrafo, paleta: P, todos: rawData.nodes, enlacesTodos: rawData.edges,
+      colorGrupo: g => colores[categoryIndex(g || 'Sin categoría')],
       nodos: nodes.map(n => {
         const estilo = estilos.get(n.id);
         return { ...n, label: estilo.label.replaceAll('\n', ' '), color: estilo.color.border,
-          grupoColor: colores[categoryIndex(n.group)] };
+          grupoColor: colores[categoryIndex(n.group || 'Sin categoría')] };
       }),
       enlaces: edges,
       pulsar: id => onNetworkClick({ nodes: id ? [id] : [] }),
       borrar: pedirBorrado,
       sobre: (node, pos) => node ? showTooltip({ node, pos }) : hideTooltip(),
     });
+    espacio.girarAlArrastrar(document.getElementById('btnGirar').getAttribute('aria-pressed') === 'true');
     terminarDibujo(recuperarFoco);
     return;
   }
 
   const options = {
     layout: { randomSeed: 42 },
-    physics: {
-      enabled: true, solver: 'forceAtlas2Based',
-      forceAtlas2Based: { gravitationalConstant: -90, centralGravity: 0.008, springLength: 140, springConstant: 0.08, damping: 0.65, avoidOverlap: 0.7 },
-      stabilization: { enabled: true, iterations: 400, updateInterval: 30, fit: false },
-    },
+    physics: { enabled: false },  // la física es la de grafo-fisica.js: solo al arrastrar o recolocar
     interaction: { hover: true, hoverConnectedEdges: true, selectConnectedEdges: false, tooltipDelay: 999999, keyboard: { enabled: true, bindToWindow: false }, zoomView: true, dragView: true, dragNodes: true },
     manipulation: { enabled: false },
   };
@@ -306,36 +320,115 @@ function renderGraph() {
   red.on('afterDrawing', ctx => rotularGrupos(ctx, red, grupos, font));
   red.on('zoom', hideTooltip);
   document.querySelector('#graph-container canvas').addEventListener('pointerleave', hideTooltip);
-  let finished = false;
-  const finish = () => {
-    if (finished || network !== red) return;
-    finished = true;
-    network.setOptions({ physics: { enabled: false } });
-    const view = keepView || savedView();
-    pinnedView = null;
-    keepView = null;
-    if (view) {
-      applyView(view);
-      pinnedView = view;
-      setTimeout(() => { if (network === red) pinnedView = null; }, 1500);
-    }
-    // sin vista guardada: encuadre con un mínimo de escala, así se leen los nombres sin acercarse (lo que sobra, se arrastra)
-    else network.fit({ animation: false, minZoomLevel: isPhone() ? 0.4 : 0.6, maxZoomLevel: 1.2 });
-    terminarDibujo(recuperarFoco);
-  };
-  network.on('stabilizationIterationsDone', finish);
-  if (!nodesDS.get().some(n => n.physics !== false)) finish();
-  setTimeout(finish, 2500);
+  const view = keepView || savedView();
+  pinnedView = null;
+  keepView = null;
+  if (view) {
+    applyView(view);
+    pinnedView = view;
+    setTimeout(() => { if (network === red) pinnedView = null; }, 1500);
+  }
+  // sin vista guardada: encuadre con un mínimo de escala, así se leen los nombres sin acercarse (lo que sobra, se arrastra)
+  else network.fit({ animation: false, minZoomLevel: isPhone() ? 0.4 : 0.6, maxZoomLevel: 1.2 });
+  terminarDibujo(recuperarFoco);
   network.on('hoverNode', showTooltip);
   network.on('blurNode', hideTooltip);
-  network.on('dragStart', hideTooltip);
-  network.on('dragEnd', (p) => { (p.nodes || []).forEach((id) => movedNodes.add(id)); if (!(p.nodes || []).length) userMovedView(); });
+  network.on('dragStart', (p) => { hideTooltip(); if (p.nodes?.length) empezarArrastre(p.nodes[0], p.pointer.canvas); });
+  network.on('dragging', (p) => { if (p.nodes?.length) seguirArrastre(p.pointer.canvas); });
+  network.on('dragEnd', (p) => {
+    (p.nodes || []).forEach((id) => movedNodes.add(id));
+    if (p.nodes?.length) soltarArrastre(); else userMovedView();
+  });
   network.on('zoom', userMovedView);
   // vis-network avisa del cambio de tamaño antes de reescalar: se reaplica justo después
   network.on('resize', () => queueMicrotask(() => { if (pinnedView && network) applyView(pinnedView); }));
   network.on('animationFinished', saveView);
   network.on('click', onNetworkClick);
   network.on('oncontext', onRightClick);
+}
+
+/* ============================================================
+   FÍSICA (grafo-fisica.js): notas nuevas, arrastrar y recolocar
+   ============================================================ */
+let fisica = null;  // { sim, nodos, para } mientras algo se mueve
+// Lo que ocupa cada nodo con su etiqueta (como app/graph_layout.py:caja)
+function cuerpo(n, pos) {
+  const categoria = n.type === 'category', lineas = wrapLabel(n.label).split('\n');
+  const letra = categoria ? (n.depth ? 7.6 : 10) : 7.4;
+  return { id: n.id, x: pos?.x ?? NaN, y: pos?.y ?? NaN, grupo: n.group, categoria, fijo: !!n.fijado || movedNodes.has(n.id),
+    hw: categoria ? 12 + letra * n.label.length / 2 : Math.max(20, letra * Math.max(...lineas.map((l) => l.length)) / 2),
+    y0: categoria ? 18 : 14, y1: categoria ? 18 : 14 + 16 * lineas.length };
+}
+function cuerpos() {
+  const pos = network.getPositions();
+  return rawData.nodes.filter((n) => pos[n.id]).map((n) => cuerpo(n, pos[n.id]));
+}
+// Las notas sin sitio nacen junto a su categoría (o a una enlazada) y se hacen hueco sin mover lo demás
+function colocarNuevas(nodes, edges) {
+  const sitio = (n) => posicionesPlanas.get(n.id) || (n.x != null && n.y != null ? { x: n.x, y: n.y } : null);
+  const nuevas = nodes.filter((n) => !sitio(n));
+  if (!nuevas.length) return;
+  const todos = nodes.map((n) => ({ ...cuerpo(n, sitio(n)), fijo: !!sitio(n) })), porId = new Map(todos.map((c) => [c.id, c]));
+  if (nuevas.length < nodes.length) nuevas.forEach((n, i) => {
+    const suyo = edges.filter((e) => e.from === n.id || e.to === n.id).sort((a, b) => (b.type === 'category') - (a.type === 'category'))
+      .map((e) => porId.get(e.from === n.id ? e.to : e.from)).find((c) => Number.isFinite(c?.x));
+    const c = porId.get(n.id);
+    c.x = (suyo?.x || 0) + 90 * Math.cos(i * 2.4); c.y = (suyo?.y || 0) + 90 * Math.sin(i * 2.4);
+  });
+  const sim = GrafoFisica.simular(todos, edges, { calor: nuevas.length < nodes.length ? 0.5 : 1 });
+  for (let i = 0; i < 700 && sim.paso(); i++);
+  for (const n of nuevas) { const c = porId.get(n.id); posicionesPlanas.set(n.id, { x: Math.round(c.x), y: Math.round(c.y) }); }
+}
+// Lleva las posiciones a lo dibujado; con `fin`, también al DataSet (si no, el siguiente cambio de color las devolvería)
+function pintarCuerpos(nodos, fin) {
+  for (const n of nodos) { const b = network.body.nodes[n.id]; if (b) { b.x = n.x; b.y = n.y; } }
+  if (fin) nodesDS.update(nodos.map((n) => ({ id: n.id, x: n.x, y: n.y })));
+  network.redraw();
+}
+function pararFisica() {
+  if (!fisica) return;
+  const { nodos, para, sim } = fisica;
+  fisica = null;
+  para?.();
+  sim.fin?.();
+  if (network) pintarCuerpos(nodos, true);
+}
+// Anima hasta que nada se mueve (`seguir` alarga el bucle mientras se arrastra). Con movimiento reducido, de una vez
+function animarFisica({ pasos = 1, seguir = () => false, alFinal } = {}) {
+  const esta = fisica;
+  const paso = () => {
+    if (fisica !== esta) return false;
+    let vivo = false;
+    for (let i = 0; i < pasos; i++) vivo = esta.sim.paso();
+    pintarCuerpos(esta.nodos);
+    if (vivo || seguir()) return true;
+    esta.para = null;
+    pararFisica(); alFinal?.();
+    return false;
+  };
+  esta.para?.();
+  esta.para = Mov.loop(paso);
+}
+function empezarArrastre(id, raton) {
+  pararFisica();
+  const nodos = cuerpos();
+  const mio = nodos.find((n) => n.id === id);
+  if (!mio) return;
+  fisica = { nodos, sim: GrafoFisica.arrastre(nodos, rawData.edges, id), arrastrando: true, agarre: { x: mio.x - raton.x, y: mio.y - raton.y } };
+  const esta = fisica;
+  if (!Mov.reduce()) animarFisica({ seguir: () => esta.arrastrando });
+}
+// El sitio sale del ratón, no del nodo dibujado: en cada fotograma la física lo repinta y leerlo de ahí lo dejaría clavado
+function seguirArrastre(raton) {
+  if (fisica?.arrastrando) fisica.sim.llevar(raton.x + fisica.agarre.x, raton.y + fisica.agarre.y);
+}
+function soltarArrastre() {
+  if (!fisica?.arrastrando) return;
+  fisica.arrastrando = false;
+  fisica.sim.soltar();
+  if (!Mov.reduce()) return;
+  for (let i = 0; i < 400 && fisica.sim.paso(); i++);
+  pararFisica();
 }
 
 function terminarDibujo(recuperarFoco) {
@@ -346,6 +439,9 @@ function terminarDibujo(recuperarFoco) {
   labelCanvas();
   renderNodeList();
   actualizarSeleccion();
+  GrafoDescubrir.pintar();
+  pintarFoco();
+  if (foco) requestAnimationFrame(() => { if (foco) encuadrarNodos(foco.encuadre); });  // al cambiar de vista
 }
 
 // El halo se dibuja en coordenadas del mapa, por debajo de los trazos y sin tocar la física.
@@ -365,13 +461,13 @@ function dibujarHalos(ctx, red, nodos, grupos, P) {
   // Evitar círculos enormes si se han arrastrado notas fuera del grupo.
   if (escala < 0.8) {
     for (const { raiz, miembros } of grupos.values()) {
-      const p = pos[raiz.id];
-      if (!p || miembros.length < 2) continue;
+      const sitios = miembros.map((id) => pos[id]).filter(Boolean);
+      if (!pos[raiz.id] || sitios.length < 2) continue;
+      // El centro es el de lo que ocupa el grupo: el nombre de la categoría puede estar a un lado
+      const xs = sitios.map((q) => q.x), ys = sitios.map((q) => q.y);
+      const p = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
       let radio = 0;
-      for (const id of miembros) {
-        const q = pos[id];
-        if (q) radio = Math.max(radio, Math.hypot(p.x - q.x, p.y - q.y));
-      }
+      for (const q of sitios) radio = Math.max(radio, Math.hypot(p.x - q.x, p.y - q.y));
       if (radio * escala > 380 || radio > 220 * Math.sqrt(miembros.length)) continue;
       const color = nodesDS.get(raiz.id).color.border;
       halo(p, color, radio * 1.35, 0.18);
@@ -570,7 +666,7 @@ function getDescendantIds(catId) {
 let lastToggle = { id: null, at: 0 };
 /* Plegar y desplegar como un mapa mental: al desplegar, las notas salen de su categoría hasta su sitio una tras otra
    (con fundido y frenando suave, sin rebote); al plegar, vuelven a ella y se desvanecen antes de ocultarse. Las líneas
-   las siguen solas (vis las dibuja entre los nodos). Lo que no tiene posición lo sigue colocando la física. */
+   las siguen solas (vis las dibuja entre los nodos). */
 const MAPA = { salir: 420, volver: 220, cascada: 18, cascadaMax: 260 };
 let plegando = false;
 const frena = (t) => 1 - Math.pow(1 - t, 4);
@@ -591,7 +687,7 @@ function moverNodos(ids, origen, { hacia, ms, alFinal, destinoFijo, opacidad }) 
       if (k < 1) quedan = true;
       const e = hacia === 'fuera' ? frena(k) : k * k;
       const desde = hacia === 'fuera' ? origen : destino[id], hasta = hacia === 'fuera' ? destino[id] : origen;
-      return { id, x: desde.x + (hasta.x - desde.x) * e, y: desde.y + (hasta.y - desde.y) * e, opacity: base[id] * (hacia === 'fuera' ? Math.min(1, e * 1.4) : 1 - e), physics: false };
+      return { id, x: desde.x + (hasta.x - desde.x) * e, y: desde.y + (hasta.y - desde.y) * e, opacity: base[id] * (hacia === 'fuera' ? Math.min(1, e * 1.4) : 1 - e) };
     }));
     if (quedan) requestAnimationFrame(paso);
     else if (alFinal) alFinal();
@@ -625,7 +721,7 @@ function toggleCategoryCollapse(catId) {
   const antes = new Set(nodesDS.getIds());
   collapsedCats.delete(catId);
   renderGraph();
-  const nuevos = nodesDS.get({ filter: (n) => !antes.has(n.id) && n.physics === false }).map((n) => n.id);
+  const nuevos = nodesDS.get({ filter: (n) => !antes.has(n.id) }).map((n) => n.id);
   if (!nuevos.length) return;
   // Primero en la categoría (invisibles), y en el siguiente cuadro empiezan a salir
   const sitio = network.getPositions(nuevos);
@@ -669,6 +765,8 @@ function openPanel(node) {
   markListCurrent();
   document.getElementById('panel-connect-btn').hidden = !editMode;
   updatePinButton(node);
+  GrafoDescubrir.ficha(node);
+  document.getElementById('panel-viaje-btn').hidden = !GrafoExplorar.cuenta(node);
   document.getElementById('node-panel').hidden = false;
 }
 function closePanel() {
@@ -699,7 +797,7 @@ function refreshEditBanner() {
   banner.innerHTML = linkSource
     ? `<strong>Nota de origen elegida.</strong><span>Toca la nota de destino para conectarlas.</span>
        <button type="button" class="btn btn-sm btn-ghost" data-call="cancelConnect">Cancelar</button>`
-    : `<strong>Modo edición</strong><span>${modoGrafo === 'normal' ? 'Arrastra notas para moverlas' : 'Arrastra para girar'} · <kbd>Ctrl</kbd> + clic en dos notas para conectarlas · clic derecho en una conexión para borrarla</span>`;
+    : `<strong>Modo edición</strong><span>${modoGrafo === 'normal' ? 'Arrastra notas para moverlas' : 'Arrastra para moverte'} · <kbd>Ctrl</kbd> + clic en dos notas para conectarlas · clic derecho en una conexión para borrarla</span>`;
 }
 
 function toggleEditMode() {
@@ -725,6 +823,100 @@ async function createEdge(source, target) {
   renderGraph();
   if (panelNodeId) openPanel(rawData.nodes.find(n => n.id === panelNodeId));
   toast('Notas conectadas');
+}
+/* Tras enlazar o deshacer en el texto de las notas (grafo-descubrir.js): los enlaces vienen del servidor */
+async function recargarGrafo() {
+  rawData = await api('/api/graph', { quiet: true });
+  renderGraph();
+  if (panelNodeId) openPanel(rawData.nodes.find(n => n.id === panelNodeId));
+}
+/* Quita el filtro o despliega las categorías que esconden alguna de estas notas */
+function mostrarNodos(ids) {
+  if (ids.every(id => nodesDS.get(id))) return;
+  for (const cat of [...collapsedCats]) {
+    const dentro = getDescendantIds(cat);
+    if (ids.some(id => dentro.includes(id))) collapsedCats.delete(cat);
+  }
+  if (ids.some(id => statusFilter !== 'all' && rawData.nodes.find(n => n.id === id)?.status !== statusFilter)) setStatusFilter('all');
+  else renderGraph();
+}
+/* Lista, Descubrir y Explorar ocupan el mismo sitio: al abrir uno se cierran los demás */
+function dejarSitio(quien) {
+  if (quien !== 'descubrir') GrafoDescubrir.cerrar();
+  if (quien !== 'explorar') GrafoExplorar.cerrar();
+  if (quien !== 'node-list' && !document.getElementById('node-list').hidden) toggleNodeList();
+}
+/* Lo que los paneles abiertos dejan libre del lienzo ({x, y, w, h}) */
+function huecoLibre() {
+  const caja = document.querySelector('.graph-stage').getBoundingClientRect();
+  const h = { x: 0, y: 0, w: caja.width, h: caja.height };
+  for (const id of ['node-list', 'descubrir', 'explorar', 'node-panel']) {
+    const r = document.getElementById(id).getBoundingClientRect();
+    if (!r.width) continue;
+    if (r.width > caja.width * 0.7) {  // en el móvil, a lo ancho: arriba la lista, abajo los demás
+      if (r.top - caja.top > caja.height / 4) h.h = Math.min(h.h, r.top - caja.top - h.y);
+    } else if (r.left - caja.left < caja.width / 2) { const fin = r.right - caja.left; h.w -= fin - h.x; h.x = fin; }
+    else h.w = Math.min(h.w, r.left - caja.left - h.x);
+  }
+  return h;
+}
+/* Encuadra estas notas en el hueco libre */
+function encuadrarNodos(ids) {
+  const hueco = huecoLibre();
+  if (espacio) return espacio.encuadrarNodos(ids, hueco);
+  const p = Object.values(network.getPositions(ids.filter(id => nodesDS.get(id))));
+  if (!p.length) return;
+  const W = network.canvas.frame.clientWidth, H = network.canvas.frame.clientHeight;
+  const x0 = Math.min(...p.map(q => q.x)), x1 = Math.max(...p.map(q => q.x)), y0 = Math.min(...p.map(q => q.y)), y1 = Math.max(...p.map(q => q.y));
+  const margen = Math.min(70, hueco.h / 6);
+  // Sitio para los rótulos, que van debajo de cada nota y crecen con el zoom, y un margen fijo hasta el borde
+  const scale = Math.max(p.length > 2 ? 0.03 : 0.3, Math.min(1.2, (hueco.w - margen) / (x1 - x0 + 150), (hueco.h - margen) / (y1 - y0 + 90)));
+  network.moveTo({
+    position: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, scale,
+    offset: { x: hueco.x + hueco.w / 2 - W / 2, y: hueco.y + hueco.h / 2 - H / 2 },
+    animation: Mov.reduce() ? false : { duration: 400, easingFunction: 'easeInOutQuad' },
+  });
+}
+/* Destaca unas notas y apaga el resto (grafo-explorar.js). f = null lo quita, o:
+   { colores: Map(id → color, o null para dejar el suyo), tramos: [{a, b}] del camino, actual: id de la nota en la que se está,
+     encuadre: [ids] que tienen que verse } */
+function enfocar(f) {
+  foco = f;
+  pintarFoco();
+}
+const TRAMO = 'camino:';
+function pintarFoco() {
+  if (espacio) { espacio.enfocar(foco); return; }
+  if (!network || (!foco && !focoPintado)) return;
+  const P = themePalette(), dentro = id => !foco || foco.colores.has(id);
+  if (foco?.colores !== focoPintado?.colores) {  // de un paso del viaje al siguiente solo cambian el tramo y la nota
+    nodesDS.update(estiloBase.nodos.map(n => {
+      const c = foco?.colores.get(n.id);
+      return { id: n.id, opacity: dentro(n.id) ? n.opacity ?? 1 : 0.12, ...(n.size && { size: c ? n.size * 2 : n.size }),
+        color: c ? { ...n.color, background: c, border: c } : n.color,
+        font: dentro(n.id) ? n.font : { ...n.font, color: 'rgba(0,0,0,0)', strokeWidth: 0 } };
+    }));
+    edgesDS.update(estiloBase.enlaces.map(e => {
+      if (!foco) return { id: e.id, color: e.color };
+      // Sin camino se ven los enlaces dentro de cada tema, de su color
+      const suyo = foco.tramos.length || !dentro(e.from) || foco.colores.get(e.from) !== foco.colores.get(e.to) ? null : foco.colores.get(e.from);
+      const c = suyo ? alpha(suyo, 0.6) : alpha(P.text2, 0.07);
+      return { id: e.id, color: { color: c, highlight: c, hover: c } };
+    }));
+  }
+  const grande = [focoPintado?.actual, foco?.actual].filter((id, i, l) => id && l.indexOf(id) === i && nodesDS.get(id));
+  nodesDS.update(estiloBase.nodos.filter(n => grande.includes(n.id) && n.size).map(n => {
+    const suya = n.id === foco?.actual, c = foco?.colores.get(n.id);
+    return { id: n.id, size: suya ? 20 : c ? n.size * 2 : n.size, borderWidth: suya ? 5 : n.borderWidth,
+      color: suya ? { ...n.color, background: P.accent, border: P.text } : c ? { ...n.color, background: c, border: c } : n.color };
+  }));
+  const tramos = (foco?.tramos || []).map(({ a, b }, i) => ({
+    id: TRAMO + i, from: a, to: b, physics: false, width: 5, dashes: false, selectionWidth: 0, arrows: { to: { enabled: false } },
+    color: { color: P.accent, highlight: P.accent, hover: P.accent }, smooth: { type: 'curvedCW', roundness: 0.1 },
+  }));
+  edgesDS.remove(edgesDS.getIds().filter(id => String(id).startsWith(TRAMO) && Number(String(id).slice(TRAMO.length)) >= tramos.length));
+  edgesDS.update(tramos);
+  focoPintado = foco;
 }
 async function deleteEdge(edgeId) {
   const edge = rawData.edges.find(e => e.id === edgeId);
@@ -752,12 +944,13 @@ async function saveLayout() {
 }
 async function resetLayout() {
   if (!network) return;
-  const ok = await uiConfirm('Recolocar el grafo', 'Las notas se moverán con la física. Las posiciones guardadas no cambian hasta que pulses Guardar.', { confirmLabel: 'Recolocar' });
-  if (!ok) return;
-  nodesDS.update(nodesDS.get().map(n => ({ id: n.id, physics: true })));
-  network.setOptions({ physics: { enabled: true } });
-  const red = network;
-  setTimeout(() => { if (red === network) red.setOptions({ physics: { enabled: false } }); }, 4000);
+  const ok = await uiConfirm('Recolocar el grafo', 'Cada nota se acerca a su categoría y a las que enlaza, sin que se pisen. Las fijadas no se mueven, y las posiciones guardadas no cambian hasta que pulses Guardar.', { confirmLabel: 'Recolocar' });
+  if (!ok || !network) return;
+  pararFisica();
+  const antes = network.getPositions(), nodos = cuerpos();
+  fisica = { nodos, sim: GrafoFisica.simular(nodos, rawData.edges) };
+  const listo = () => { fitAll(); toast('Grafo recolocado', { action: { label: 'Deshacer', onClick: () => { pararFisica(); animateTo(antes); } }, duration: 8000 }); };
+  if (Mov.reduce()) { for (let i = 0; i < 700 && fisica.sim.paso(); i++); pararFisica(); listo(); } else animarFisica({ pasos: 3, alFinal: listo });
 }
 
 /* ============================================================
@@ -772,7 +965,8 @@ function buildLegend() {
     Object.entries(STATUS_LABELS).map(([k, label]) => `<span class="legend-item"><span class="status-dot" data-status="${k}"></span>${label}${k === 'indice' ? ' (rombo)' : ''}</span>`).join('') +
     '<span class="legend-grow"></span>' +
     `<span class="legend-item"><svg width="24" height="6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5,4" style="color:var(--accent)"/></svg>Enlace [[ ]]</span>
-     <span class="legend-item"><svg width="24" height="6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke="currentColor" stroke-width="2" style="color:var(--warning)"/></svg>Manual</span>`;
+     <span class="legend-item"><svg width="24" height="6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke="currentColor" stroke-width="2" style="color:var(--warning)"/></svg>Manual</span>
+     <span class="legend-item" id="legend-oculta" hidden><svg width="24" height="6" aria-hidden="true"><line x1="1" y1="3" x2="24" y2="3" stroke="currentColor" stroke-width="2" stroke-dasharray="2,5" style="color:var(--success)"/></svg>Posible conexión</span>`;
 }
 function updateStats() {
   const notes = nodesDS ? nodesDS.get().filter(n => n.type === 'note').length : 0;
@@ -818,7 +1012,7 @@ async function openAutoLayout() {
     dlg.innerHTML = `<div class="modal-header"><h2 id="autoTitle">Generar grafo automático</h2>
         <button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
       <div class="modal-body stack">
-        <p>Se recolocan todos los nodos: la categoría mayor en el centro, las demás a su alrededor (cuanto más grande, más cerca), subcategorías en anillos por profundidad y las notas sin categoría en el anillo exterior.</p>
+        <p>Se recolocan todos los nodos: cada categoría, un racimo con sus notas alrededor; los temas que más se enlazan, juntos, y las notas sin categoría, en el borde.</p>
         <label class="check"><input type="checkbox" class="checkbox" id="autoRespect"><span><strong>Respetar nodos fijados</strong><br><span class="small muted" id="autoRespectHint"></span></span></label>
         <p class="small muted">Podrás deshacerlo con «Deshacer recolocado».</p></div>
       <div class="modal-footer"><span class="spacer"></span><button type="button" class="btn" data-close>Cancelar</button>
@@ -852,7 +1046,7 @@ async function runAutoLayout(respetar) {
 /* Movimiento suave de todos los nodos visibles a sus nuevas posiciones y encuadre final */
 function animateTo(targets) {
   if (!network) return;
-  network.setOptions({ physics: { enabled: false } });
+  pararFisica();
   const desde = network.getPositions();
   const ids = Object.keys(desde).filter((id) => targets[id]);
   const red = network;
@@ -863,7 +1057,7 @@ function animateTo(targets) {
   const paso = (now) => {
     if (network !== red) return;
     const k = dur ? Math.min(1, (now - t0) / dur) : 1, e = ease(k);
-    nodesDS.update(ids.map((id) => ({ id, x: desde[id].x + (targets[id].x - desde[id].x) * e, y: desde[id].y + (targets[id].y - desde[id].y) * e, physics: false })));
+    nodesDS.update(ids.map((id) => ({ id, x: desde[id].x + (targets[id].x - desde[id].x) * e, y: desde[id].y + (targets[id].y - desde[id].y) * e })));
     if (k < 1) requestAnimationFrame(paso); else { posicionesEnTransito = null; fitAll(); updateStats(); }
   };
   requestAnimationFrame(paso);
@@ -872,6 +1066,7 @@ function animateTo(targets) {
 async function undoAutoLayout() {
   try { await api('/api/graph/auto/deshacer', { method: 'POST' }); } catch { return; }
   toast('Posiciones anteriores restauradas', { type: 'info' });
+  pararFisica();
   cancelarHalo?.();
   posicionesEnTransito = null;
   network?.destroy();
@@ -943,6 +1138,7 @@ function markListCurrent() {
 function toggleNodeList() {
   const box = document.getElementById('node-list');
   const open = box.hidden;
+  if (open) dejarSitio('node-list');
   box.hidden = !open;
   document.getElementById('btnList').setAttribute('aria-expanded', String(open));
   if (open) { renderNodeList(); document.getElementById('node-list-q').focus(); } else document.getElementById('btnList').focus();

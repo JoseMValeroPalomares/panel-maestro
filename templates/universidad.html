@@ -1,6 +1,6 @@
 {% extends "_layout.html" %}
 {% from "_items.html" import note_dialog %}
-{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/editor-md.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/universidad.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/pdf-visor.css') }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/hoja-vinculos.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/editor-md.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/universidad.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/pdf-visor.css') }}">{% endblock %}
 {% block body_class %}page-universidad{% endblock %}
 {% block title_icon %}{{ icon('school') }}{% endblock %}
 {% block heading %}<span id="uniHeading">Universidad</span>{% endblock %}
@@ -65,7 +65,7 @@
 {{ note_dialog() }}
 {% endblock %}
 {% block scripts %}<script src="{{ asset('/static/vendor/marked/marked.min.js') }}"></script><script src="{{ asset('/static/vendor/dompurify/purify.min.js') }}"></script>
-<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/esquema.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script>
+<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/hoja-vinculos.js') }}" data-motor="{{ asset('/static/js/hoja-motor.js') }}"></script><script src="{{ asset('/static/js/esquema.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script>
 {% include '_cuaderno.html' %}
 <script src="{{ asset('/static/js/universidad.js') }}"></script>
 <script src="{{ asset('/static/js/pdf-notas.js') }}"></script><script src="{{ asset('/static/js/pdf-visor.js') }}"></script><script src="{{ asset('/static/js/uni-temas.js') }}"></script><script src="{{ asset('/static/js/uni-ejercicios.js') }}"></script>{% endblock %}

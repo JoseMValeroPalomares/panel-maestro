@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/prefs")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_.:-]{0,63}$")
 MAX_BYTES = 64_000
 # Claves que solo escribe el servidor (p. ej. el hash del enlace .ics): /api/prefs ni las enseña ni deja tocarlas
-PRIVATE = {"calendario.ics", "reminders.vistos", "enlaces.descartados"}
+PRIVATE = {"calendario.ics", "reminders.vistos", "enlaces.descartados", "grafo.descartes", "grafo.historia"}
 
 
 class PrefIn(BaseModel):

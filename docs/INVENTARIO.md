@@ -72,7 +72,7 @@ highlight.js 11.9.0, vis-network 9.1.9, fabric 5.3.0 (heredado), lucide-static ^
 | S-15 | Preferencias (`window.Prefs`) | `/api/prefs` con caché en localStorage, cola de «sucios» sin conexión y migración de claves antiguas. Claves: `nav`, `nav-folded`, `notes-fold`, `items-fold`, `item-notes-hidden`, `capture-key`, `calendar-view`, `inbox-type`, `inbox-sidebar`, `inbox-pane`, `tareas-view`, `tareas-sizes`, `tareas-filters`, `reminders`. |
 | S-16 | localStorage directo | `theme`, `nav`, `prefs-cache`, `previewPct` (Notas), `board-*` (tablero), `comidas_tab`, `comidas_mode`. |
 | S-17 | Enlace «Saltar al contenido», `main` con `tabindex=-1`, `aria-current` en navegación. |
-| S-18 | PWA | `/manifest.webmanifest` (inicio /hoy, accesos Notas/Inbox/Comidas), `/sw.js` (versión = hash del shell; red primero en páginas y API, stale-while-revalidate en recursos, página `offline.html`). Solo se registra en contexto seguro. Toasts «Sin conexión» / «Conexión recuperada». |
+| S-18 | PWA | `/manifest.webmanifest` (inicio /hoy, accesos Notas/Inbox/Comidas), `/sw.js` (versión = hash del shell; red primero en páginas y API, los recursos con `?v=` de la caché sin volver a pedirlos y los demás stale-while-revalidate, página `offline.html`). Solo se registra en contexto seguro. Toasts «Sin conexión» / «Conexión recuperada». |
 | S-19 | Recursos versionados | `asset()` añade `?v=hash` a CSS/JS/sprite para que el SW nunca sirva uno viejo. |
 | S-20 | Login | `/login` (contraseña, límite 8 intentos/15 min por IP, `next` sin redirecciones externas), `/logout` GET/POST. Cookie firmada 30 días o `Authorization: Bearer` / `X-API-Token`. Comprobación de `Origin` (CSRF). `auth-guard.js` redirige al login si la sesión caduca. |
 

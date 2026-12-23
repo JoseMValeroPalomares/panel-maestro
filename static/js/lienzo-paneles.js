@@ -9,8 +9,10 @@
      junto— son tarjetas que se arrastran al lienzo (o se pulsan: van al centro).
      Tecla I o su botón de la barra. El alto se cambia con el asa de arriba y se recuerda.
 
-   Los dos se muestran u ocultan igual que el minimapa y se recuerdan en este navegador. En móvil son hojas que suben
-   desde abajo (una cada vez) y se apartan mientras se arrastra algo hacia el lienzo. En /ruta/<id> no hay ninguno.
+   Los dos se muestran u ocultan igual que el minimapa y se recuerdan en el panel (preferencias `tablero.panel-formas` y
+   `tablero.panel-elementos`; con la ventana estrecha o en el móvil, las mismas con `-movil`): se entra como se dejó. En
+   móvil son hojas que suben desde abajo (una cada vez) y se apartan mientras se arrastra algo hacia el lienzo; apartarse
+   solas no cuenta como cerrarlas. En /ruta/<id> no hay ninguno.
    board.js pone lo soltado (window.Tablero.soltar) y lee los datos vivos de las tarjetas con `dato(tipo, id)`.
    ========================================================================== */
 (function () {
@@ -30,6 +32,8 @@
     formas: { el: $('boardFormas'), botones: [$('btnFormas')], clave: 'board-formas', porDefecto: false, desde: 'izquierda' },
     elementos: { el: $('boardDock'), botones: [$('btnElementos')], clave: 'board-elementos', porDefecto: true, desde: 'abajo' },
   };
+  let tocado = false;  // abierto o cerrado a mano en esta visita
+  const clave = (k) => `tablero.panel-${k}${mobile.matches ? '-movil' : ''}`;
   function poner(k, on, { recordar = true, foco = false } = {}) {
     const p = P[k];
     if (!p?.el) return;
@@ -39,7 +43,7 @@
     p.abierto = on;
     p.botones.forEach((b) => b?.setAttribute('aria-pressed', String(on)));
     layout.classList.toggle(`con-${k}`, on);
-    if (recordar && !mobile.matches) { try { localStorage.setItem(p.clave, on ? '1' : '0'); } catch { /* sin almacenamiento */ } }
+    if (recordar) { tocado = true; Prefs.set(clave(k), on); }
     const el = p.el;
     el.getAnimations?.().forEach((a) => a.cancel());
     const desliza = p.desde === 'abajo' ? [{ opacity: 0, translate: '0 16px' }, { opacity: 1, translate: '0 0' }] : [{ opacity: 0, translate: '-10px 0' }, { opacity: 1, translate: '0 0' }];
@@ -57,12 +61,13 @@
     }
   }
   const alternar = (k) => poner(k, !P[k].abierto);  // como el minimapa: el foco se queda donde estaba
+  // Lo que se guardaba en cada navegador antes de estar en las preferencias
+  const deAntes = (p) => { try { const v = mobile.matches ? null : localStorage.getItem(p.clave); return v === null ? p.porDefecto : v === '1'; } catch { return p.porDefecto; } };
   function inicial() {
     Object.entries(P).forEach(([k, p]) => {
-      let guardado = null;
-      if (!mobile.matches) { try { guardado = localStorage.getItem(p.clave); } catch { /* nada */ } }
-      // En móvil empieza abierta la lista (revisar y marcar es lo habitual), salvo si se llega a un tablero concreto
-      const on = mobile.matches ? k === 'elementos' && !/[?&](tablero|esquema|plantilla)=/.test(location.search) : guardado === null ? p.porDefecto : guardado === '1';
+      // En móvil, quien llega a un tablero concreto lo ve sin nada delante
+      const on = !(mobile.matches && /[?&](tablero|esquema|plantilla)=/.test(location.search)) && Prefs.get(clave(k), deAntes(p));
+      if (p.abierto === on) return;
       p.abierto = !on;  // fuerza el cambio
       poner(k, on, { recordar: false });
       if (!on) p.el.hidden = true;
@@ -78,7 +83,7 @@
     if (!mobile.matches || arrastre || window.Sortable?.dragging) return;
     Object.keys(P).forEach((k) => {
       const p = P[k];
-      if (p.abierto && !p.el.contains(e.target) && !p.botones.some((b) => b?.contains(e.target)) && !e.target.closest('.menu, dialog, .toast-region, .campo-pop, .board-ctx')) poner(k, false, { recordar: false });
+      if (p.abierto && !p.el.contains(e.target) && !p.botones.some((b) => b?.contains(e.target)) && !e.target.closest('.menu, dialog, .toast-region, .campo-pop, .board-ctx')) poner(k, false);
     });
   });
 
@@ -327,6 +332,7 @@
   }
 
   inicial();
+  Prefs.ready.then(() => { if (!tocado) inicial(); });  // lo dejado en otro equipo desde la última visita
   // El lienzo pide los datos aunque la banda esté cerrada: así sus tarjetas salen al día
   setTimeout(() => cargar(), 600);
   window.LienzoPaneles = { alternar, poner, abierto: (k) => !!P[k]?.abierto, dato, TIPOS, cargar };

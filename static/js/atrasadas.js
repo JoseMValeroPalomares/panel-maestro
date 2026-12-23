@@ -64,7 +64,9 @@
       const dlg = document.createElement('dialog');
       dlg.className = 'modal modal-sm';
       dlg.setAttribute('aria-labelledby', 'lateDateT');
-      const min = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+      const manana = new Date();
+      manana.setDate(manana.getDate() + 1);
+      const min = manana.toLocaleDateString('sv-SE');
       dlg.innerHTML = `<form method="dialog" class="late-date-form">
         <div class="modal-header"><h2 id="lateDateT">Posponer a…</h2><button type="button" class="btn btn-ghost btn-icon modal-close" data-close aria-label="Cerrar">${icon('x')}</button></div>
         <div class="modal-body"><label class="field"><span class="field-label">Fecha</span><input type="date" class="input" name="d" value="${data?.opciones?.manana || min}" required></label></div>

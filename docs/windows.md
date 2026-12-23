@@ -71,6 +71,8 @@ Medidas:
   vacía el `-shm` y recupera las transacciones confirmadas del `-wal` (sumas de comprobación por página; mismo orden
   de bytes en los dos sistemas, x86-64). Lo peligroso es un `-wal` a medias por un apagado brusco **y** un NTFS sin
   reparar; de lo segundo se encarga §2.1 y de lo primero el cerrojo (§3.3).
+- **En marcha** hay una conexión en reposo por BD (`core/db.py:anclar`): el `-shm` no se recrea con cada petición, que es
+  lo que fallaba en `ntfs3` (`SQLITE_IOERR_SHMMAP`). Cada escritura vuelca el `-wal` al `.db` al terminar.
 - **Cierre limpio**: al parar el panel, `PRAGMA wal_checkpoint(TRUNCATE)` en las dos BDs (todo pasa al `.db` y el
   `-wal` queda vacío) y el cerrojo se marca «cerrado».
 - **Windows no avisa al apagar a un proceso sin ventana** (el panel corre oculto): lo mata sin más. Por eso hay dos
@@ -80,6 +82,8 @@ Medidas:
   2. **checkpoint en reposo**: cada 2 minutos, si el `-wal` tiene algo, se pasa al `.db`. Así, aunque Windows mate el
      proceso, los datos en disco quedan casi siempre «en reposo», y un cerrojo sin cerrar con los datos en reposo no es
      un cierre sucio (§3.3).
+- **Error pasajero al abrir**: desde Linux 7.3.6, abrir la BD en `ntfs3` da a veces «disk I/O error». `core/db.py` lo reintenta y
+  apunta el código (`panel.db`). Los datos no se dañan; la investigación está en PROGRESS.md (2026-12-22).
 
 ### 2.3 Nombres de archivo
 

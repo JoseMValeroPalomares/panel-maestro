@@ -44,7 +44,7 @@ body { width: 380px; padding: 10px 12px 12px; display: flex; flex-direction: col
 .prop-top .prop-k { padding-top: 6px; }
 .prop-k { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
 .prop-v { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.props > .segmented, .props > .cat-picker { margin-left: 100px; }
+.props > .segmented { margin-left: 100px; }
 
 /* «Más opciones» plegado: cerrado enseña lo elegido */
 .more summary { display: flex; align-items: center; gap: 6px; min-height: 28px; font-size: 12px; font-weight: 600; color: var(--text-3); cursor: pointer; list-style: none; border-radius: var(--r-sm); }
@@ -68,7 +68,7 @@ body { width: 380px; padding: 10px 12px 12px; display: flex; flex-direction: col
 .url-field input::placeholder { color: var(--placeholder); }
 
 /* Tiempo automático: lo que se está contando ahora, o la pregunta de una web dudosa */
-.tiempo { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; border-radius: var(--r-sm); font-size: 12px;
+.tiempo { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 8px 12px; border-radius: var(--r-sm); font-size: 12px;
   background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success-text); }
 .tiempo[hidden] { display: none; }
 .tiempo[data-state="pregunta"] { background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning-text); }
@@ -76,6 +76,54 @@ body { width: 380px; padding: 10px 12px 12px; display: flex; flex-direction: col
 .tiempo-text { flex: 1 1 180px; min-width: 0; line-height: 1.35; }
 .tiempo-acc { display: flex; gap: 6px; }
 .tiempo-acc[hidden] { display: none; }
+
+/* Contando: el texto a la izquierda (qué se cuenta y para qué paso) y el reloj a la derecha, en una tarjeta baja */
+.tiempo[data-state="ok"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 6px 8px 6px 12px; border: 1px solid color-mix(in srgb, var(--success) 28%, transparent); }
+.tiempo[data-state="ok"] > .tiempo-icon { display: none; }
+.tiempo[data-state="ok"] .tiempo-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tiempo-que { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; line-height: 1.25; color: var(--success-text); }
+.tiempo-que .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tiempo-que strong { font-weight: 750; color: var(--text); }
+.tiempo-para { padding-left: 15px; font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tiempo-dot { display: none; position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--success); flex-shrink: 0; }
+.tiempo[data-state="ok"] .tiempo-dot { display: block; }
+.tiempo-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--success); opacity: 0;
+  animation: tiempo-late 1.6s var(--ease-out) infinite; }
+.tiempo[data-state="ok"]:has(.is-paused) .tiempo-dot { opacity: 0.45; }
+.tiempo[data-state="ok"]:has(.is-paused) .tiempo-dot::after { animation: none; }
+@keyframes tiempo-late { from { opacity: 0.6; transform: scale(1); } to { opacity: 0; transform: scale(2.6); } }
+
+/* La esfera (lib/esfera.js): la del pomodoro del Panel, en el verde del tiempo automático */
+.tiempo-reloj { --esfera: 84px; --ring: var(--success); }
+.tiempo-reloj[hidden] { display: none; }
+.esfera { position: relative; width: var(--esfera); aspect-ratio: 1; flex-shrink: 0; display: grid; place-items: center; }
+.esfera-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.esfera-ticks line { stroke: color-mix(in srgb, var(--text-3) 35%, transparent); stroke-width: 1.4; stroke-linecap: round; transition: stroke 160ms; }
+.esfera-ticks line.is-long { stroke: var(--text-3); opacity: 0.7; }
+.esfera-ticks line.is-lit { stroke: var(--ring); opacity: 1; stroke-width: 2.2; }
+.esfera-track { fill: none; stroke: color-mix(in srgb, var(--text) 10%, transparent); stroke-width: 9; }
+.esfera-arc, .esfera-glow, .esfera-head { fill: none; stroke-linecap: round; stroke-dasharray: 0 1; }
+.esfera-arc { stroke: var(--ring); stroke-width: 9; }
+.esfera-glow { stroke: var(--ring); stroke-width: 18; opacity: 0; }  /* sin blur(): era lo que pesaba */
+.esfera-head { stroke: color-mix(in srgb, var(--ring) 35%, #fff); stroke-width: 9; opacity: 0; }
+.esfera-inner { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--text); }
+.esfera-time { font-size: calc(var(--esfera) * 0.2); font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.1;
+  white-space: nowrap; transition: opacity 300ms; }
+.esfera-time.is-long { font-size: calc(var(--esfera) * 0.155); }
+.esfera.is-paused .esfera-time { opacity: 0.55; }
+.esfera-phase { font-size: 10px; font-weight: 600; color: var(--text-3); }
+.esfera.is-full .esfera-phase { color: var(--success-text); }
+/* Dígitos que ruedan como un cuentakilómetros: solo el que cambia, con el viejo saliendo por arriba */
+.esfera-dig { position: relative; display: inline-block; width: 0.62em; height: 1.1em; overflow: hidden; vertical-align: top; text-align: center;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent); mask-image: linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent); }
+.esfera-dig > span { display: block; height: 1.1em; line-height: 1.1em; }
+.esfera-dig.is-rolling > span { animation: esfera-roll 260ms var(--ease-out-expo) both; }
+.esfera-colon { display: inline-block; width: 0.3em; text-align: center; color: var(--text-3); transform: translateY(-0.04em); }
+@keyframes esfera-roll { from { transform: translateY(0); } to { transform: translateY(-1.1em); } }
+@media (prefers-reduced-motion: reduce) {
+  .esfera-dig.is-rolling > span { animation: none; transform: translateY(-1.1em); }
+}
 
 /* Prioridad en un clic: el color solo marca la elegida */
 .prio { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -151,7 +199,18 @@ body { width: 380px; padding: 10px 12px 12px; display: flex; flex-direction: col
 .detected-reason { color: var(--text-3); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detected .link { flex-shrink: 0; font-size: 12px; }
 
-/* Categoría automática (popup.js:detectCategory): como la clasificación; «Cambiar» abre el campo y los chips */
+/* Categoría del Baúl (popup.js:detectCategory): se escribe en el campo; la detección lo rellena y dice debajo de
+   dónde sale. El botón de al lado despliega las categorías como chips (un extra, no hace falta para escribir). */
+.cat-field { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.cat-field .input { flex: 1; min-width: 0; font-weight: 600; }
+.cat-field .input::placeholder { font-weight: 400; }
+.cat-field[data-kind="channel"] .input, .cat-field[data-kind="mine"] .input {
+  border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--field)); }
+.cat-field[data-certain="false"] .input:not(:focus) { border-style: dashed; }
+.cat-more { width: 30px; min-height: 30px; }
+.cat-more .icon { transition: transform 220ms var(--ease-out-expo, ease-out); }
+.cat-more[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.cat-reason { margin-top: -2px; font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-reason:empty { display: none; }
 .cat-picker { display: flex; flex-direction: column; gap: 6px; }
 .cat-picker[hidden] { display: none; }
-#catDetected[data-kind="mine"] .badge-detected { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }

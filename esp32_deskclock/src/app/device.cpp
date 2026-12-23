@@ -1,4 +1,4 @@
-// Hardware del panel: pantalla ILI9341, RTC DS3231 + NTP, WiFi + WebSocket, mando IR y DHT22.
+// Hardware del panel: pantalla ILI9341 (DMA y desplazamiento por hardware), RTC DS3231 + NTP, WiFi + WebSocket, mando IR y DHT22.
 #ifdef ARDUINO
 #include "device.h"
 
@@ -20,8 +20,6 @@
 
 #include "../../config.h"
 #include "../gfx/scene.h"
-#include "../model/calendar.h"
-#include "../model/media.h"
 #include "../ui/ui.h"
 #include "device_internal.h"
 #include "protocol.h"
@@ -33,11 +31,55 @@ namespace {
 // ═════════════════════════════════════════════════════════════════════
 TFT_eSPI tft;
 
+// Dos búferes: mientras uno viaja a la pantalla por DMA se pinta el otro. El bus es solo de la pantalla (la SD se lee
+// antes de activar el DMA y no se vuelve a tocar: device_rescueSd).
 class TftCanvas : public Canvas {
  public:
-  void pushRows(int x, int y, int w, int h, const uint16_t* px) override {
-    tft.pushImage(x, y, w, h, const_cast<uint16_t*>(px));
+  bool begin() {
+    for (auto& b : buf_) b = (uint16_t*)heap_caps_malloc(BUF_PX * 2, MALLOC_CAP_DMA);
+    return buf_[0] && buf_[1];
   }
+  void window(const Rect& r) override {
+    open();
+    tft.dmaWait();
+    tft.setAddrWindow(r.x, r.y, r.w, r.h);
+  }
+  uint16_t* acquire() override { return buf_[next_ ^= 1]; }  // el otro es el que puede estar viajando
+  void commit(uint16_t* buf, int px) override {
+    // La pantalla quiere el byte alto primero: se dan la vuelta de dos en dos píxeles
+    uint32_t* w = (uint32_t*)buf;
+    for (int i = (px + 1) >> 1; i > 0; i--, w++) *w = (*w & 0x00FF00FF) << 8 | (*w >> 8 & 0x00FF00FF);
+    tft.pushPixelsDMA(buf, px);  // espera al envío anterior, no a este
+  }
+  uint32_t flips = 0;  // fotogramas enviados
+  void finish() override {
+    if (!open_) return;
+    flips++;
+    tft.dmaWait();
+    tft.endWrite();
+    open_ = false;
+  }
+  // Desplazamiento vertical del ILI9341, que apaisado es horizontal. Con la rotación 3 las filas de su memoria van al
+  // revés que las columnas de la pantalla, de ahí el cambio de signo.
+  void scroll(int s) override {
+    finish();
+    const uint16_t at = (uint16_t)((SCREEN_WIDTH - s) % SCREEN_WIDTH);
+    tft.startWrite();
+    tft.writecommand(0x37);  // VSCRSADD
+    tft.writedata(at >> 8);
+    tft.writedata(at & 0xFF);
+    tft.endWrite();
+  }
+
+ private:
+  void open() {
+    if (open_) return;
+    tft.startWrite();
+    open_ = true;
+  }
+  uint16_t* buf_[2] = {nullptr, nullptr};
+  int next_ = 0;
+  bool open_ = false;
 } canvas;
 
 // ═════════════════════════════════════════════════════════════════════
@@ -68,7 +110,7 @@ void timePoll() {
 
 // ═════════════════════════════════════════════════════════════════════
 // Red: la tarea de AsyncTCP solo junta los trozos del mensaje y lo encola;
-// loop() lo procesa (nada de pantalla ni SD desde la tarea de red).
+// loop() lo procesa (nada de pantalla ni archivos desde la tarea de red).
 // ═════════════════════════════════════════════════════════════════════
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
@@ -157,6 +199,7 @@ void netProcess() {
 void heartbeatPoll() {
   static uint32_t last = 0;
   const uint32_t now = millis();
+  if (ui::busy()) return;  // que no tropiece una animación
   if (!helloPending && now - last < 30000) return;
   if (helloPending && now - last < 1000) return;  // varios clientes a la vez: un solo saludo
   helloPending = false;
@@ -268,7 +311,8 @@ uint32_t lastDht = 0, lastDhtOk = 0;
 void dhtPoll() {
   const uint32_t now = millis();
   if (lastDht && now - lastDht < 30000) return;
-  if (!IrReceiver.isIdle()) return;
+  // Bloquea unos 25 ms: ni con una tecla a medias ni en mitad de una animación (salvo que lleve mucho sin leerse)
+  if (!IrReceiver.isIdle() || (ui::busy() && now - lastDht < 60000)) return;
   lastDht = now;
   if (dht.read()) {
     const float t = dht.readTemperature(), h = dht.readHumidity();  // usan la lectura de arriba
@@ -284,12 +328,6 @@ void dhtPoll() {
 // Enlaces con platform_esp32.cpp
 // ═════════════════════════════════════════════════════════════════════
 SPIClass& device_spi() { return tft.getSPIinstance(); }
-
-void device_onSdMounted() {
-  calendar::load();
-  look::load();
-  ui::invalidate();
-}
 
 void device_netInfo(SysInfo& o) {
   o.clients = (int)ws.count();
@@ -319,14 +357,19 @@ namespace device {
 void beginDisplay() {
   tft.init();
   tft.setRotation(3);
-  tft.setSwapBytes(true);
-  tft.fillScreen(0x18C3);  // pal::base, mientras arranca
-  ui::begin(&canvas);
+  tft.setSwapBytes(false);
+  tft.fillScreen(pal::bg);
+  tft.writecommand(0x33);  // VSCRDEF: se desplaza la pantalla entera
+  for (const uint16_t v : {0, SCREEN_WIDTH, 0}) { tft.writedata(v >> 8); tft.writedata(v & 0xFF); }
 }
 
 void beginStorage() {
+  device_storageBegin();
   digitalWrite(TFT_CS, HIGH);  // la pantalla suelta el bus antes de hablar con la SD
-  device_sdMount();
+  device_rescueSd();
+  // A partir de aquí el bus es solo de la pantalla
+  if (!tft.initDMA() || !canvas.begin()) logf("pantalla: sin memoria para el DMA");
+  ui::begin(&canvas);
 }
 
 void beginTime() {
@@ -377,21 +420,20 @@ void beginWatchdog() {
   SysInfo s;
   sysInfo(s);
   logf("arranque: firmware %s, MAC %s, motivo: %s", s.fw, s.mac, s.resetReason);
-  // 20 s: montar una SD que no responde tarda unos segundos; un cuelgue de verdad no se recupera solo
+  // 20 s: de sobra para lo más lento (dar formato a la flash); un cuelgue de verdad no se recupera solo
   const esp_task_wdt_config_t cfg = {.timeout_ms = 20000, .idle_core_mask = 1 << 0, .trigger_panic = true};
   esp_task_wdt_reconfigure(&cfg);
   enableLoopWDT();  // loop() lo alimenta en cada vuelta (lo hace el núcleo de Arduino)
 }
 
 void poll() {
-  netProcess();
+  if (!ui::sliding()) netProcess();
   irPoll();
   wifiPoll();
   heartbeatPoll();
   heapPoll();
   dhtPoll();
   timePoll();
-  device_sdPoll();
   static uint32_t lastClean = 0;
   // Con 4 se cerraban clientes en cadena: el panel tiene 2 conexiones fijas, más la web (PC y móvil)
   // y las conexiones cortas de la sincronización de iCloud
@@ -404,4 +446,8 @@ void poll() {
 }
 
 }  // namespace device
+
+#ifdef PANEL_DEBUG
+#include "debug.h"
+#endif
 #endif  // ARDUINO

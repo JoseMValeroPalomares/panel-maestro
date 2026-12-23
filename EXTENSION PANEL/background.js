@@ -156,6 +156,9 @@ const canales = new Map();     // canal → { tracked, at }
 const respuestas = new Map();  // «pestaña|web» → { si, visto }
 let pregunta = null;           // { tabId, host, clase, etiqueta, title, asignatura_id, at }
 let ahora = null;              // último pulso contado: lo enseña el popup
+let racha = null;              // { clase, etiqueta, desde, visto, activa }: lo que se cuenta sin cortes (el aviso sale al empezar)
+let contadorAt = 0;            // el último pulso dijo que el contador del Panel ya mide este rato
+const RACHA_CORTE_MS = 150000; // más de esto sin contar = otra racha (y otro aviso)
 
 async function tienePestanas() {
   try { return await browser.permissions.contains({ permissions: ['tabs'] }); } catch { return false; }
@@ -185,6 +188,7 @@ async function canalEnBaul(channel) {
 
 function videoEnMarcha(msg) {
   yt = { at: Date.now(), title: String(msg.title || ''), channel: String(msg.channel || ''), channelName: String(msg.channelName || ''), video: msg.video_id };
+  vistazo().catch(() => {});  // un vídeo que cuenta avisa al empezar a reproducirse
 }
 
 function esDelPanel(url) {
@@ -217,24 +221,90 @@ async function pulso(body) {
     for (const it of cola) await Panel.request('/api/tiempo-auto/pulso', { method: 'POST', body: it }).catch(() => null);
   }
   if (r?.clase) ahora = { ...r, at: Date.now() };
+  if (r?.motivo === 'contador') contadorAt = Date.now();
+  if (r?.clase && r.motivo !== 'contador') empieza(r.clase, r.etiqueta, '', r.paso);  // aceptado (lo solapado no suma, pero cuenta)
   if (r?.completado) notify(`Hecho solo: ${r.completado.titulo}`, `${r.completado.minutos} min. Lo que sigas sumando cuenta como extra.`);
   return r;
 }
 
 function estadoTiempo() {
-  return {
-    pregunta: pregunta ? { host: pregunta.host, etiqueta: pregunta.etiqueta } : null,
-    ahora: ahora && Date.now() - ahora.at < 150000 ? ahora : null,
-  };
+  const now = Date.now();
+  const r = racha?.activa && now - racha.visto < RACHA_CORTE_MS ? racha : null;
+  let a = racha?.activa !== false && ahora && now - ahora.at < RACHA_CORTE_MS ? ahora : null;  // se ha ido: ya no
+  // Recién entrado (aún sin el pulso del minuto): ya se cuenta, el reloj sale desde el principio de la racha
+  if (!a && r) a = { clase: r.clase, etiqueta: r.etiqueta, at: r.visto };
+  if (a) a = { ...a, desde: r && r.clase === a.clase ? r.desde : a.at };
+  return { pregunta: pregunta ? { host: pregunta.host, etiqueta: pregunta.etiqueta } : null, ahora: a };
 }
+
+/* ---------- Aviso al empezar a contar ----------
+   Una notificación del sistema la primera vez que algo cuenta (al entrar en la página, sin esperar al pulso del
+   minuto) y otra solo si cambia lo que se cuenta o se para más de RACHA_CORTE_MS. Se apaga en las opciones. */
+const etiquetaDe = (clase) => String(reglas?.clases?.[clase]?.etiqueta || clase || '');
+async function empieza(clase, etiqueta, donde = '', paso = null) {
+  if (!clase) return;
+  const now = Date.now();
+  if (racha && racha.clase === clase && now - racha.visto < RACHA_CORTE_MS) { racha.visto = now; racha.activa = true; return; }
+  racha = { clase, etiqueta: etiqueta || etiquetaDe(clase), desde: now, visto: now, activa: true };
+  const { tiempoAviso = true } = await browser.storage.local.get('tiempoAviso');
+  if (!tiempoAviso) return;
+  const que = racha.etiqueta.toLowerCase();
+  const msg = paso ? `Este rato suma a «${paso.titulo}» (${paso.minutos} de ${paso.objetivo} min).`
+    : `Este rato${donde ? ` en ${donde}` : ''} cuenta para tus rutinas. Abre la extensión para ver el reloj.`;
+  browser.notifications.create('tiempo-contando', { type: 'basic', iconUrl: browser.runtime.getURL('icons/icon.svg'), title: `Contando ${que}`, message: msg }).catch(() => {});
+}
+
+// Lo de delante ya no cuenta: el popup deja de decir «Contando» (la racha sigue, así volver enseguida no avisa otra vez)
+function parar() {
+  if (racha) racha.activa = false;
+  ahora = null;
+}
+
+// ¿Lo que hay delante cuenta? La misma decisión que tickTiempo, pero sin mandar nada: solo para avisar al entrar
+async function vistazo() {
+  const { tiempoAuto = true } = await browser.storage.local.get('tiempoAuto');
+  if (!tiempoAuto || Date.now() - contadorAt < RACHA_CORTE_MS) return;
+  const r = await cargarReglas();
+  if (!r?.activo) return;
+  let clase = null, donde = '';
+  if (yt && Date.now() - yt.at < 75000) {
+    const c = Tiempo.clasificar(r, { url: 'https://www.youtube.com/watch', title: `${yt.title} ${yt.channelName}` }, { video: true });
+    if (c) clase = c.clase;
+    else if (r.youtube && r.youtube_baul && await canalEnBaul(yt.channel)) clase = r.youtube_baul;
+    donde = 'YouTube';
+  }
+  if (!clase && await tienePestanas()) {
+    let win = null;
+    try { win = await browser.windows.getLastFocused({ populate: true }); } catch { return; }
+    const tab = win?.focused ? win.tabs?.find((t) => t.active) : null;
+    if (!win?.focused) return;  // Firefox detrás: no se sabe qué se mira (el pulso tampoco cuenta)
+    if (!tab?.url || !/^https?:/i.test(tab.url) || esDelPanel(tab.url)) return parar();
+    if (/(^|\.)youtube\.com$/.test(Tiempo.host(tab.url)) && await Panel.hasHost(Panel.YOUTUBE)) return;  // lo avisa youtube.js
+    const c = Tiempo.clasificar(r, tab);
+    if (!c || (c.modo === 'preguntar' && !respuestas.get(clave(tab.id, c.host))?.si)) return parar();
+    clase = c.clase;
+    donde = c.host;
+  }
+  if (clase && await activo(180)) empieza(clase, etiquetaDe(clase), donde);
+}
+let vistazoTimer = null;
+function vistazoPronto() {  // tras un cambio de pestaña: un respiro, así pasar de largo por una página no avisa
+  clearTimeout(vistazoTimer);
+  vistazoTimer = setTimeout(() => { vistazo().catch(() => {}); }, 2500);
+}
+browser.tabs.onActivated?.addListener(vistazoPronto);
+browser.tabs.onUpdated?.addListener((id, info, tab) => { if (tab?.active && (info.url || info.status === 'complete')) vistazoPronto(); });
+browser.windows.onFocusChanged?.addListener(vistazoPronto);
 
 const clave = (tabId, host) => `${tabId}|${host}`;
 
 async function preguntar(tab, c) {
-  const etiqueta = reglas?.clases?.[c.clase]?.etiqueta || c.clase;
-  const nueva = !pregunta || pregunta.tabId !== tab.id || pregunta.host !== c.host;
-  pregunta = { tabId: tab.id, host: c.host, clase: c.clase, etiqueta, title: tab.title || '', asignatura_id: c.asignatura_id || null, at: Date.now() };
+  // «estudio de GP»: en minúscula aquí, así el popup y la página la ponen tal cual
+  const etiqueta = String(reglas?.clases?.[c.clase]?.etiqueta || c.clase).toLowerCase() + (c.codigo ? ` de ${c.codigo}` : '');
+  const nueva = !pregunta || pregunta.tabId !== tab.id || pregunta.host !== c.host || pregunta.etiqueta !== etiqueta;
+  pregunta = { tabId: tab.id, host: c.host, clase: c.clase, etiqueta, title: tab.title || '', url: tab.url, asignatura_id: c.asignatura_id || null, at: Date.now() };
   if (!nueva) return;
+  parar();  // mientras pregunta, no cuenta
   refreshBadge();
   // Dentro de la página, si hay permiso para esa web (las de la universidad se piden en las opciones)
   try {
@@ -251,7 +321,7 @@ async function responder(si, siempre = false, tabId = null) {
   respuestas.set(clave(p.tabId, p.host), { si, visto: Date.now() });
   pregunta = null;
   refreshBadge();
-  if (si) await pulso({ fuente: 'web', clase: p.clase, texto: p.title, asignatura_id: p.asignatura_id, segundos: Math.min(120, Math.max(30, Math.round((Date.now() - p.at) / 1000) + 60)) });
+  if (si) await pulso({ fuente: 'web', clase: p.clase, texto: p.title, url: p.url, asignatura_id: p.asignatura_id, segundos: Math.min(120, Math.max(30, Math.round((Date.now() - p.at) / 1000) + 60)) });
   if (siempre) {  // «no volver a preguntar en esta web»: se guarda en el Panel (Ajustes → Tiempo automático)
     try {
       const { ajustes } = await Panel.request('/api/tiempo-auto/ajustes');
@@ -294,7 +364,7 @@ async function tickTiempo() {
     vale.visto = Date.now();
     if (!vale.si) return;
   }
-  return pulso({ fuente: 'web', clase: c.clase, texto: tab.title || '', asignatura_id: c.asignatura_id || null });
+  return pulso({ fuente: 'web', clase: c.clase, texto: tab.title || '', url: c.clase === 'estudio' ? tab.url : undefined, asignatura_id: c.asignatura_id || null });
 }
 browser.tabs.onRemoved?.addListener((id) => {
   for (const k of [...respuestas.keys()]) if (k.startsWith(id + '|')) respuestas.delete(k);

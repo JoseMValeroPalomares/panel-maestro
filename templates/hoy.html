@@ -1,5 +1,5 @@
 {% extends "_layout.html" %}
-{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/esfera.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/hoy.css') }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/hoy.css') }}">{% endblock %}
 {% block body_class %}page-hoy{% endblock %}
 {% block title_icon %}{{ icon('sun') }}{% endblock %}
 {% block heading %}<span id="hoyTitle">Hoy</span>{% endblock %}
@@ -44,7 +44,7 @@
     <div class="hoy-mas">
       <section class="panel hoy-card" aria-labelledby="hRepaso"><div class="panel-header"><h2 id="hRepaso">{{ icon('layers', 'icon-sm') }}Repaso</h2></div>
         <div class="panel-body" id="hoyRepaso"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
-      <section class="panel hoy-card" aria-labelledby="hComida"><div class="panel-header"><h2 id="hComida">{{ icon('utensils-crossed', 'icon-sm') }}Comida</h2><span class="grow"></span><a class="tiny" href="/comidas/">Plan</a></div>
+      <section class="panel hoy-card" aria-labelledby="hComida"><div class="panel-header"><h2 id="hComida">{{ icon('utensils-crossed', 'icon-sm') }}Comida</h2><span class="grow"></span><a class="tiny" href="/comidas/?vista=plan">Plan</a></div>
         <div class="panel-body" id="hoyComida"><span class="skeleton skeleton-line hoy-sk"></span></div></section>
       <section class="panel hoy-card" aria-labelledby="hDinero" id="hoyDineroCard" hidden><div class="panel-header"><h2 id="hDinero">{{ icon('wallet', 'icon-sm') }}Dinero</h2><span class="grow"></span><a class="tiny" href="/economia">Economía</a></div>
         <div class="panel-body" id="hoyDinero"></div></section>
@@ -55,4 +55,4 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ asset('/static/js/esfera.js') }}"></script><script src="{{ asset('/static/js/hoy.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('/static/js/hoy.js') }}"></script>{% endblock %}

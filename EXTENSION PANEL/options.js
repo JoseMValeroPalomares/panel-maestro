@@ -11,9 +11,7 @@ const $ = (id) => document.getElementById(id);
 function show(type, text) {
   const el = $('result');
   el.dataset.type = type;
-  el.innerHTML = `<svg class="icon"><use href="icons.svg#i-${type === 'ok' ? 'check' : type === 'info' ? 'radar' : 'circle-alert'}"/></svg><span></span>`;
-  el.querySelector('span').textContent = text;
-  if (type === 'ok') el.querySelector('svg').replaceWith(Mov.tick());
+  el.replaceChildren(type === 'ok' ? Mov.tick() : Dom.icon(type === 'info' ? 'radar' : 'circle-alert'), Dom.h('span', {}, text));
   if (!el.hidden) { el.hidden = true; void el.offsetWidth; }   // el aviso nuevo vuelve a entrar
   el.hidden = false;
   if (type === 'error') Mov.shake(el);
@@ -174,8 +172,10 @@ $('ytPct').addEventListener('change', () => {
 let websPreguntar = [];
 const patronesWeb = (hosts) => hosts.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]);
 async function syncTiempo() {
-  const { tiempoAuto = true } = await browser.storage.local.get('tiempoAuto');
+  const { tiempoAuto = true, tiempoAviso = true } = await browser.storage.local.get(['tiempoAuto', 'tiempoAviso']);
   $('tiempoAuto').checked = tiempoAuto;
+  $('tiempoAviso').checked = tiempoAviso;
+  $('tiempoAviso').disabled = !tiempoAuto;
   let pest = true;
   try { pest = await browser.permissions.contains({ permissions: ['tabs'] }); } catch { pest = true; }
   $('tiempoPermRow').hidden = pest || !tiempoAuto;
@@ -194,6 +194,7 @@ $('tiempoAuto').addEventListener('change', () => {
   browser.storage.local.set({ tiempoAuto: on });
   asked.then(() => syncTiempo());
 });
+$('tiempoAviso').addEventListener('change', () => browser.storage.local.set({ tiempoAviso: $('tiempoAviso').checked }));
 $('tiempoPerm').addEventListener('click', () => askTabs().then(() => syncTiempo()));
 $('tiempoWebsPerm').addEventListener('click', () => {
   (browser.permissions?.request ? browser.permissions.request({ origins: patronesWeb(websPreguntar) }) : Promise.resolve(true))

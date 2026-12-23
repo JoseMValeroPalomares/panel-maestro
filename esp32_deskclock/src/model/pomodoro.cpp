@@ -45,6 +45,16 @@ uint32_t remainingSec() {
   return el >= total ? 0 : (total - el + 999) / 1000;
 }
 
+float progress() {
+  const uint32_t total = totalSec() * 1000, el = elapsedMs();
+  return !total ? 0 : el >= total ? 1 : (float)el / total;
+}
+
+uint32_t msToNextSecond() {
+  const uint32_t total = totalSec() * 1000, el = elapsedMs();
+  return state != RUNNING || el >= total ? 1000 : (total - el) % 1000 + 1;
+}
+
 static void registerStudy() {
   const int32_t today = todayDays();
   if (!today || today == lastStudyDay) return;

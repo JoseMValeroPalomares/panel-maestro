@@ -353,7 +353,7 @@
     const done = b.getAttribute('aria-checked') !== 'true';
     b.classList.toggle('done', done);
     b.setAttribute('aria-checked', String(done));
-    if (done) { b.classList.remove('is-just-checked'); void b.offsetWidth; b.classList.add('is-just-checked'); window.Sonido?.play('hecho'); }
+    if (done) { b.classList.remove('is-just-checked'); void b.offsetWidth; b.classList.add('is-just-checked'); window.Fx?.hecho(b); }
     b.closest('.rt-step')?.classList.toggle('is-done', done);
     try { await api(`/api/items/${b.dataset.rtCheck}`, { method: 'PATCH', body: { done, day: S.fecha }, quiet: true }); } catch {
       b.classList.toggle('done', !done); b.setAttribute('aria-checked', String(!done));

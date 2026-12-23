@@ -110,7 +110,9 @@
   }
 
   let timer = 0;
-  const schedulePaint = () => { clearTimeout(timer); timer = setTimeout(paint, 200); };
+  // Como mucho un repintado cada 300 ms: YouTube cambia el DOM sin parar (comentarios, chat, miniaturas) y reiniciar
+  // un temporizador en cada cambio era trabajo de más (y con cambios continuos, nunca llegaba a pintar)
+  const schedulePaint = () => { if (!timer) timer = setTimeout(() => { timer = 0; paint(); }, 300); };
 
   async function onChannelPage() {
     const ch = pageChannel();

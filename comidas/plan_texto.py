@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from .core import _slot_id, _sync_franjas
 from .database import get_db
+from .plan_deshacer import guardar
 
 router = APIRouter()
 
@@ -275,6 +276,15 @@ def guardar_plan_texto(data: TextoIn):
                         ).lastrowid
                     p["id"] = creados[k]
         # Cada comida escrita se cambia entera: el primero es el principal y los demás, adicionales
+        deshacer = guardar(
+            conn,
+            [
+                _slot_id(conn, _semana_de(date.fromisoformat(fila["fecha"])), fila["dia"], franja)
+                for fila in dias
+                for franja in FRANJAS
+                if fila[franja] is not None
+            ],
+        )
         for fila in dias:
             semana = _semana_de(date.fromisoformat(fila["fecha"]))
             for franja in FRANJAS:
@@ -299,4 +309,5 @@ def guardar_plan_texto(data: TextoIn):
         "dias": dias,
         "avisos": avisos,
         "creados": [x for x in lista_nuevos if x["clave"] in creados],
+        **deshacer,
     }

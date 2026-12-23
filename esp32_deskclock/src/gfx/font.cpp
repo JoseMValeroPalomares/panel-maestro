@@ -4,6 +4,8 @@
 
 #include "fonts_data.h"
 
+#pragma GCC optimize("O3")
+
 uint32_t utf8Next(const char*& p) {
   const uint8_t c = (uint8_t)*p;
   if (!c) return 0;
@@ -71,14 +73,15 @@ int textWidth(const Font& f, const char* s, size_t maxBytes) {
     const Glyph* g = fontGlyph(f, cp);
     if (g) w += g->adv;
   }
-  return w;
+  return (w + 15) >> 4;
 }
 
 static const char ELLIPSIS[] = "\xE2\x80\xA6";  // «…»
 
 // Prefijo de s (len bytes) que cabe junto con «…» en maxW, seguido de «…»
 static void cutWithDots(const Font& f, const char* s, size_t len, int maxW, char* out, size_t outSize) {
-  const int ellW = textWidth(f, ELLIPSIS);
+  maxW <<= 4;  // aquí se mide en 1/16 de píxel, como el avance
+  const int ellW = textWidth(f, ELLIPSIS) << 4;
   const char* p = s;
   const char* fit = s;
   int w = 0;
@@ -106,7 +109,8 @@ void ellipsize(const Font& f, const char* s, int maxW, char* out, size_t outSize
   cutWithDots(f, s, strlen(s), maxW, out, outSize);
 }
 
-int wrapText(const Font& f, const char* s, int maxW, TextLine* lines, int maxLines, char* tail, size_t tailSize) {
+int wrapText(const Font& f, const char* s, int maxPx, TextLine* lines, int maxLines, char* tail, size_t tailSize) {
+  const int maxW = maxPx << 4;  // en 1/16 de píxel, como el avance
   int n = 0;
   const char* p = s;
   while (*p && n < maxLines) {
@@ -142,7 +146,7 @@ int wrapText(const Font& f, const char* s, int maxW, TextLine* lines, int maxLin
   if (*p && n > 0 && tail && tailSize > sizeof(ELLIPSIS)) {
     // Queda texto sin mostrar: la última línea termina en «…»
     TextLine& last = lines[n - 1];
-    cutWithDots(f, last.start, last.len, maxW, tail, tailSize);
+    cutWithDots(f, last.start, last.len, maxPx, tail, tailSize);
     last.start = tail;
     last.len = strlen(tail);
   }

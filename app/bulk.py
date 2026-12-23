@@ -16,6 +16,7 @@ import unicodedata
 
 import frontmatter
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.database import get_db
@@ -283,7 +284,10 @@ def bulk_export(format: str = "json", ids: str = ""):
 async def bulk_import(file: UploadFile = File(...), mode: str = Form("skip"), dry_run: bool = Form(False)):
     """mode=skip conserva las notas existentes; mode=overwrite las sustituye."""
     items = await tabular.read_upload(file, "notes")
+    return await run_in_threadpool(_importar_notas, items, mode, dry_run)  # disco y BD: fuera del bucle de eventos
 
+
+def _importar_notas(items: list[dict], mode: str, dry_run: bool) -> dict:
     def make_id(title: str) -> str:
         s = unicodedata.normalize("NFD", title.lower())
         s = "".join(c for c in s if unicodedata.category(c) != "Mn")

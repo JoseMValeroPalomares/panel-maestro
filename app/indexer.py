@@ -23,6 +23,7 @@ import time
 import frontmatter
 
 from app.database import get_db
+from app.enlaces import guardar_enlaces
 from app.note_tasks import note_has_items, sync_note_items
 from core import config
 from core.logging_config import get_logger
@@ -112,6 +113,9 @@ def _note_context(conn, note: dict) -> None:
 
 
 def _read_note(filepath: str, note_id: str) -> dict:
+    # La fecha, antes de leer: si el archivo cambia entre medias, la próxima sincronización lo ve distinto y lo relee
+    # (al revés se quedaba el texto viejo con la fecha nueva y no se volvía a indexar)
+    modificada = os.path.getmtime(filepath)
     with open(filepath, encoding="utf-8") as f:
         post = frontmatter.load(f)
     status = post.get("status", "por-escribir")
@@ -130,7 +134,7 @@ def _read_note(filepath: str, note_id: str) -> dict:
         "content": post.content,
         "status": status,
         "encrypted": 1 if post.get("encrypted") else 0,
-        "last_modified": os.path.getmtime(filepath),
+        "last_modified": modificada,
         **note_context_fields(post),
     }
 
@@ -145,6 +149,8 @@ def sync_notes_to_db(force: bool = False, allow_mass_delete: bool = False) -> di
             on_disk[filename[:-3]] = os.path.join(NOTES_DIR, filename)
 
     stats = {"nuevas": 0, "actualizadas": 0, "eliminadas": 0, "errores": 0}
+    cambiadas: list[tuple[str, str]] = []  # (id, texto) de las notas sin cifrar que han cambiado en disco
+    con_enlaces: list[tuple[str, str | None]] = []  # (id, texto; None = cifrada) para rehacer sus enlaces
     with get_db() as conn:
         cached = {r["id"]: r["last_modified"] for r in conn.execute("SELECT id, last_modified FROM notes")}
 
@@ -163,6 +169,14 @@ def sync_notes_to_db(force: bool = False, allow_mass_delete: bool = False) -> di
             stats["actualizadas" if note_id in cached else "nuevas"] += 1
             # Sus casillas «- [ ]» en la lista única de tareas (app/note_tasks.py)
             sync_note_items(conn, note_id, note["content"] if note_has_items(note) else None)
+            if not note["encrypted"]:
+                cambiadas.append((note_id, note["content"]))
+            if note["status"] != "indice":  # un índice enlaza con todo su área: en el grafo repetiría la categoría
+                con_enlaces.append((note_id, None if note["encrypted"] else note["content"]))
+
+        # Con todas ya en la tabla: los que van a una nota nueva también se resuelven
+        for note_id, texto in con_enlaces:
+            guardar_enlaces(conn, note_id, texto)
 
         removed = [nid for nid in cached if nid not in on_disk]
         if removed and not allow_mass_delete and _mass_delete(len(removed), len(cached)):
@@ -190,6 +204,13 @@ def sync_notes_to_db(force: bool = False, allow_mass_delete: bool = False) -> di
             conn.execute("DELETE FROM notes WHERE id = ?", (nid,))
             sync_note_items(conn, nid, None)
         stats["eliminadas"] = len(removed)
+
+    # Sus flashcards («pregunta >> respuesta»), como al guardar desde el panel: un .md que cambia por fuera (importado,
+    # restaurado a mano, otro editor) también las trae. Fuera del bloque: sync_flashcards abre su propia conexión.
+    from app.notes_core import sync_flashcards  # notes_core importa este módulo
+
+    for note_id, content in cambiadas:
+        sync_flashcards(note_id, content)
 
     # Se llama en cada lectura de tareas (varias por minuto): sin cambios no merece una línea en el log
     log.log(

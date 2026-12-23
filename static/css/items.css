@@ -876,3 +876,14 @@ button.tag.prio:hover { background: var(--fill-strong); }
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
 }
+
+/* Tareas en tablero (tareas-tablero.js): las columnas son las de Proyectos (proyectos.css) */
+.tareas.es-tablero { max-width: none; }
+.t-tab-grupo { flex: none; }
+.t-tab-grupo[hidden] { display: none; }
+.tareas.es-tablero.es-por-estado .t-estado { display: none; }  /* las hechas tienen su columna */
+.t-tab-grupo > span { white-space: nowrap; }
+@media (max-width: 1500px) { .t-tab-grupo > span { display: none; } }
+.t-tablero .pj-col-title { min-height: 30px; }
+.t-tablero .pj-col-title > .icon { color: var(--text-3); }
+.t-tab-mas { width: 100%; margin-top: var(--sp-2); justify-content: center; color: var(--text-2); }

@@ -1,0 +1,1 @@
+Este formato no está soportado; la app debe avisar sin romperse.

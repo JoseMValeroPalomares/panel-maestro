@@ -10,6 +10,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from app.afinidad import router as afinidad_router
 from app.atrasadas import router as atrasadas_router
 from app.autoenlace import router as autoenlace_router
 from app.backup import ensure_recent_backup
@@ -24,14 +25,21 @@ from app.calendario_ics import router as ics_router
 from app.capture import router as capture_router
 from app.contador import router as contador_router
 from app.contextos import router as contextos_router
+from app.convertir import router as convertir_router
 from app.cuadernos import router as cuadernos_router
 from app.database import get_db, init_db
 from app.datos_compartidos import checkpoint_en_reposo
 from app.dotfiles import router as dotfiles_router
+from app.enlaces import rehacer_enlaces
+from app.explorar import apuntar_dia
+from app.explorar import router as explorar_router
 from app.extension import router as extension_router
 from app.facturas import router as facturas_router
 from app.finance import router as finance_router
+from app.graficas import router as graficas_router
 from app.graph import router as graph_router
+from app.herramientas import router as herramientas_router
+from app.hojas import router as hojas_router
 from app.ia_flashcards import router as ia_flashcards_router
 from app.ia_notas import router as ia_notas_router
 from app.indexer import sync_notes_to_db
@@ -58,6 +66,7 @@ from app.rutas import router as rutas_router
 from app.rutina_rapida import router as rutina_rapida_router
 from app.search import router as search_router
 from app.secciones import router as secciones_router
+from app.sinrastro import router as sinrastro_router
 from app.study import router as study_router
 from app.tiempo_auto import router as tiempo_auto_router
 from app.trash import purge_if_due as purge_trash_if_due
@@ -87,6 +96,7 @@ scheduler = BackgroundScheduler()
 def _catch_up() -> None:
     ensure_recent_backup()
     purge_trash_if_due()
+    apuntar_dia()  # cómo está hoy el grafo (app/explorar.py)
 
 
 @contextlib.asynccontextmanager
@@ -96,6 +106,8 @@ async def lifespan(app: FastAPI):
     sync_notes_to_db()
     with get_db() as conn:  # casillas de las notas -> lista única de tareas
         sync_all_note_items(conn)
+        if n := rehacer_enlaces(conn):
+            log.info("Enlaces del grafo puestos al día en %d notas", n)
     if not config.DISABLE_SCHEDULER:
         # Una vez al arrancar, en segundo plano: miniaturas externas -> caché local
         scheduler.add_job(backfill_thumbnails, id="backfill_thumbnails", replace_existing=True)
@@ -168,6 +180,8 @@ for module_router in (
     pages_router,
     notes_router,
     graph_router,
+    afinidad_router,
+    explorar_router,
     rutas_router,  # /api/resources/youtube/{id}/estado, antes que /api/resources/{resource_id}/…
     vault_router,
     extension_router,
@@ -220,5 +234,10 @@ for module_router in (
     cuadernos_router,
     red_router,
     tiempo_auto_router,
+    hojas_router,
+    graficas_router,
+    sinrastro_router,
+    convertir_router,
+    herramientas_router,
 ):
     app.include_router(module_router)

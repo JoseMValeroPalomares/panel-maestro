@@ -33,20 +33,42 @@
     return hits.length === 1 ? hits[0] : null;
   }
 
+  // ¿`url` es la página de `enlace`? Misma web y ruta y, si el enlace lleva ?id= (un curso de Moodle), el mismo id.
+  // La misma regla que app/tiempo_auto.py:misma_pagina.
+  function mismaPagina(url, enlace) {
+    let a, b;
+    try { a = new URL(url); b = new URL(enlace); } catch { return false; }
+    if (host(a.href) !== host(b.href) || a.pathname.replace(/\/+$/, '') !== b.pathname.replace(/\/+$/, '')) return false;
+    const id = b.searchParams.get('id');
+    return !id || a.searchParams.get('id') === id;
+  }
+  // La asignatura cuyo enlace (su curso en el campus virtual) es esta página
+  function asignaturaDeUrl(reglas, url) {
+    const hits = (reglas?.asignaturas || []).filter((a) => (a.urls || []).some((u) => mismaPagina(url, u)));
+    return hits.length === 1 ? hits[0] : null;
+  }
+
   function clasificar(reglas, { url = '', title = '' } = {}, { video = false } = {}) {
     if (!reglas) return null;
     const h = host(url);
     const w = web(reglas, h);
-    if (w) return w.modo === 'nunca' ? null : { clase: w.clase, modo: w.modo, host: h, por: 'web' };
+    const deUrl = asignaturaDeUrl(reglas, url);
+    if (w) {
+      if (w.modo === 'nunca') return null;
+      const a = w.clase === 'estudio' ? deUrl || asignatura(reglas, title) : null;
+      return { clase: w.clase, modo: w.modo, host: h, por: 'web', ...(a ? { asignatura_id: a.id, codigo: a.codigo } : {}) };
+    }
+    // El enlace de una asignatura (su curso) es estudio aunque esa web no esté en la lista: se pregunta
+    if (deUrl) return { clase: 'estudio', modo: 'preguntar', host: h, asignatura_id: deUrl.id, codigo: deUrl.codigo, por: 'enlace' };
     const t = fold(title);
     for (const [clase, c] of Object.entries(reglas.clases || {})) {
       if (!c.palabras) continue;
       try { if (new RegExp(c.palabras, 'i').test(t)) return { clase, modo: 'siempre', host: h, por: 'palabras' }; } catch { /* regla rota */ }
     }
     const a = asignatura(reglas, title);
-    if (a) return { clase: 'estudio', modo: video ? 'siempre' : 'preguntar', host: h, asignatura_id: a.id, por: 'asignatura' };
+    if (a) return { clase: 'estudio', modo: video ? 'siempre' : 'preguntar', host: h, asignatura_id: a.id, codigo: a.codigo, por: 'asignatura' };
     return null;
   }
 
-  self.Tiempo = { fold, host, web, asignatura, clasificar };
+  self.Tiempo = { fold, host, web, asignatura, mismaPagina, asignaturaDeUrl, clasificar };
 })();

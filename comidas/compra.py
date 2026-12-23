@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse, Response
@@ -11,6 +12,7 @@ from core import undo
 
 from .core import Semana, ShoppingItemIn, ShoppingItemUpdate, _recipe_index
 from .database import get_db
+from .rapido import _catalogo, _palabras, leer_linea
 
 router = APIRouter()
 
@@ -168,6 +170,80 @@ def add_shopping_item(data: ShoppingItemIn):
     return {"status": "success"}
 
 
+# ─────────────────────────────────────────────
+# Añadir escribiendo: «Leche 1 l, 6 huevos, servilletas»
+# ─────────────────────────────────────────────
+class CompraRapidaIn(BaseModel):
+    texto: str = Field(min_length=1, max_length=10_000)
+
+
+# Una cosa por línea o separadas por comas; la coma de «1,5 l» no separa
+_SEPARADOR = re.compile(r"[\n;]|,(?!\d)")
+MAX_COSAS = 100
+
+
+def _gramos_de(leido: dict, ing: dict | None) -> float | None:
+    """Gramos de lo escrito, o None si no se puede saber («2 calabacines» sin peso por unidad)."""
+    cantidad, unidad = leido["cantidad"], leido["unidad"]
+    if cantidad is None:
+        return 0
+    if unidad == "g":
+        return cantidad
+    gpu = ing["gramos_por_unidad"] if ing else None
+    if gpu and (unidad == "ud" or cantidad < 50):
+        return cantidad * gpu
+    return cantidad if ing and unidad is None and cantidad >= 50 else None
+
+
+def _clave(palabras: list[str]) -> str:
+    """Para comparar nombres enteros: «tomates» se queda en «tomat» y «tomate» no, así que la «e» final no cuenta."""
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("e") else w for w in palabras)
+
+
+def leer_compra(texto: str, catalogo: list[dict]) -> list[dict]:
+    """Cada cosa escrita → {"ingredient_id", "nombre", "gramos"}. Solo se enlaza con un ingrediente si el nombre es el
+    mismo (sin tildes ni plurales): «leche» no se convierte en «Leche de coco». Lo que no se entiende se queda tal cual."""
+    por_nombre = {_clave(c["_w"]): c for c in reversed(catalogo)}
+    out = []
+    for trozo in _SEPARADOR.split(texto):
+        leido = leer_linea(trozo)
+        if not leido:
+            continue
+        ing = por_nombre.get(_clave(_palabras(leido["texto"])))
+        gramos = _gramos_de(leido, ing)
+        if gramos is None:  # la cantidad no cabe en gramos: se queda escrita en el nombre
+            nombre, ing, gramos = trozo.strip(" -*•."), None, 0
+        else:
+            nombre = ing["nombre"] if ing else leido["texto"]
+        out.append(
+            {
+                "ingredient_id": ing["id"] if ing else None,
+                "nombre": (nombre[:1].upper() + nombre[1:])[:200],
+                "gramos": min(gramos, 1_000_000),
+            }
+        )
+    return out
+
+
+@router.post("/api/shopping-list/rapido")
+def add_shopping_text(data: CompraRapidaIn):
+    with get_db() as conn:
+        cosas = leer_compra(data.texto, _catalogo(conn))
+        if not cosas:
+            raise HTTPException(status_code=422, detail="Escribe qué hay que comprar")
+        if len(cosas) > MAX_COSAS:
+            raise HTTPException(status_code=422, detail=f"Como mucho {MAX_COSAS} cosas de una vez")
+        for c in cosas:
+            if c["ingredient_id"]:
+                _add_ingredient_to_shopping_list(conn, c["ingredient_id"], c["gramos"], "manual")
+            else:
+                conn.execute(
+                    "INSERT INTO shopping_list (nombre_libre, cantidad_gramos, source) VALUES (?, ?, 'manual')",
+                    (c["nombre"], c["gramos"]),
+                )
+    return {"status": "success", "added": len(cosas), "items": cosas}
+
+
 @router.delete("/api/shopping-list")
 def clear_shopping_list():
     """P-6 · Vacía la lista entera. La instantánea va a undo_log (papelera, tipo rows.compra): «Deshacer» la devuelve
@@ -187,12 +263,23 @@ def clear_shopping_list():
     return {"status": "success", "deleted": n, "undo_token": token, "undo_db": "comidas"}
 
 
+# Quitar unas líneas es del momento: su «Deshacer» es el del aviso y no sale en la papelera (vaciarla entera, sí)
+TIPO_LINEAS = "compra.previo"
+
+
+def _quitar_lineas(donde: str, args: tuple = ()) -> dict:
+    with get_db() as conn:
+        filas = undo.select(conn, "shopping_list", donde, args)
+        if not filas:
+            return {"status": "success", "deleted": 0, "undo_token": None}
+        token = undo.save(conn, TIPO_LINEAS, {"shopping_list": filas}, count=len(filas))
+        conn.execute(f"DELETE FROM shopping_list WHERE {donde}", args)
+    return {"status": "success", "deleted": len(filas), "undo_token": token, "undo_db": "comidas"}
+
+
 @router.delete("/api/shopping-list/done")
 def clear_done_shopping_items():
-    with get_db() as conn:
-        conn.execute("DELETE FROM shopping_list WHERE comprado=1")
-        conn.commit()
-    return {"status": "success"}
+    return _quitar_lineas("comprado=1")
 
 
 @router.post("/api/shopping-list/from-meal/{meal_id}")
@@ -339,7 +426,4 @@ def update_shopping_item(item_id: int, data: ShoppingItemUpdate):
 
 @router.delete("/api/shopping-list/{item_id}")
 def delete_shopping_item(item_id: int):
-    with get_db() as conn:
-        conn.execute("DELETE FROM shopping_list WHERE id=?", (item_id,))
-        conn.commit()
-    return {"status": "success"}
+    return _quitar_lineas("id=?", (item_id,))

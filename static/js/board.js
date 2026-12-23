@@ -105,7 +105,21 @@
     rev: null, conflict: null, forceNext: false, hasPrev: false,
   };
   // El panel completo empieza cerrado (tanda 6): lo de cada día está en la barra corta junto a la selección
-  try { S.propsOpen = localStorage.getItem('board-props') === 'open'; } catch { S.propsOpen = false; }
+  // Se entra como se dejó: preferencias `tablero.panel-propiedades` y `tablero.minimapa` (antes, en cada navegador)
+  let panelesTocados = false;
+  function recordarPanel(clave, on) { panelesTocados = true; window.Prefs?.set(clave, on); }
+  function leerPaneles() {
+    let antes = false;
+    try { antes = localStorage.getItem('board-props') === 'open'; } catch { /* sin almacenamiento */ }
+    S.propsOpen = window.Prefs ? !!Prefs.get('tablero.panel-propiedades', antes) : antes;
+    S.minimap = !window.Prefs || Prefs.get('tablero.minimapa', true) !== false;
+  }
+  leerPaneles();
+  function alternarMinimapa() {
+    S.minimap = !S.minimap;
+    recordarPanel('tablero.minimapa', S.minimap);
+    renderMinimap(); updateToolbarState();
+  }
 
   // Trazo de lo nuevo (limpio o a mano): se recuerda en este navegador, como el panel de propiedades
   try { S.sketchNew = localStorage.getItem('board-sketch') === '1'; } catch { S.sketchNew = false; }
@@ -212,6 +226,8 @@
     toast(on ? 'Cuadrícula y ajuste activados' : 'Cuadrícula desactivada: movimiento libre', { type: 'info', duration: 1400 });
   }
   document.addEventListener('prefs:changed', applySnap);
+  // Primera visita con este navegador (sin copia local): al llegar las preferencias, los paneles como se dejaron
+  window.Prefs?.ready.then(() => { if (!panelesTocados) { leerPaneles(); if (S.boardId) { renderMinimap(); renderProps(); updateToolbarState(); } } });
   document.addEventListener('themechange', () => setTimeout(applyCanvas));
   document.addEventListener('prefs:changed', applyCanvas);
 
@@ -2639,7 +2655,7 @@
         F('Seleccionar todo', 'scan', () => setSelection(new Set([...S.doc.nodes, ...S.doc.edges, ...S.doc.strokes].map((x) => x.id))), { keys: 'Ctrl A', disabled: !S.doc.nodes.length && !S.doc.edges.length && !S.doc.strokes.length }),
         F('Ajustar a la pantalla', 'scan-search', () => fit(), { keys: '⇧ 1' }),
         F('Cuadrícula', 'grid-3x3', toggleSnap, { keys: 'G', pressed: S.snap }),
-        F('Minimapa', 'map', () => { S.minimap = !S.minimap; renderMinimap(); updateToolbarState(); }, { keys: 'M', pressed: S.minimap }),
+        F('Minimapa', 'map', alternarMinimapa, { keys: 'M', pressed: S.minimap }),
         F('Formas y plantillas', 'shapes', () => togglePanel('formas'), { keys: 'B', pressed: panelAbierto('formas') }),
         F('Elementos del panel', 'panel-bottom', () => togglePanel('elementos'), { keys: 'I', pressed: panelAbierto('elementos') }),
       ]);
@@ -2985,7 +3001,7 @@
   // En hoja (tablero estrecho) el panel solo se abre a petición y no se recuerda
   function setPropsOpen(on) {
     if (S.propsMode === 'sheet') S.sheetOpen = on;
-    else { S.propsOpen = on; try { localStorage.setItem('board-props', on ? 'open' : 'closed'); } catch {} }
+    else { S.propsOpen = on; recordarPanel('tablero.panel-propiedades', on); }
     renderProps();
   }
   const propsOpenNow = () => (S.propsMode === 'sheet' ? S.sheetOpen : S.propsOpen);
@@ -3531,7 +3547,7 @@
       A('Vista', 'Zoom al 100 %', ['0'], 'search', () => zoomCenter(1 / S.view.zoom)),
       A('Vista', 'Lienzo: oscuro, claro o como el panel', ['Alt', 'Shift', 'D'], 'sun-moon', cycleCanvas),
       A('Vista', S.snap ? 'Quitar la cuadrícula y su ajuste' : 'Cuadrícula y ajuste', ['G'], 'grid-3x3', toggleSnap),
-      A('Vista', S.minimap ? 'Ocultar el minimapa' : 'Ver el minimapa', ['M'], 'map', () => { S.minimap = !S.minimap; renderMinimap(); updateToolbarState(); }),
+      A('Vista', S.minimap ? 'Ocultar el minimapa' : 'Ver el minimapa', ['M'], 'map', alternarMinimapa),
       ...(RUTA ? [] : [
         A('Vista', panelAbierto('formas') ? 'Ocultar las formas y plantillas' : 'Ver las formas y plantillas', ['B'], 'shapes', () => togglePanel('formas')),
         A('Vista', panelAbierto('elementos') ? 'Ocultar los elementos del panel' : 'Ver los elementos del panel (tareas, eventos, proyectos, notas…)', ['I'], 'panel-bottom', () => togglePanel('elementos')),
@@ -3704,7 +3720,7 @@
     if (k === 'b' && !RUTA) { handled(); togglePanel('formas'); return; }
     if (k === 'i' && !RUTA) { handled(); togglePanel('elementos'); return; }
     if (k === 'w') { handled(); abrirEsquema(); return; }
-    if (k === 'm') { handled(); S.minimap = !S.minimap; renderMinimap(); updateToolbarState(); }
+    if (k === 'm') { handled(); alternarMinimapa(); }
   }
   function onKeyUp(e) { if (e.key === ' ') { S.space = false; wrap.classList.remove('is-space'); } }
 
@@ -4034,7 +4050,7 @@
     $('#btnZoomOut').addEventListener('click', () => zoomCenter(1 / 1.2));
     $('#btnZoomReset').addEventListener('click', () => zoomCenter(1 / S.view.zoom));
     $('#btnSnap').addEventListener('click', toggleSnap);
-    $('#btnMinimap').addEventListener('click', () => { S.minimap = !S.minimap; renderMinimap(); updateToolbarState(); });
+    $('#btnMinimap').addEventListener('click', alternarMinimapa);
     $('#btnNewBoard').addEventListener('click', (e) => menuNuevo(e.currentTarget));
     $('#btnRuta')?.addEventListener('click', revisarRuta);
     $('#btnBoardMenu').addEventListener('click', (e) => boardMenu(e.currentTarget));

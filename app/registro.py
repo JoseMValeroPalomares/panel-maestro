@@ -294,7 +294,7 @@ def deducir(conn, fecha: str, ahora: datetime | None = None) -> tuple[dict, dict
         hechos = [u for _, u in ent if hecho(u)]
         if hechos:
             mins: dict[int, int] = {}
-            for e in tiempos(fecha, fecha)["elementos"]:
+            for e in tiempos(fecha, fecha, conn=conn)["elementos"]:
                 if e["item_id"]:
                     mins[e["item_id"]] = mins.get(e["item_id"], 0) + round(e["segundos"] / 60)
             total = sum(mins.get(u["id"]) or (u["duracion"] or 0) for u in hechos)

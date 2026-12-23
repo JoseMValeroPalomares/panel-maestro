@@ -2,6 +2,7 @@
 marcan al llegar a su duración y llegan al Registro sin contar nada dos veces. Las fechas son de abril de 2025 y las
 rutinas se fechan «antes»: así las de otros tests (creadas hoy) no tocan esos días."""
 
+import json
 from datetime import date, datetime
 
 import pytest
@@ -207,3 +208,22 @@ def test_un_paso_ligado_a_un_proyecto(client):
     client.patch(f"/api/items/{tid}", json={"done": True})
     assert _hecho(paso, hoy)
     client.delete(f"/api/proyectos/{pid}")
+
+
+def test_la_pagina_de_un_curso_dice_su_asignatura(client):
+    pasos = _rutina("Tarde campus", "16:00", [("Segundo bloque de estudio campus", 30)])
+    aid, _ = _asignatura("GPC", "Gestión de proyectos de prueba")
+    curso = "https://campus.example.edu/course/view.php?id=1234"
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE asignaturas SET enlaces=? WHERE id=?", (json.dumps([{"titulo": "Platea", "url": curso}]), aid)
+        )
+    misma = tiempo_auto.misma_pagina
+    assert misma("https://www.campus.example.edu/course/view.php?id=1234&section=2", curso)
+    assert not misma("https://campus.example.edu/course/view.php?id=1235", curso)
+    assert not misma("https://campus.example.edu/my/courses.php", curso)
+    assert next(a for a in tiempo_auto.reglas()["asignaturas"] if a["id"] == aid)["urls"] == [curso]
+    # El título del curso no nombra la asignatura: la dice el enlace
+    out = _pulsos("web", ts("16:10"), 2, clase="estudio", texto="Curso: Tema 4", url=curso + "&section=4")
+    assert out["contado"] and out["asignatura_id"] == aid
+    assert out["paso"]["id"] == pasos["Segundo bloque de estudio campus"]

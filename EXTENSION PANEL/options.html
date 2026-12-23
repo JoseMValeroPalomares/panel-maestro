@@ -109,6 +109,7 @@
     <h2 id="tiempoTitle">Tiempo automático</h2>
     <p class="hint">Lo que haces en el navegador cuenta solo para el paso de rutina que toca y lo marca al llegar a su duración: una partida en chess.com o un vídeo de ajedrez → Ajedrez; un vídeo de un canal del Baúl → el paso que elijas en el Panel; un vídeo que nombra una asignatura → Estudio. En la web de tu universidad te pregunta si ese rato es estudio. Solo se envía lo que cuenta, nunca el resto de pestañas.</p>
     <label class="switch-row"><span>Contar solo el tiempo de mis rutinas</span><input type="checkbox" class="switch" id="tiempoAuto" role="switch"></label>
+    <label class="switch-row"><span>Avisar con una notificación cuando empiece a contar</span><input type="checkbox" class="switch" id="tiempoAviso" role="switch"></label>
     <div class="perm-row" id="tiempoPermRow" hidden>
       <p class="hint" id="tiempoPermHint">Para saber qué web estás usando, Firefox tiene que dejar a la extensión ver la pestaña activa.</p>
       <button type="button" class="btn" id="tiempoPerm" aria-describedby="tiempoPermHint"><svg class="icon"><use href="icons.svg#i-shield-check"/></svg>Permitir</button>
@@ -131,6 +132,7 @@
   </section>
 </main>
 <script src="lib/panel.js"></script>
+<script src="lib/dom.js"></script>
 <script src="lib/mov.js"></script>
 <script src="options.js"></script>
 </body>

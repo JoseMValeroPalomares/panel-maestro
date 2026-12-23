@@ -78,6 +78,16 @@ void relativeDayEs(int delta, char* out, size_t size) {
   else snprintf(out, size, "hace %d días", -delta);
 }
 
+uint16_t parseHhmm(const char* s) {
+  if (!s || strlen(s) < 5 || s[2] != ':') return 0xFFFF;
+  for (int i : {0, 1, 3, 4})
+    if (s[i] < '0' || s[i] > '9') return 0xFFFF;
+  const int h = (s[0] - '0') * 10 + (s[1] - '0'), m = (s[3] - '0') * 10 + (s[4] - '0');
+  return h > 24 || m > 59 ? 0xFFFF : (uint16_t)(h * 60 + m);
+}
+
+void formatHhmm(uint16_t m, char* out) { snprintf(out, 6, "%02d:%02d", (m / 60) % 24, m % 60); }
+
 void capitalizeEs(char* s) {
   if (!s || !*s) return;
   if (s[0] >= 'a' && s[0] <= 'z') { s[0] = (char)(s[0] - 32); return; }

@@ -221,9 +221,7 @@ def tablero(api):
 
 
 def _abrir_tablero(pg, server, bid):
-    pg.add_init_script(
-        f"localStorage.setItem('board-current', '{bid}'); localStorage.setItem('board-props', 'closed');"
-    )
+    pg.add_init_script(f"localStorage.setItem('board-current', '{bid}');")
     pg.goto(server + "/inbox")
     wait_js(pg, f"() => window.__board && __board.state.boardId === {bid} && __board.state.rev !== null")
 

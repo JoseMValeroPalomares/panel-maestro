@@ -38,6 +38,7 @@ setup_logging()
 from app import datos_compartidos  # noqa: E402
 from app.main import app as cerebro_app  # noqa: E402
 from comidas.main import app as comidas_app  # noqa: E402  # macros / recetas / lista de la compra
+from core import db  # noqa: E402
 from core.auth import AuthMiddleware  # noqa: E402
 from core.auth import router as auth_router  # noqa: E402
 from core.errors import HttpsRedirectMiddleware, SecurityHeadersMiddleware, install_error_handlers  # noqa: E402
@@ -78,8 +79,9 @@ CSP = "; ".join(
     ]
 )
 
-# Comprime HTML, JS, CSS y JSON (no imágenes, fuentes ni zip: ya lo van)
-app.add_middleware(GZipMiddleware, minimum_size=1024)
+# Comprime HTML, JS, CSS y JSON (no imágenes, fuentes ni zip: ya lo van). Nivel 6: el 9 (por defecto) tarda hasta el
+# doble para quitar un par de KB
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 app.add_middleware(AuthMiddleware)
 # Antes del login: por http de la tailnet se manda a https sin enseñar nada (docs/HTTPS.md)
 app.add_middleware(HttpsRedirectMiddleware)
@@ -102,6 +104,8 @@ async def combined_lifespan(app):
     async with contextlib.AsyncExitStack() as stack:
         # Lo primero que entra es lo último que sale: checkpoint de las BDs y cerrojo «cerrado» tras parar todo lo demás
         stack.callback(datos_compartidos.al_cerrar)
+        anclas: list = []
+        stack.callback(db.soltar, anclas)  # justo antes de ese checkpoint, con todo lo demás ya parado
         # Cada uno de estos "entra" en el lifespan de su app, ejecutando
         # todo el codigo antes del "yield" de esa app (init_db, tareas
         # de fondo, etc.) y dejando pendiente el codigo de cierre hasta
@@ -109,6 +113,7 @@ async def combined_lifespan(app):
         await stack.enter_async_context(_cerebro_lifespan(app))
         await stack.enter_async_context(estudio_app.router.lifespan_context(estudio_app))
         await stack.enter_async_context(comidas_app.router.lifespan_context(comidas_app))
+        anclas += db.anclar(datos_compartidos.bases())  # con las migraciones hechas y el WAL activado
         yield
 
 

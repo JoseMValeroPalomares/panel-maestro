@@ -9,16 +9,27 @@ def chip(root, day):
 
 def test_captura_con_dias_y_sin_ninguno(page, server, api):
     _tareas(page, server)
-    form = ".capture-panel form"
-    page.click(f"{form} [data-capture-type=rutina]")
+    form = "#captureForm"
+
+    def nueva_rutina():  # Ctrl+K → «Nueva rutina»: la captura común, ya con el tipo puesto
+        page.keyboard.press("Control+k")
+        page.wait_for_selector("dialog.palette[open]")
+        page.keyboard.type("nueva rutina")
+        page.locator(".palette-row[aria-selected=true]", has_text="Nueva rutina").wait_for()
+        page.keyboard.press("Enter")
+        page.locator(f"{form} [data-capture-text]").wait_for()
+
+    nueva_rutina()
     assert page.locator(f"{form} [data-day]:checked").count() == 7  # por defecto, cada día
     page.click(chip(form, 5))
     page.click(chip(form, 6))
     page.fill(f"{form} [data-capture-text]", "Rutina entre semana")
     page.click(f"{form} [type=submit]")
-    page.locator(".il-item", has_text="Rutina entre semana").first.wait_for()
+    page.wait_for_function("() => Items.state.items.some(i => i.text === 'Rutina entre semana')")
+    page.locator("#captureModal").wait_for(state="hidden")
     it = next(i for i in _items(api).values() if i["text"] == "Rutina entre semana")
     assert it["repeat"] == {"freq": "weekly", "days": [0, 1, 2, 3, 4]}
+    nueva_rutina()
     assert page.locator(f"{form} [data-day]:checked").count() == 7  # vuelve a todos para la siguiente
     # sin ningún día no se guarda
     for d in range(7):
@@ -27,15 +38,11 @@ def test_captura_con_dias_y_sin_ninguno(page, server, api):
     page.click(f"{form} [type=submit]")
     page.locator(".toast", has_text="Elige al menos un día").wait_for()
     assert not any(i["text"] == "Rutina sin dias" for i in _items(api).values())
-    for d in range(7):
-        page.click(chip(form, d))
-    page.fill(f"{form} [data-capture-text]", "")
-    page.click(f"{form} [data-capture-type=tarea]")
 
 
 def test_editor_de_la_tarjeta_y_borrador(page, server, api):
     rid = _nuevo(api, "Rutina a editar", "rutina")
-    _tareas(page, server)
+    _tareas(page, server, "/inbox")  # en Tareas ya no salen las rutinas
     page.click(f"{CARD.format(rid)} [data-act=menu]")
     page.get_by_role("menuitem", name="Editar", exact=True).click()
     ed = f"{CARD.format(rid)} .il-editor"

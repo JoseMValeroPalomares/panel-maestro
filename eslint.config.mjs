@@ -41,12 +41,18 @@ export default [
     { ignores: ["static/vendor/**", "node_modules/**", "venv/**", "dist/**", "backups/**", "data/**"] },
     {
         files: FRONT.map((d) => `${d}/**/*.js`),
-        ignores: ["static/js/sw.js"],
+        ignores: ["static/js/sw.js", "static/js/sinrastro/**"],
         languageOptions: {
             ecmaVersion: 2024,
             sourceType: "script",
             globals: { ...globals.browser, ...VENDOR, ...declaredGlobals(FRONT) },
         },
+        rules: ERRORS_ONLY,
+    },
+    {
+        // SinRastro: módulos ES (se importan entre sí y corren también en un worker)
+        files: ["static/js/sinrastro/**/*.js"],
+        languageOptions: { ecmaVersion: 2024, sourceType: "module", globals: { ...globals.browser, ...globals.worker } },
         rules: ERRORS_ONLY,
     },
     {

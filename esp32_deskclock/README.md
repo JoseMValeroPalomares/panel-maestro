@@ -1,7 +1,7 @@
 # Reloj de escritorio ESP32 (`esp32_deskclock/`)
 
 Firmware de la pantalla de estudio: reloj, música que suena en el PC, calendario sincronizado con
-iCloud, la rutina de hoy, pomodoro, repaso y lectura de las notas del Cerebro. Se maneja con el mando IR. El panel
+iCloud, la rutina de hoy, el registro del día, pomodoro, repaso y lectura de las notas del Cerebro. Se maneja con el mando IR. El panel
 (`estudio/` en la raíz del repo) se conecta a él por WebSocket como cliente y le manda la música,
 el calendario, las notas, la rutina de hoy y el estado del pomodoro.
 
@@ -45,9 +45,10 @@ Conviene reservarle `192.168.1.60` en el DHCP del router. Guía: `docs/red.md`.
 
 ```
 --- Panel ESP32: arrancando ---
-SD montada (15193 MB)
+flash: 8 de 896 KB usados
+SD: no hay (no hace falta)
 hora: tomada del RTC
-arranque: firmware 2026.11, MAC 24:0a:c4:12:34:56, motivo: encendido
+arranque: firmware 2026.12.5, MAC 24:0a:c4:12:34:56, motivo: encendido
 WiFi: 192.168.1.60 (-58 dBm), panel-estudio.local anunciado
 hora: sincronizada por NTP
 ```
@@ -66,23 +67,25 @@ hora: sincronizada por NTP
 | ← → | Pantalla anterior / siguiente, en el orden Reloj, Calendario, Rutina, Notas, Pomodoro, Ajustes (en el calendario, día; con música, canción; leyendo una nota, la nota anterior / siguiente) |
 | ↑ ↓ | Mover selección; con música, volumen; en el pomodoro parado, minutos de trabajo; leyendo una nota, desplazar el texto |
 | OK | Acción principal: play/pausa, abrir día, marcar un paso de la rutina (opcional), arrancar pomodoro, abrir una nota (y, ya abierta, abrirla en el PC) |
-| * | Atrás: cerrar, volver a hoy, reiniciar pomodoro |
+| * | Atrás: cerrar, volver a hoy, reiniciar pomodoro. En el reloj, ver ya la nota de repaso que esté esperando (aunque el repaso automático esté apagado) |
 | # | Ir al reloj |
 | 6 · 7 · 8 | Pomodoro 25+5 · 50+10 · 90+15 |
-| 9 | Ver ya la nota de repaso que esté esperando (aunque el repaso automático esté apagado) |
+| 9 | Registro del día (el de Rendimiento → «Registrar»): ↑ ↓ campo, ← → cambiar, OK guardar, * salir |
 
 Mantener pulsada una flecha repite. Cada pantalla dibuja abajo las teclas que tiene.
 
-## Archivos de la SD
+## Archivos (flash interna)
 
-| Archivo | Contenido |
-|---|---|
-| `/eventos.json` | Calendario (cada evento con su `uid`, igual que en iCloud) |
-| `/listas.json` | Las antiguas listas de tareas (hasta 2026.11): el firmware ya no lo lee ni lo borra |
-| `/background.bin` | Fondo personalizado subido desde Ajustes → «Red y dispositivos» del panel (160×120 RGB565) |
+Desde 2026.12.2 los datos van en la flash de la placa (LittleFS, 896 KB): `/eventos.json` (calendario, con `uid` y horas)
+y `/background.bin` (fondo de 160×120). La SD ya no hace falta: solo se mira al arrancar y, si hay una, se copian a la
+flash los archivos que falten. Se escriben de forma atómica y solo si han cambiado.
 
-Se escriben de forma atómica (archivo temporal y renombrado); si la SD se saca, el firmware la
-vuelve a montar y sigue funcionando en memoria mientras tanto.
+## Dibujo y movimiento
+
+- Dos búferes: mientras uno viaja por DMA se pinta el otro. Un repintado entero cuesta unos 34 ms (lo que tarda el bus).
+- El cambio de pantalla usa el desplazamiento por hardware del ILI9341: solo se pintan las columnas que entran.
+- `src/ui/anim.h`: curvas y muelles de `static/css/ds.css`. En reposo no se repinta nada.
+- `./build_and_upload.sh /dev/ttyUSB0 --debug`: medidas y capturas por el puerto serie (`src/app/debug.h`).
 
 ## Protocolo con el panel
 
@@ -90,21 +93,39 @@ WebSocket en `ws://<placa>/ws`, mensajes JSON (`src/app/protocol.cpp`). El panel
 `nowplaying`, `review_note`, `calendar_sync_full` y, como binario, la carátula: 4 bytes de cabecera
 (ancho y alto, big-endian) + píxeles RGB565 big-endian, hasta 160×160 (`estudio/main.py` la manda a
 120×120). Una imagen de 160×120 se guarda como fondo. El ESP32 difunde a todos los clientes
-`cmd` (mando de música), `open_note_request`, `rutina_marcar` y `pomodoro_action`.
+`cmd` (mando de música), `open_note_request`, `rutina_marcar`, `pomodoro_action`, `registro_pedir` y `registro_guardar`.
 
 ### Rutina de hoy y pomodoro (firmware 2026.12, `estudio/dia_bridge.py`)
 
 Sustituyen a las antiguas listas de tareas (sus mensajes `checklist_*` se ignoran). El latido lleva `"rutina": 1`
 y solo entonces el panel manda:
 
-- `{"type":"rutina_dia","fecha":"AAAA-MM-DD","titulo","pasos":[{"id","t","h":"HH:MM","f":"HH:MM","ok"}]}`: la rutina
+- `{"type":"rutina_dia","fecha":"AAAA-MM-DD","titulo","grupos":[{"t","h"}],"pasos":[{"id","t","h":"HH:MM","f":"HH:MM","ok","g"}]}`: la rutina
   de hoy como guía (pantalla 3 y el «Ahora · …» del reloj). Vive en memoria; la de otro día no se enseña. OK marca o
   desmarca un paso y la placa manda `{"type":"rutina_marcar","id","ok"}` (marcar es opcional).
+  Desde 2026.12.3, `grupos` son las rutinas del día (título y hora, máx. 8) y `g` dice a cuál va cada paso: la pantalla
+  las separa con su título, su hora y lo que llevan (2/5). Si los pasos no tienen hora, «Ahora» es el primero sin marcar
+  de la última rutina que empezó. Los dos campos son opcionales: sin ellos sale una sola lista.
 - `{"type":"pomodoro_sync","run":"running|paused|stopped","phase":"work|break","work_min","break_min","remaining_sec","titulo"}`:
   el contador del panel en modo pomodoro (`app/contador.py`) manda; la placa lo adopta y sigue contando sola. Lo que
   se hace con el mando en el pomodoro (OK, *, 6 · 7 · 8) sale como
   `{"type":"pomodoro_action","action":"start_pause|reset|preset","run_state","work_min","break_min"}` y el panel lo
   aplica al contador (empieza, pausa, sigue, cierra o cambia los minutos).
+
+### Registro del día (firmware 2026.12.4, `estudio/registro_placa.py`)
+
+La tecla 9 abre el registro del día con los campos del formulario de la web, ya relleno con lo guardado y, en lo que falte,
+con lo que dicen las rutinas, el contador y el último registro. Todo se elige con ← → (las horas, de 5 en 5 min; manteniendo
+la flecha o pulsándola deprisa, de 30 en 30 a partir de la cuarta; por debajo del mínimo, vacío). ↑ en el primer campo va al último. No están la nota ni la hora de la caída de cada
+bloque, que habría que escribir: si ya estaban, se conservan. Antes de las 5:00 se registra el día que acaba.
+
+- Placa → panel: `{"type":"registro_pedir"}` al abrir y `{"type":"registro_guardar","fecha","valores":{campo: valor|null}}` con OK
+  (solo lo tocado).
+- Panel → placa: `{"type":"registro_dia","fecha","registrado","listas":{nombre:[[valor, texto]]},"secciones":[…],"campos":[…]}` (los
+  atributos de cada campo, en `estudio/registro_placa.py`) y `{"type":"registro_guardado","ok","alertas"|"error"}`.
+- Los campos los decide el panel: añadir uno o cambiar sus opciones no pide volver a grabar la placa (límites en
+  `src/model/registro.h`; los vigila `tests/test_registro_placa.py`).
+- Salir sin guardar conserva lo tocado mientras sea el mismo día y la placa no se apague.
 
 La placa es siempre el **servidor**: nunca llama al panel, así que no le afecta que el panel vaya por HTTPS,
 que escuche solo en `127.0.0.1` ni que cambie de IP, y no guarda ninguna dirección del panel. El navegador (Ajustes →
@@ -133,8 +154,8 @@ sincroniza cada 8 min (o con «Sincronizar ahora») con iCloud y con la placa, e
 2. Compara con el Panel y con la «última vez» (`estudio/calendar_sync_v2.json`): lo creado, cambiado o
    borrado en la placa pasa al Panel (el día, el título y el tipo; la hora se conserva), y al revés.
 3. Manda la lista completa: `{"type": "calendar_sync_full", "events": [{"uid", "date", "title", "type",
-   "time"?: "HH:MM", "end"?: "HH:MM"}]}`. `time` y `end` solo van en eventos con hora; el firmware actual
-   los ignora (ArduinoJson descarta campos desconocidos), así que no hace falta volver a flashear.
+   "time"?: "HH:MM", "end"?: "HH:MM"}]}`. `time` y `end` solo van en eventos con hora; la placa los enseña y ordena
+   el día con ellos (desde 2026.12.2), pero no los devuelve.
    Un evento de tipo `bloque` del Panel llega como `evento`.
 
 Guardas: si la placa devuelve 0 eventos cuando antes había más de 3, o el Panel está vacío, ese ciclo
@@ -151,7 +172,7 @@ que la nota de repaso salga sola con `review_set` (`enabled`); el ESP32 lo guard
 ```bash
 make -C tools/host test                    # tests de la lógica con ASan/UBSan
 make -C tools/host preview OUT=/tmp/capt   # PNG de cada pantalla
-python3 tools/make_fonts.py                # regenera src/gfx/fonts_data.h desde la Inter del panel
+python3 tools/make_fonts.py                # regenera fuentes e iconos (Inter y Lucide del panel)
 ```
 
 Necesitan `g++` y ArduinoJson en `~/Arduino/libraries/ArduinoJson` (lo deja el script de
@@ -163,6 +184,6 @@ PC (`src/platform/platform.h` separa lo que depende del hardware).
 - `esp32_deskclock.ino`: `setup()` / `loop()`; solo `loop()` dibuja y toca la SD, la red solo encola.
 - `src/gfx/`: compositor por franjas con suavizado; repinta solo lo que cambia. Fuentes Inter.
 - `src/ui/`: pantallas, ventanas (repaso, día, avisos) y teclas.
-- `src/model/`: calendario, listas, pomodoro, música, repaso y fondo.
+- `src/model/`: calendario, rutina, registro del día, pomodoro, música, repaso y fondo.
 - `src/app/`: dispositivo (WiFi, SD, RTC, IR, DHT, servidor) y protocolo.
 - `tools/`: fuentes y compilación en el PC.

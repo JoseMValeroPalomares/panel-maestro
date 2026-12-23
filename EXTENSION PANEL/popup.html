@@ -33,12 +33,13 @@
 </div>
 
 <div class="tiempo" id="tiempo" role="status" aria-live="polite" hidden>
-  <svg class="icon"><use href="icons.svg#i-timer"/></svg>
+  <svg class="icon tiempo-icon" aria-hidden="true"><use href="icons.svg#i-timer"/></svg>
   <span class="tiempo-text" id="tiempoText"></span>
   <span class="tiempo-acc" id="tiempoAcc" hidden>
     <button type="button" class="btn btn-sm btn-primary" id="tiempoSi">Sí, cuenta</button>
     <button type="button" class="btn btn-sm" id="tiempoNo">No</button>
   </span>
+  <div class="tiempo-reloj" id="tiempoReloj" hidden></div>
 </div>
 
 <form class="pane" id="panel-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden novalidate>
@@ -96,19 +97,19 @@
     <span class="kind" id="kind" hidden></span>
   </div>
   <div class="props">
-    <div class="prop">
-      <span class="prop-k" id="catLabel">Categoría</span>
-      <div class="detected" id="catDetected" data-kind="normal" role="status" aria-live="polite" aria-labelledby="catLabel">
-        <span class="badge-detected" id="catBadge">Buscando…</span>
-        <span class="detected-reason" id="catReason"></span>
-        <button type="button" class="link" id="catChange" aria-expanded="false" aria-controls="catPicker">Cambiar</button>
+    <div class="prop prop-top">
+      <label class="prop-k" for="vaultCategory">Categoría</label>
+      <div class="prop-v">
+        <div class="cat-field" id="catDetected" data-kind="normal">
+          <input class="input input-sm" id="vaultCategory" list="vaultCats" maxlength="120" placeholder="Buscando…" autocomplete="off" aria-describedby="catReason">
+          <datalist id="vaultCats"></datalist>
+          <button type="button" class="btn btn-ghost btn-icon cat-more" id="catChange" aria-expanded="false" aria-controls="catPicker" title="Ver las categorías del Baúl" aria-label="Ver las categorías del Baúl"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button>
+        </div>
+        <span class="cat-reason" id="catReason" role="status" aria-live="polite"></span>
+        <div class="cat-picker" id="catPicker" hidden>
+          <div class="chips" id="vaultChips" role="group" aria-label="Categorías del Baúl" hidden></div>
+        </div>
       </div>
-    </div>
-    <div class="cat-picker" id="catPicker" hidden>
-      <label class="sr-only" for="vaultCategory">Categoría</label>
-      <input class="input input-sm" id="vaultCategory" list="vaultCats" maxlength="120" placeholder="General" autocomplete="off">
-      <datalist id="vaultCats"></datalist>
-      <div class="chips" id="vaultChips" role="group" aria-label="Categorías del Baúl" hidden></div>
     </div>
     <div class="prop">
       <span class="prop-k" id="stateLabel">Guardar como</span>
@@ -151,8 +152,10 @@
 <div class="msg" id="result" role="alert" hidden></div>
 
 <script src="lib/panel.js"></script>
+<script src="lib/dom.js"></script>
 <script src="lib/classify.js"></script>
 <script src="lib/mov.js"></script>
+<script src="lib/esfera.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

@@ -1,14 +1,15 @@
 """
-Diseño radial automático del grafo («Generar grafo automático»). Función pura: sin BD ni red.
+Diseño automático del grafo («Generar automático»). Función pura: sin BD ni red.
 
     disenar(nodos, aristas, fijados=None) -> {id: (x, y)}
 
 Entrada = lo que devuelve /api/graph: nodos `type` category|note (con `depth`, `group`, `label`) y aristas `type: category`
-(padre → hijo). Reglas:
-  · Cada categoría RAÍZ es un grupo con su propio círculo; entre grupos queda un hueco (GAP_GRUPOS).
-  · El grupo mayor (subcategorías + notas) va al centro; los demás, en anillos alrededor: cuanto mayor, más cerca del centro.
-  · Dentro de un grupo: la raíz en su centro; subcategorías y notas en anillos de profundidad creciente (la nota, en el anillo
-    siguiente al de su categoría, dentro del sector de ésta). Cada nodo recibe un sector proporcional a su peso.
+(padre → hijo) y de enlace. Reglas:
+  · Cada categoría es un racimo: su nombre en medio y sus notas en corros alrededor, con aire entre racimos
+    (GAP_RACIMOS) para que se vea de quién es cada nota. Los racimos parten empacados junto a su categoría madre y
+    después se atraen según lo que se enlazan (`_atraer`): los temas que se relacionan acaban juntos, también entre
+    categorías distintas, que guardan entre ellas un hueco mayor (GAP_GRUPOS).
+  · Dentro de su racimo, cada nota ocupa el sitio que mira hacia las notas con las que se enlaza.
   · «Independientes» = notas sin categoría (la raíz ficticia «Sin categoría» de /api/graph): anillo(s) exterior(es), por título.
   · Sin solapes: cajas de nodo+etiqueta (`caja`) y una relajación con rejilla; `fijados` (posiciones que el usuario quiere
     conservar) no se mueven y los demás los esquivan.
@@ -17,9 +18,10 @@ Entrada = lo que devuelve /api/graph: nodos `type` category|note (con `depth`, `
 import math
 from collections import defaultdict
 
-GAP_GRUPOS = 170.0  # hueco mínimo entre los círculos de dos grupos
-PASO_ANILLO = 100.0  # distancia mínima entre anillos de profundidad consecutivos
-COMPACTAR = 0.5  # los anillos «holgados» se aprietan y la relajación separa solo lo que se pisa
+GAP_GRUPOS = 130.0  # hueco mínimo entre los círculos de dos grupos
+COMPACTAR = 0.74  # los círculos dejan esquinas libres: se aprietan y la relajación separa solo lo que se pisa
+GAP_RACIMOS = 56.0  # entre los racimos de dos subcategorías
+ANCHO_CORRO = 1.3  # los corros son más anchos que altos: las etiquetas también
 MARGEN = 8.0  # margen entre cajas
 SIN_CATEGORIA = "sin categoría"
 
@@ -71,42 +73,40 @@ def disenar(
                 if por_id[h]["type"] == "category":
                     raices.append(h)
     titulo = lambda i: (por_id[i].get("label") or "").lower()  # noqa: E731
+    vecinos: dict[str, list[str]] = defaultdict(list)
+    for e in aristas:
+        if e.get("type") != "category" and e["from"] in por_id and e["to"] in por_id and e["from"] != e["to"]:
+            vecinos[e["from"]].append(e["to"])
+            vecinos[e["to"]].append(e["from"])
 
-    peso_cache: dict[str, int] = {}
+    # ── 1. Cada categoría raíz con todo lo suyo, en coordenadas locales (raíz en 0,0) ──
+    corros: list[list[str]] = []
+    grupos = [_grupo(r, por_id, hijos, vecinos, titulo, corros) for r in raices]
+    grupos.sort(key=lambda g: (-len(g["pos"]), titulo(g["raiz"])))
+    for k, g in enumerate(grupos):
+        if k:  # su centro es el de lo que ocupa, no el de su nombre: así se empaca sin huecos
+            xs, ys = [p[0] for p in g["pos"].values()], [p[1] for p in g["pos"].values()]
+            mx, my = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+            g["pos"] = {i: (x - mx, y - my) for i, (x, y) in g["pos"].items()}
+            g["circulos"] = [(x - mx, y - my, r) for x, y, r in g["circulos"]]
+        g["radio"] = _radio(g["pos"], por_id) + GAP_GRUPOS / 2
 
-    def peso(i: str) -> int:
-        """Notas del subárbol (mínimo 1): reparte los sectores."""
-        if i not in peso_cache:
-            h = hijos.get(i, [])
-            peso_cache[i] = 1 if por_id[i]["type"] == "note" else max(1, sum(peso(x) for x in h))
-        return peso_cache[i]
-
-    def tamano(i: str) -> int:
-        """Subcategorías + notas del grupo: decide quién va al centro."""
-        return 1 + sum(tamano(x) for x in hijos.get(i, []))
-
-    def ordenar(i: str) -> list[str]:
-        h = hijos.get(i, [])
-        return sorted(
-            [x for x in h if por_id[x]["type"] == "category"], key=lambda x: (-tamano(x), titulo(x))
-        ) + sorted([x for x in h if por_id[x]["type"] == "note"], key=titulo)
-
-    # ── 1. Cada grupo en coordenadas locales (raíz en 0,0) ──
-    grupos = []
-    for r in sorted(raices, key=lambda x: (-tamano(x), titulo(x))):
-        pos = {i: (x * COMPACTAR, y * COMPACTAR) for i, (x, y) in _disenar_grupo(r, por_id, ordenar, peso).items()}
-        _relajar(pos, por_id, {r}, 200)  # la raíz queda en el centro del grupo
-        radio = max((math.hypot(p[0], p[1]) + 0.5 * math.hypot(*caja(por_id[i])) for i, p in pos.items()), default=60.0)
-        grupos.append({"raiz": r, "pos": pos, "radio": radio + GAP_GRUPOS / 2, "tam": tamano(r)})
-
-    # ── 2. Grupos: el mayor al centro, los demás en anillos (mayor = más cerca) ──
-    centros = _colocar_grupos(grupos)
+    # ── 2. La mayor al centro y las demás empacadas alrededor, cerca de aquellas con las que más se enlazan ──
     final: dict[str, tuple[float, float]] = {}
     extension = 0.0
-    for g, (cx, cy) in zip(grupos, centros):
-        for i, (x, y) in g["pos"].items():
-            final[i] = (x + cx, y + cy)
-        extension = max(extension, math.hypot(cx, cy) + g["radio"])
+    racimos: list[dict] = []
+    for k, (g, (cx, cy)) in enumerate(zip(grupos, _apretar(grupos, _empacar(grupos, vecinos)))):
+        base = len(racimos)
+        for q, (x, y, _) in zip(g["racimos"], g["circulos"]):
+            madre = None if q["madre"] is None else base + q["madre"]
+            racimos.append({**q, "grupo": k, "madre": madre, "x": x + cx, "y": y + cy})
+    _atraer(racimos, vecinos)
+    for q in racimos:
+        for i, (x, y) in q["pos"].items():
+            final[i] = (x + q["x"] - racimos[0]["x"], y + q["y"] - racimos[0]["y"])
+    if final:
+        extension = max(math.hypot(x, y) for x, y in final.values()) + 90
+    _acercar_enlazadas(final, corros, vecinos)
 
     # ── 3. Independientes: anillo(s) exterior(es) ordenados por título ──
     if independientes:
@@ -132,74 +132,230 @@ def disenar(
     return {i: (round(x, 1), round(y, 1)) for i, (x, y) in final.items()}
 
 
-def _disenar_grupo(raiz: str, por_id: dict, ordenar, peso) -> dict[str, tuple[float, float]]:
-    """Radial por sectores: la raíz en 0,0; cada nivel de profundidad en su anillo."""
-    sectores: dict[str, tuple[float, float, int]] = {raiz: (0.0, 2 * math.pi, 0)}
-    por_nivel: dict[int, list[str]] = defaultdict(list)
-    pila = [raiz]
-    while pila:
-        i = pila.pop()
-        a0, a1, d = sectores[i]
-        hs = ordenar(i)
-        total = sum(peso(h) for h in hs) or 1
-        a = a0
-        for h in hs:
-            ancho = (a1 - a0) * peso(h) / total
-            sectores[h] = (a, a + ancho, d + 1)
-            por_nivel[d + 1].append(h)
-            a += ancho
-            pila.append(h)
-    radios = {0: 0.0}
-    for d in sorted(por_nivel):
-        necesario = radios[d - 1] + PASO_ANILLO
-        for h in por_nivel[d]:
-            a0, a1, _ = sectores[h]
-            w, hh = caja(por_id[h])
-            ancho = a1 - a0
-            if 0 < ancho < math.pi:
-                ang = (a0 + a1) / 2 - math.pi / 2
-                # longitud de la caja proyectada sobre la tangente del anillo (más corta arriba/abajo que a los lados)
-                tangencial = w * abs(math.sin(ang)) + hh * abs(math.cos(ang)) + MARGEN * 2
-                necesario = max(necesario, tangencial / ancho)
-        radios[d] = necesario
-    pos = {raiz: (0.0, 0.0)}
-    for h, (a0, a1, d) in sectores.items():
-        if h != raiz:
-            a = (a0 + a1) / 2 - math.pi / 2
-            pos[h] = (radios[d] * math.cos(a), radios[d] * math.sin(a))
-    return pos
+def _corros(notas: list[str], por_id: dict, hueco: float) -> list[tuple[float, float]]:
+    """Sitios en corros concéntricos alrededor de (0, 0), tan apretados como dejan las etiquetas."""
+
+    def ancho(i: str, a: float) -> float:  # lo que ocupa su caja a lo largo del corro, a ese ángulo
+        w, h = caja(por_id[i])
+        return w * abs(math.sin(a)) / ANCHO_CORRO + h * abs(math.cos(a)) + MARGEN
+
+    sitios: list[tuple[float, float]] = []
+    r, resto = hueco, list(notas)
+    while resto:
+        # Si lo que queda cabe abriendo un poco el corro, va todo aquí: nada de una nota suelta en otro más lejano
+        necesita = sum(ancho(i, 2 * math.pi * k / len(resto) - math.pi / 2) for k, i in enumerate(resto)) / (
+            2 * math.pi
+        )
+        entero = necesita <= 1.4 * r
+        r = max(r, necesita) if entero else r
+        tanda, ocupado, alto = [], 0.0, 0.0
+        while resto:
+            w = ancho(resto[0], ocupado - math.pi / 2) / r
+            if tanda and not entero and ocupado + w > 2 * math.pi:
+                break
+            tanda.append(ocupado + w / 2)
+            ocupado += w
+            alto = max(alto, caja(por_id[resto.pop(0)])[1])
+        for a in tanda:  # repartidas por todo el corro
+            ang = a * 2 * math.pi / ocupado - math.pi / 2
+            sitios.append((r * ANCHO_CORRO * math.cos(ang), r * math.sin(ang)))
+        r += alto + MARGEN
+    return sitios
 
 
-def _colocar_grupos(grupos: list[dict]) -> list[tuple[float, float]]:
-    """El primero (mayor) en el centro; los demás en anillos concéntricos, de mayor a menor hacia fuera."""
+def _grupo(raiz: str, por_id: dict, hijos: dict, vecinos: dict, titulo, corros: list) -> dict:
+    """Una categoría raíz: un racimo por cada (sub)categoría, empacados todos juntos y cada uno junto al de su madre."""
+    racimos: list[dict] = []
+    cola: list[tuple[str, int | None]] = [(raiz, None)]
+    while cola:
+        cat, madre = cola.pop(0)
+        suyos = hijos.get(cat, [])
+        notas = sorted((h for h in suyos if por_id[h]["type"] == "note"), key=titulo)
+        pos = {cat: (0.0, 0.0)}
+        pos.update(zip(notas, _corros(notas, por_id, 74.0)))
+        corros.append(notas)
+        _relajar(pos, por_id, {cat}, 200)
+        racimos.append({"raiz": cat, "pos": pos, "radio": _radio(pos, por_id) + GAP_RACIMOS / 2, "madre": madre})
+        aqui = len(racimos) - 1
+        subs = [h for h in suyos if por_id[h]["type"] == "category"]
+        cola += [(h, aqui) for h in sorted(subs, key=lambda h: (-len(hijos.get(h, [])), titulo(h)))]
+    todo: dict[str, tuple[float, float]] = {}
+    circulos = []
+    for g, (cx, cy) in zip(racimos, _empacar(racimos, vecinos)):
+        cx, cy = cx * COMPACTAR, cy * COMPACTAR
+        todo.update({i: (x + cx, y + cy) for i, (x, y) in g["pos"].items()})
+        circulos.append((cx, cy, g["radio"] * COMPACTAR))
+    _relajar(todo, por_id, {raiz}, 200)
+    return {"raiz": raiz, "pos": todo, "radio": _radio(todo, por_id), "circulos": circulos, "racimos": racimos}
+
+
+def _radio(pos: dict, por_id: dict) -> float:
+    return max(
+        math.hypot(abs(x) + caja(por_id[i])[0] / 2, abs(y) + caja(por_id[i])[1] / 2) for i, (x, y) in pos.items()
+    )
+
+
+def _empacar(grupos: list[dict], vecinos: dict) -> list[tuple[float, float]]:
+    """Centros de los círculos: el primero en (0, 0); cada uno de los demás, tocando a dos ya puestos, en el hueco libre
+    más cercano al centro y a los grupos con los que comparte enlaces."""
     if not grupos:
         return []
+    de = {i: k for k, g in enumerate(grupos) for i in g["pos"]}
+    enlaces: dict[tuple[int, int], int] = defaultdict(int)
+    for i, k in de.items():
+        for j in vecinos.get(i, []):
+            if j in de and de[j] != k:
+                enlaces[(k, de[j])] += 1
+    radios = [g["radio"] for g in grupos]
     centros = [(0.0, 0.0)]
-    resto = list(range(1, len(grupos)))
-    base = grupos[0]["radio"]
-    while resto:
-        r_max = grupos[resto[0]]["radio"]
-        r = base + r_max
-        miembros: list[int] = []
-        # añade grupos mientras quepan en la circunferencia; si un grupo solo no cabe, se agranda el anillo
-        while resto:
-            cand = miembros + [resto[0]]
-            ang = sum(2 * math.asin(min(1.0, grupos[k]["radio"] / max(r, grupos[k]["radio"] + 1))) for k in cand)
-            if ang <= 2 * math.pi or not miembros:
-                miembros.append(resto.pop(0))
-                r_max = max(r_max, grupos[miembros[-1]]["radio"])
-                r = max(r, base + r_max)
-            else:
-                break
-        angulos = [2 * math.asin(min(1.0, grupos[k]["radio"] / r)) for k in miembros]
-        sobra = (2 * math.pi - sum(angulos)) / len(miembros)
-        a = -math.pi / 2
-        for _k, w in zip(miembros, angulos):
-            a_c = a + w / 2
-            centros.append((r * math.cos(a_c), r * math.sin(a_c)))
-            a += w + sobra
-        base = r + r_max
+    for k in range(1, len(grupos)):
+        r = radios[k]
+        candidatos = []
+        for a, (ax, ay) in enumerate(centros):
+            ra = radios[a] + r
+            if k == 1 or a == 0:
+                candidatos += [
+                    (ax + ra * math.cos(t * math.pi / 12), ay + ra * math.sin(t * math.pi / 12)) for t in range(24)
+                ]
+            for b in range(a):
+                bx, by = centros[b]
+                rb, d = radios[b] + r, math.hypot(bx - ax, by - ay)
+                if d == 0 or d > ra + rb or d < abs(ra - rb):
+                    continue
+                m = (ra * ra - rb * rb + d * d) / (2 * d)
+                h = math.sqrt(max(0.0, ra * ra - m * m))
+                ux, uy = (bx - ax) / d, (by - ay) / d
+                candidatos += [
+                    (ax + m * ux - h * uy, ay + m * uy + h * ux),
+                    (ax + m * ux + h * uy, ay + m * uy - h * ux),
+                ]
+        suyos = [(j, n) for j in range(k) if (n := enlaces[(k, j)])]
+        total = sum(n for _, n in suyos)
+        mejor, coste = None, math.inf
+        for x, y in candidatos:
+            if any(math.hypot(x - cx, y - cy) < radios[j] + r - 0.01 for j, (cx, cy) in enumerate(centros)):
+                continue
+            # el alto cuenta algo más: la pantalla es apaisada
+            c = math.hypot(x, 1.25 * y) + r
+            madre = grupos[k].get("madre")
+            if madre is not None:
+                c += 0.9 * math.hypot(x - centros[madre][0], y - centros[madre][1])
+            if total:
+                c += 0.6 * sum(n * math.hypot(x - centros[j][0], y - centros[j][1]) for j, n in suyos) / total
+            if c < coste - 1e-6:
+                mejor, coste = (x, y), c
+        centros.append(mejor or (max(cx + radios[j] for j, (cx, _) in enumerate(centros)) + r, 0.0))
     return centros
+
+
+def _apretar(grupos: list[dict], centros: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Los grupos no son redondos: cada uno se arrima al centro mientras sus racimos no se acerquen demasiado a otros."""
+    centros = list(centros)
+
+    def cabe(k: int, x: float, y: float) -> bool:
+        return all(
+            math.hypot(x + ax - cx - bx, y + ay - cy - by) >= ra + rb + GAP_GRUPOS * 0.6
+            for j, (cx, cy) in enumerate(centros)
+            if j != k
+            for bx, by, rb in grupos[j]["circulos"]
+            for ax, ay, ra in grupos[k]["circulos"]
+        )
+
+    for _ in range(3):
+        for k in sorted(range(1, len(grupos)), key=lambda k: math.hypot(*centros[k])):
+            x, y = centros[k]
+            while (d := math.hypot(x, y)) > 40:
+                # derecho al centro o, si no puede, resbalando a un lado
+                opciones = [
+                    (x - 40 * math.cos(a), y - 40 * math.sin(a)) for a in (g + math.atan2(y, x) for g in (0, 0.9, -0.9))
+                ]
+                nuevo = next((o for o in opciones if math.hypot(*o) < d - 5 and cabe(k, *o)), None)
+                if nuevo is None:
+                    break
+                x, y = nuevo
+            centros[k] = (x, y)
+    return centros
+
+
+def _atraer(racimos: list[dict], vecinos: dict, pasos: int = 300) -> None:
+    """Cada racimo es un círculo: se acerca a su madre, a los suyos y a aquellos con los que comparte enlaces, sin pisar a
+    nadie. Empiezan encogidos, para poder cruzarse hasta dar con su sitio, y van cogiendo su tamaño. Cambia `x` e `y`."""
+    n = len(racimos)
+    de = {i: k for k, q in enumerate(racimos) for i in q["pos"]}
+    cuenta: dict[tuple[int, int], int] = defaultdict(int)
+    for i, k in de.items():
+        for j in vecinos.get(i, []):
+            if (m := de.get(j)) is not None and m > k:
+                cuenta[(k, m)] += 1
+    # Lo que tira un enlace depende de cuántas notas hay: diez enlaces entre dos temas pequeños los juntan mucho más
+    tiran = [
+        (a, b, min(0.16, 0.1 * c / math.sqrt(len(racimos[a]["pos"]) * len(racimos[b]["pos"]))))
+        for (a, b), c in cuenta.items()
+    ]
+    tiran += [(q["madre"], k, 0.1) for k, q in enumerate(racimos) if q["madre"] is not None]
+    grupos: dict[int, list[int]] = defaultdict(list)
+    for k, q in enumerate(racimos):
+        grupos[q["grupo"]].append(k)
+    peso = [len(q["pos"]) for q in racimos]
+    x, y = [q["x"] for q in racimos], [q["y"] for q in racimos]
+    radio = [q["radio"] for q in racimos]
+    for paso in range(pasos):
+        calor = 1 - 0.7 * paso / pasos
+        talla = min(1.0, 0.25 + paso / (0.75 * pasos))
+        dx, dy = [0.0] * n, [0.0] * n
+        for a, b, k in tiran:
+            ex, ey = x[b] - x[a], y[b] - y[a]
+            d = math.hypot(ex, ey) or 1.0
+            f = max(0.0, d - talla * (radio[a] + radio[b])) / d * k * calor
+            pa = peso[b] / (peso[a] + peso[b])
+            dx[a] += ex * f * pa
+            dy[a] += ey * f * pa
+            dx[b] -= ex * f * (1 - pa)
+            dy[b] -= ey * f * (1 - pa)
+        for suyos in grupos.values():
+            total = sum(peso[k] for k in suyos)
+            gx, gy = sum(x[k] * peso[k] for k in suyos) / total, sum(y[k] * peso[k] for k in suyos) / total
+            for k in suyos:  # los de una categoría, juntos; y todo hacia el centro, más a lo alto (pantalla apaisada)
+                dx[k] += ((gx - x[k]) * 0.05 - gx * 0.02) * calor
+                dy[k] += ((gy - y[k]) * 0.05 - gy * 0.032) * calor
+        for k in range(n):
+            x[k] += dx[k]
+            y[k] += dy[k]
+        for _ in range(1 if paso < pasos - 40 else 4):
+            for a in range(n):
+                for b in range(a + 1, n):
+                    hueco = GAP_RACIMOS * 0.4 if racimos[a]["grupo"] == racimos[b]["grupo"] else GAP_GRUPOS
+                    ex, ey, dist = x[b] - x[a], y[b] - y[a], talla * (radio[a] + radio[b] + hueco)
+                    if abs(ex) >= dist or abs(ey) >= dist or (d := math.hypot(ex, ey) or 1.0) >= dist:
+                        continue
+                    f = (dist - d) / d * 0.5
+                    pa = peso[b] / (peso[a] + peso[b])
+                    x[a] -= ex * f * pa
+                    y[a] -= ey * f * pa
+                    x[b] += ex * f * (1 - pa)
+                    y[b] += ey * f * (1 - pa)
+    for q, qx, qy in zip(racimos, x, y):
+        q["x"], q["y"] = qx, qy
+
+
+def _acercar_enlazadas(pos: dict, corros: list[list[str]], vecinos: dict) -> None:
+    """Dentro de cada corro, dos notas se cambian el sitio si así sus enlaces quedan más cortos."""
+
+    def largo(i: str, p: tuple[float, float], otra: str) -> float:
+        return sum(math.dist(p, pos[v]) for v in vecinos.get(i, []) if v != otra and v in pos)
+
+    for _ in range(2):
+        for notas in corros:
+            con = [i for i in notas if vecinos.get(i)]
+            if len(notas) > 120:
+                continue
+            for a in con:
+                for b in notas:
+                    if (
+                        a != b
+                        and largo(a, pos[b], b) + largo(b, pos[a], a) < largo(a, pos[a], b) + largo(b, pos[b], a) - 1
+                    ):
+                        pos[a], pos[b] = pos[b], pos[a]
 
 
 def _relajar(pos: dict[str, tuple[float, float]], por_id: dict, inmoviles: set[str], max_pasadas: int = 80) -> None:

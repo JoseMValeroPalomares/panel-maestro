@@ -84,6 +84,7 @@
         <div class="hoy-ahora-actions">
           <button type="button" class="btn btn-sm" data-hoy="${cur.estado === 'marcha' ? 'pausar' : 'seguir'}">${icon(cur.estado === 'marcha' ? 'pause' : 'play', 'icon-sm')}${cur.estado === 'marcha' ? 'Pausar' : 'Seguir'}</button>
           ${cur.tipo !== 'libre' ? `<button type="button" class="btn btn-sm btn-ghost" data-hoy="completar">${icon('check', 'icon-sm')}Completar</button>` : ''}
+          <button type="button" class="btn btn-sm btn-ghost" data-hoy="foco" aria-haspopup="dialog">${icon('maximize-2', 'icon-sm')}Concentración</button>
         </div>${siguiente}`;
     } else if (enCurso) {
       html = `<span class="hoy-eyebrow">Ahora · ${esc(queEs(enCurso))}</span>
@@ -237,7 +238,7 @@
         <div class="hoy-proy-top"><span class="ctx-dot" style="background:${window.Ctx ? Ctx.color(p.color) : 'var(--text-3)'}" aria-hidden="true"></span>
           <a class="hoy-proy-name" href="/proyectos/${encodeURIComponent(p.slug)}">${esc(p.nombre)}</a>
           ${p.version ? `<span class="tag tabular" title="Versión abierta${p.version.fecha_objetivo ? `, para el ${esc(p.version.fecha_objetivo)}` : ''}">${esc(p.version.nombre)} · ${p.version.hechas}/${p.version.total}</span>` : ''}
-          <span class="tiny muted tabular hoy-proy-pct">${p.progreso} %</span></div>
+          <span class="tiny muted tabular hoy-proy-pct" data-cifra="hoy-proy-${p.slug}">${p.progreso} %</span></div>
         <span class="hoy-bar" role="progressbar" aria-label="Avance de ${esc(p.nombre)}" aria-valuenow="${p.progreso}" aria-valuemin="0" aria-valuemax="100"><span style="width:${p.progreso}%"></span></span>
         <p class="tiny muted hoy-proy-next">${p.siguiente.length ? `${p.siguiente[0].en_curso ? 'En curso' : 'Siguiente'}: <a href="/tareas?item=${p.siguiente[0].id}">${esc(p.siguiente[0].title)}</a>` : 'Nada pendiente: ¿cerrar o pausar?'}</p></li>`).join('')}</ul>
       ${data.proyectos.length > pr.length ? `<a class="tiny" href="/proyectos">Y ${plural(data.proyectos.length - pr.length, 'más', 'más')}</a>` : ''}`
@@ -247,7 +248,7 @@
     const s = data.semana, dias = Object.entries(s.por_dia);
     const max = Math.max(1, ...dias.map(([, v]) => v.hechas + v.rutinas));
     const horas = s.segundos >= 60 ? Timer.human(s.segundos) : '';
-    $('hoySemana').innerHTML = `<p class="small"><b class="tabular">${s.hechas}</b> ${s.hechas === 1 ? 'completada' : 'completadas'} · <b class="tabular">${s.rutinas}</b> ${s.rutinas === 1 ? 'paso de rutina' : 'pasos de rutina'}${horas ? ` · <b class="tabular">${horas}</b> con el contador` : ''}</p>
+    $('hoySemana').innerHTML = `<p class="small"><b class="tabular" data-cifra="hoy-hechas">${s.hechas}</b> ${s.hechas === 1 ? 'completada' : 'completadas'} · <b class="tabular" data-cifra="hoy-pasos">${s.rutinas}</b> ${s.rutinas === 1 ? 'paso de rutina' : 'pasos de rutina'}${horas ? ` · <b class="tabular">${horas}</b> con el contador` : ''}</p>
       <div class="hoy-sem-bars" role="img" aria-label="Hecho por día: ${dias.map(([, v], i) => `${DOW[i]} ${v.hechas + v.rutinas}`).join(', ')}">
         ${dias.map(([d, v], i) => `<div class="hoy-sem-day${d === hoy() ? ' is-today' : ''}${d > hoy() ? ' is-future' : ''}" title="${esc(fechaCorta(d))}: ${plural(v.hechas, 'completada')}, ${plural(v.rutinas, 'paso de rutina', 'pasos de rutina')}${v.segundos >= 60 ? `, ${Timer.human(v.segundos)} medidos` : ''}">
           <span class="hoy-sem-bar" style="height:${Math.round((v.hechas + v.rutinas) / max * 100)}%"></span><span class="hoy-sem-dow">${DOW[i]}</span></div>`).join('')}</div>
@@ -262,22 +263,22 @@
     else {
       const pct = (k) => Math.min(100, Math.round((c.total[k] || 0) / (c.objetivo[k] || 1) * 100));
       $('hoyComida').innerHTML = `<ul class="hoy-meals">${c.comidas.map((m) => `<li><span class="hoy-meal-name">${esc(m.nombre)}</span>
-          <span class="hoy-meal-platos">${m.platos.map((p) => esc(p.nombre)).join(' · ')}</span></li>`).join('')}</ul>
+          <span class="hoy-meal-platos">${m.platos.map((p) => (p.id ? `<a href="/comidas/?plato=${p.id}">${esc(p.nombre)}</a>` : esc(p.nombre))).join(' · ')}</span></li>`).join('')}</ul>
         <div class="hoy-macro"><span class="tiny muted">Energía</span><span class="tabular small"><b>${Math.round(c.total.kcal || 0)}</b> / ${Math.round(c.objetivo.kcal || 0)} kcal</span>
           <span class="hoy-bar" role="progressbar" aria-label="Energía" aria-valuenow="${pct('kcal')}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct('kcal')}%"></span></span></div>`;
     }
     const m = data.dinero, eur = (n) => n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
     $('hoyDineroCard').hidden = !m || (!m.hoy && !m.mes);
     if (m) {
-      $('hoyDinero').innerHTML = `<div class="hoy-money"><div><span class="tiny muted">Hoy</span><b class="tabular">${eur(m.hoy)}</b></div>
-          <div><span class="tiny muted">Este mes</span><b class="tabular">${eur(m.mes)}</b></div></div>`;
+      $('hoyDinero').innerHTML = `<div class="hoy-money"><div><span class="tiny muted">Hoy</span><b class="tabular" data-cifra="hoy-gasto">${eur(m.hoy)}</b></div>
+          <div><span class="tiny muted">Este mes</span><b class="tabular" data-cifra="hoy-gasto-mes">${eur(m.mes)}</b></div></div>`;
     }
     const f = data.flashcards;
     $('hoyRepaso').innerHTML = f.pendientes ? `<p class="small"><b class="tabular">${f.pendientes}</b> tarjeta${f.pendientes === 1 ? '' : 's'} de ${f.notas} nota${f.notas === 1 ? '' : 's'}.</p>
       <a class="btn btn-tinted btn-sm" href="/?flashcards=1">${icon('layers', 'icon-sm')}Repasar ahora</a>` : empty('Nada que repasar hoy.');
     // Lo vacío no es una rejilla de «no hay nada»: se junta en una línea con su enlace
     const quiet = [
-      [!!c && !c.comidas.length, 'hoyComida', 'comida sin planificar', '/comidas/', 'Planificar'],
+      [!!c && !c.comidas.length, 'hoyComida', 'comida sin planificar', '/comidas/?vista=plan', 'Planificar'],
       [!f.pendientes, 'hoyRepaso', 'nada que repasar', '', ''],
     ];
     const line = [];
@@ -396,6 +397,7 @@
       else if (act === 'seguir') await Timer.resume();
       else if (act === 'completar') await Timer.complete();
       else if (act === 'empezar') await Timer.start({ item_id: Number(a.dataset.item) });
+      else if (act === 'foco') { Concentracion.abrir(); return; }
       else if (act === 'pomo') await pomodoroAhora();
       else if (act === 'pomo-quitar') await Timer.pomodoro({ apagar: true });
       paintAhora();

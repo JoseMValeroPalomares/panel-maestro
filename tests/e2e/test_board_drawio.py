@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.test_board import _board, _open, doc, drag, edge_line, saved, screen
+from tests.e2e.test_board import _board, _open, doc, drag, edge_line, paneles, saved, screen
 
 SHOTS = os.environ.get("BOARD_SHOTS")
 
@@ -508,8 +508,8 @@ def test_capturas(browser, server, api, w, h):
     try:
         page.add_init_script(
             f"localStorage.setItem('board-current', '{bid}'); localStorage.removeItem('board-view:{bid}');"
-            "localStorage.setItem('board-elementos', '1'); localStorage.setItem('board-props', 'open');"
         )
+        paneles(page, server, elementos=True, props=True)
         page.goto(server + "/inbox")
         page.wait_for_load_state("networkidle")
         page.wait_for_function("window.__board && __board.state.boardId === %d" % bid)

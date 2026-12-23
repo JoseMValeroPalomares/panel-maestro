@@ -9,6 +9,7 @@
 #include "../model/media.h"
 #include "../model/notes.h"
 #include "../model/pomodoro.h"
+#include "../model/registro.h"
 #include "../model/rutina.h"
 #include "../platform/platform.h"
 #include "../ui/ui.h"
@@ -52,6 +53,7 @@ void sendHeartbeat() {
 static bool is(const char* a, const char* b) { return strcmp(a, b) == 0; }
 
 void handleText(const char* json, size_t len) {
+  ui::settle();  // una pantalla a medio entrar aún usa los datos que esto puede cambiar (la carátula)
   JsonDocument doc;
   const DeserializationError err = deserializeJson(doc, json, len);
   if (err) { logf("ws: JSON no válido (%u bytes): %s", (unsigned)len, err.c_str()); return; }
@@ -65,6 +67,8 @@ void handleText(const char* json, size_t len) {
   if (is(type, "note_content")) { lastPanelMs = nowMs(); notes::receiveContent(m); return; }
   if (is(type, "calendar_sync_full")) { lastPanelMs = nowMs(); calendar::replaceAll(m["events"].as<JsonArrayConst>()); return; }
   if (is(type, "rutina_dia")) { lastPanelMs = nowMs(); rutina::receive(m); return; }
+  if (is(type, "registro_dia")) { lastPanelMs = nowMs(); registro::receive(m); return; }
+  if (is(type, "registro_guardado")) { lastPanelMs = nowMs(); registro::receiveSaved(m); return; }
   if (is(type, "pomodoro_sync")) {
     lastPanelMs = nowMs();
     pomodoro::adopt(m["run"] | "stopped", m["phase"] | "work", m["work_min"] | 25, m["break_min"] | 5, m["remaining_sec"] | 0,
@@ -105,7 +109,8 @@ void handleText(const char* json, size_t len) {
 
   // Mensajes que solo van del ESP32 al panel (los reenvía a todos, como antes)
   if (is(type, "cmd") || is(type, "open_note_request") || is(type, "notes_list_request") || is(type, "note_request") ||
-      is(type, "rutina_marcar") || is(type, "pomodoro_action")) {
+      is(type, "rutina_marcar") || is(type, "pomodoro_action") || is(type, "registro_pedir") ||
+      is(type, "registro_guardar")) {
     netBroadcast(json, len);
     return;
   }
@@ -115,12 +120,13 @@ void handleText(const char* json, size_t len) {
 }
 
 void handleBinary(uint8_t* frame, size_t len) {
+  ui::settle();
   if (len < 4) { free(frame); return; }
   const uint16_t w = (uint16_t)((frame[0] << 8) | frame[1]), h = (uint16_t)((frame[2] << 8) | frame[3]);
   if (w == 160 && h == 120) {  // fondo personalizado subido desde la web
     const bool ok = look::setImage(frame, len);
     free(frame);
-    ui::toast(ok ? "Fondo guardado" : "No se pudo guardar el fondo (¿hay SD?)");
+    ui::toast(ok ? "Fondo guardado" : "No se pudo guardar el fondo");
     return;
   }
   lastPanelMs = nowMs();

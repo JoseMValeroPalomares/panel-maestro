@@ -16,6 +16,12 @@ def _board(api, doc):
     return bid
 
 
+def paneles(page, server, *, elementos=False, props=False):
+    """Deja guardado qué paneles del lienzo están abiertos (preferencias del panel; antes, localStorage)."""
+    for clave, valor in {"panel-elementos": elementos, "panel-formas": False, "panel-propiedades": props}.items():
+        page.request.put(f"{server}/api/prefs/tablero.{clave}", data={"value": valor})
+
+
 def _open(page, server, bid, zoom=1, props=False, elementos=False):
     """Abre el Inbox con el tablero `bid`; props=True deja abierto el panel de propiedades y elementos=True la banda de
     «Elementos» (la lista del Inbox) al pie del lienzo."""
@@ -23,8 +29,8 @@ def _open(page, server, bid, zoom=1, props=False, elementos=False):
         page.set_viewport_size({"width": 1600, "height": 1000})
     page.add_init_script(f"""localStorage.setItem('board-current', '{bid}');
         localStorage.setItem('board-view:{bid}', JSON.stringify({{x: 0, y: 0, zoom: {zoom}}}));
-        localStorage.setItem('board-elementos', '{"1" if elementos else "0"}');
-        localStorage.setItem('board-props', '{"open" if props else "closed"}');""")
+        """)
+    paneles(page, server, elementos=elementos, props=props)
     page.goto(server + "/inbox")
     page.wait_for_load_state("networkidle")
     page.wait_for_function("window.__board && __board.state.boardId === %d" % bid)

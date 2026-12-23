@@ -22,6 +22,7 @@ Servidor: `app/tiempo_auto.py` (migración 38: `sesiones.origen`). Panel: `stati
 | Navegador | Un vídeo que nombra una asignatura (por su nombre o un alias) | Estudio, de esa asignatura |
 | Navegador | Un vídeo de un canal del Baúl sin otra pista | El que elijas (por defecto, Escribir notas) |
 | Navegador | La web de tu universidad (añádela en Ajustes con «Preguntar») | Estudio, si dices que sí |
+| Navegador | La página de un curso que está en los enlaces de una asignatura (Universidad → editar → Enlaces: «Platea https://…/course/view.php?id=…») | Estudio de esa asignatura, si dices que sí |
 | Navegador | ankiweb.net · Kindle en la web | Flashcards · Lectura |
 | Contador | El contador sobre un paso: al llegar a su duración se marca (y sigue contando) | Ese paso |
 | Proyectos | Un paso que nombra un proyecto («Resolver un problema del proyecto «Problemas»», «Lectura» y el proyecto «Lecturas»): el contador sobre sus tareas cuenta y completar una lo marca | Ese paso |
@@ -52,6 +53,10 @@ Una web en modo «Preguntar» (o una página que nombra una asignatura) no cuent
 sale dentro de la página si la extensión tiene permiso para esa web (Opciones → «Permitir en esas webs»), en el popup
 y con «?» en la insignia. «Sí» cuenta también el minuto anterior y vale mientras sigas en esa pestaña y esa web (sin
 parar más de 30 minutos). «No volver a preguntar en esta web» la guarda en el panel como «Siempre» o «Nunca».
+
+Para saber la asignatura de una página del campus virtual vale su nombre (o un alias) en el título o, mejor, el
+enlace de su curso en la asignatura: la misma web y ruta y, si el enlace lleva `?id=`, el mismo id
+(`tiempo_auto.misma_pagina` = `Tiempo.mismaPagina` de la extensión). La pregunta dice entonces «como estudio de GP».
 
 ## Privacidad
 

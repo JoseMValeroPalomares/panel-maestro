@@ -6,6 +6,8 @@ from datetime import date, timedelta
 
 import pytest
 
+from tests.e2e.helpers import wait_still
+
 # Relativa a hoy: creada y vencida el mismo día, la cronología la pinta como hito (sin barra ni texto)
 _EN_UNA_SEMANA = (date.today() + timedelta(days=7)).isoformat()
 
@@ -197,6 +199,8 @@ def test_por_version_con_subtareas_a_la_vista(page, server, api, proyecto):
     assert page.locator(f"#pjs-{t}").is_hidden()
     # el título abre los detalles en una ventana centrada
     page.locator(f".pj-task-title[data-open='{t}']").click()
+    page.locator("dialog.pj-ficha[open]").wait_for()
+    wait_still(page, "dialog.pj-ficha[open]")  # entra animada desde la fila
     box = page.locator("dialog.pj-ficha[open]").bounding_box()
     vw = page.viewport_size["width"]
     assert abs((box["x"] + box["width"] / 2) - vw / 2) < 4
@@ -216,7 +220,7 @@ def test_historial_seleccion_y_copia_en_orden(page, server, api, proyecto):
     row.wait_for(state="detached")
     items = {i["id"]: i for i in api.get("/api/items").json()["items"]}
     assert items[t1]["archivada"]
-    page.keyboard.press("6")  # pestaña Historial (Esquemas y Enlaces, en «Más», van detrás)
+    page.keyboard.press("7")  # pestaña Historial (en «Más» con Esquemas y Enlaces; Hojas va antes)
     hist = page.locator(f"#pjHist [data-row][data-id='{t1}']")
     hist.wait_for()
     hist.locator("[data-unarchive]").click()

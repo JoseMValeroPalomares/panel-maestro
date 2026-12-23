@@ -64,40 +64,6 @@ Al actualizar desde la versión 1.x se conserva la dirección guardada; solo hay
 | Prioridad y categoría | Prioridad en un clic (flechas para moverse); las últimas categorías usadas, y después las del Panel, salen como chips bajo el campo |
 | Paso de otra tarea o idea (2.5) | En «Más opciones», «Paso de»: elige una tarea, idea o rutina existente (del mismo tipo) y lo que escribas se crea como su paso |
 | Tiempo automático (2.13) | Cada minuto, si la pestaña activa (con Firefox delante y alguien usándolo) es de algo que cuenta, o se reproduce un vídeo a la vista, manda un pulso al Panel, que lo suma al paso de rutina que toca y lo marca al llegar a su duración (aviso del sistema). **Webs**: chess.com, lichess.org… → Ajedrez; ankiweb → Flashcards; las de Ajustes del Panel. **Título**: un vídeo o una web que habla de ajedrez → Ajedrez; un vídeo que nombra una asignatura → Estudio. **Vídeos de canales del Baúl** → el paso elegido en el Panel (por defecto, Escribir notas). **La web de la universidad** (modo «Preguntar»): «¿Cuento este rato como estudio?» dentro de la página (con permiso para esa web), en el popup y con «?» en la insignia; «No volver a preguntar en esta web» lo guarda en el Panel. Las demás pestañas no salen de Firefox. Necesita el permiso «tabs» (se ofrece en las opciones al actualizar) |
-| Prefijos (2.5) | Igual que en el Panel y el escritorio: `t:` tarea, `i:` idea, `r:` rutina («r: gimnasio lunes y jueves a las 19»), `e:` evento en lenguaje natural («e: dentista mañana 17:00»; si la fecha no se entiende, va al Inbox con «Revisar fecha») |
-| Agenda (2.5) | Pestaña «Agenda» o `Alt+Mayús+A`: los próximos 7 días (eventos, tareas con fecha y rutinas); el círculo completa una tarea o la rutina de ese día, la flecha la pasa a mañana (conserva la hora). Arriba, «Nuevo evento» en lenguaje natural con vista previa antes de crearlo. Sin conexión muestra la última agenda guardada y los eventos nuevos van a la cola |
-| Baúl: estado y canal (2.6.1) | «Guardar como»: Normal, Más tarde o Visto. En un vídeo de YouTube avisa si su canal está en el Baúl y, si no, lo añade con un botón. «Paso de…» está plegado en el Inbox |
-| YouTube (2.6) | Si ves un vídeo de un canal guardado en el Baúl, se marca como visto al reproducir la mitad (ajustable en Opciones; si no estaba en el Baúl, se añade ya como visto). En la página de ese canal, los vídeos vistos salen atenuados con «✓ Visto». Los demás canales no se envían al Panel |
-| Enviar | `Ctrl+Intro` |
-| Movimiento (2.12) | Las mismas reglas y curvas que el Panel: la píldora de las pestañas y de los selectores viaja con muelle; la pestaña nueva sube; «Cambiar» y «Paso de…» se abren con altura y fundido; al enviar, el botón dibuja un ✓ y pasa a «Enviado»/«Guardado»; un campo vacío tiembla; en la Agenda, los días entran en cascada, completar deja un halo y el tachado corre, y «Pasar a mañana» saca la fila. Nada en bucle; con «reducir movimiento», sin animaciones |
-
-**Tema**: en las opciones, los mismos 9 temas que el Panel (Catppuccin Mocha por defecto). Se aplica al popup y a las
-opciones; se guarda en este Firefox.
-
-Insignia del icono: número de pendientes del Inbox · `↑N` envíos en cola · `×` sin conexión · `!` falta configurar
-o token no válido. Se actualiza cada minuto y la cola se reintenta a la vez.
-
-## Archivos
-
-- `manifest.json` — Manifest V2 (API `browser.*` de Firefox). Mismo id que la versión anterior.
-- `lib/panel.js` — configuración, peticiones con `Authorization: Bearer`, cola sin conexión (común).
-- `background.js` — menú contextual (solo el Baúl), atajos, insignia, reintentos y el tiempo automático (cada minuto).
-- `lib/tiempo.js` — clasificar una pestaña o un vídeo (la misma regla que `app/tiempo_auto.py:clasificar`).
-- `pregunta.js` — «¿Cuento este rato…?» dentro de la página (Shadow DOM); lo inyecta el fondo solo con permiso para esa web.
-- `youtube.js`, `youtube.css` — content script de youtube.com: marca vistos, pinta las miniaturas y avisa del vídeo que se reproduce (las peticiones las hace `background.js`).
-- `autologin.js` — content script de `/login` (solo en la dirección configurada): entra con el token. Lo registra `background.js` (`contentScripts.register`) solo para el origen con permiso, igual que `youtube.js`; por eso el fondo es persistente.
-- `popup.*`, `options.*`, `ui.css` — interfaz (variables por función: `--bg`, `--accent`, `--control`…).
-- `lib/mov.js`, `motion.css` — movimiento (2.12): versión pequeña de `static/js/movimiento.js` del Panel (WAAPI, sin
-  rAF vivo) con sus curvas de muelle (`linear()` donde Firefox la entiende; si no, la `cubic-bezier` aproximada).
-- `themes.css`, `lib/themes.js` — temas, **generados** con `python -m scripts.themes` desde `core/themes.py` (las mismas
-  paletas que el Panel); `theme-init.js` aplica el elegido antes de pintar.
-- `icons.svg` — iconos Lucide; se regenera con `python -m scripts.build_extension --solo-iconos`.
-
-API del Panel que usa: `GET /api/ext/status`, `GET/POST /api/items` (desde la 2.2; las anteriores usan `POST /api/inbox`, que sigue aceptándose), `PATCH /api/items/{id}`,
-`POST /api/capture` (prefijos y eventos, con `dry_run` para la vista previa), `GET /api/calendar/agenda`,
-`PATCH /api/calendar/events/{id}`, `POST /api/routines/{id}/check`, `POST /api/resources`, `GET /api/resources/categories`, `GET /api/ext/categoria` (2.10),
-`POST /api/ext/sesion` (2.9: el token por una cookie de sesión; solo vale el token de la extensión, no el del escritorio).
-`GET /healthz` (público; 2.11: reconocer el Panel al detectar) y `POST /api/red/latido` (2.11).
-`GET /api/tiempo-auto/reglas`, `POST /api/tiempo-auto/pulso` y `GET|PUT /api/tiempo-auto/ajustes` (2.13).
-Todo con el mismo token (`Authorization: Bearer`). Tests: `tests/e2e/test_extension.py` (popup, opciones y fondo contra el
-servidor de pruebas, con la API `browser.*` simulada).
+| Reloj y aviso (2.14) | Al empezar a contar (al entrar en la página o al reproducir el vídeo, sin esperar al minuto) sale una **notificación del sistema** «Contando ajedrez»; otra solo si cambia lo que se cuenta o se paró más de 2,5 min (se apaga en las opciones). En el popup, la tarjeta verde dice solo **«Contando X»** abajo a la derecha y, a su izquierda, **el reloj** del pomodoro del Panel (`lib/esfera.js`): lo contado hoy de su paso frente a su duración (o lo que va de racha si no hay paso), con el anillo que se llena al abrir, dígitos que ruedan, punta que brilla y un destello al llegar al objetivo |
+| Categoría del Baúl (2.14) | Se **escribe directamente** en el campo (la detección lo rellena mientras no lo toques y dice debajo de dónde sale); el botón de al lado es un extra que despliega las categorías del Baúl en chips |
+| Tarjeta del reloj y fluidez (2.15) | La tarjeta verde es más baja: a la **izquierda** «Contando X» y debajo para qué paso es («Para «Partida»» o «Sin paso de rutina: va a Rendimiento»); a la **derecha**, el reloj (84 px). El reloj ya no repinta 60 veces por segundo con un desenfoque: solo durante una transición, y contando, un cuadro por segundo con un brillo sin filtro. En YouTube, la marca de «Visto» se repinta como mucho cada 300 ms. Sin `innerHTML` en ningún sitio (`lib/dom.js`) y `strict_min_version` 142: el validador de Firefox (addons-linter) da 0 avisos |

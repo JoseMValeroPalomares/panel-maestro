@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app import contextos, routines
@@ -565,7 +566,10 @@ def ctx_param(v: str | None) -> str:
 def api_entries(start: str | None = None, end: str | None = None, contexto: str | None = None):
     d0, d1 = _range(start, end)
     ctx = ctx_param(contexto)
-    return {"from": d0.isoformat(), "to": d1.isoformat(), "contexto": ctx, "entries": entries(d0, d1, ctx)}
+    # JSONResponse directo: los datos ya son tipos de JSON y así FastAPI no los recorre uno a uno antes de escribirlos
+    return JSONResponse(
+        {"from": d0.isoformat(), "to": d1.isoformat(), "contexto": ctx, "entries": entries(d0, d1, ctx)}
+    )
 
 
 @router.get("/calendar/agenda")

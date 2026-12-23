@@ -52,3 +52,4 @@ coverage.xml
 
 # Paquetes de animación de terceros (Animorio): solo de consulta, su licencia no permite redistribuirlos
 animaciones/
+.verif/

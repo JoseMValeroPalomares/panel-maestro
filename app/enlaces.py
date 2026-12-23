@@ -15,6 +15,7 @@ Funciones puras: sin BD ni disco (salvo `resolutor`, que lee id y título de las
 import re
 import unicodedata
 from collections.abc import Iterable
+from functools import lru_cache
 
 # [[tarea:N]] / [[idea:N]] enlazan elementos de la lista, no notas (app/links.py)
 ITEM_RE = re.compile(r"(?:tarea|idea|rutina|item):\d+")
@@ -49,6 +50,9 @@ def raiz(palabra: str) -> str:
     return w[:-1] if len(w) > 3 and w.endswith("e") else w
 
 
+# `plano` y `clave` solo se calculan de títulos, ids y enlaces, y casi siempre de los mismos: el resolutor se rehace en
+# cada lectura con todas las notas. Se recuerdan (son funciones puras); los textos enteros van por `raices`, sin caché.
+@lru_cache(maxsize=8192)
 def plano(texto: str) -> str:
     return "-".join(PALABRA_RE.findall(plegar(texto)))
 
@@ -60,6 +64,7 @@ def raices(texto: str) -> list[str]:
     return [raiz(p) for p in palabras]
 
 
+@lru_cache(maxsize=8192)
 def clave(texto: str) -> str:
     return "-".join(raices(texto))
 
@@ -144,6 +149,27 @@ def guardar_enlaces(conn, note_id: str, texto: str | None) -> None:
         t = busca(e) or slug_enlace(e)
         if t != note_id:
             conn.execute("INSERT OR IGNORE INTO graph_edges (source, target, type) VALUES (?, ?, 'auto')", (note_id, t))
+
+
+def rehacer_enlaces(conn) -> int:
+    """Al arrancar: pone al día los enlaces de las notas que no cuadran con su texto (una importación o una versión
+    anterior del panel pudo dejarlos atrás) y dice cuántas eran. Los índices no: enlazan con todo su área y en el grafo
+    solo repetirían la categoría."""
+    busca = resolutor(conn)
+    hay: dict[str, set[str]] = {}
+    autos: dict[str, set[str]] = {}
+    for r in conn.execute("SELECT source, target, type FROM graph_edges"):
+        hay.setdefault(r["source"], set()).add(r["target"])
+        if r["type"] == "auto":
+            autos.setdefault(r["source"], set()).add(r["target"])
+    n = 0
+    for r in conn.execute("SELECT id, content, encrypted FROM notes WHERE status <> 'indice'").fetchall():
+        texto = None if r["encrypted"] else r["content"] or ""
+        quiere = {busca(e) or slug_enlace(e) for e in enlaces(texto or "")} - {r["id"]}
+        if quiere - hay.get(r["id"], set()) or autos.get(r["id"], set()) - quiere:
+            guardar_enlaces(conn, r["id"], texto)
+            n += 1
+    return n
 
 
 def aristas(conn) -> list[dict]:

@@ -53,6 +53,24 @@ def read_university_page(request: Request):
     return render(request, "universidad.html", "universidad", "Universidad")
 
 
+@router.get("/herramientas")
+def read_tools_page(request: Request):
+    return render(request, "herramientas.html", "herramientas", "Herramientas")
+
+
+@router.get("/herramientas/{herramienta}")
+@router.get("/herramientas/{herramienta}/{elemento}")
+def read_tool_page(request: Request, herramienta: str, elemento: int | None = None):
+    from app.herramientas import HERRAMIENTAS, recursos
+
+    h = next((h for h in HERRAMIENTAS if h["slug"] == herramienta), None)
+    if h is None:
+        raise HTTPException(status_code=404, detail="Esa herramienta no existe")
+    return render(
+        request, "herramientas.html", "herramientas", h["nombre"], herramienta=h, elemento=elemento, **recursos(h)
+    )
+
+
 @router.get("/proyectos")
 def read_projects_page(request: Request):
     return render(request, "proyectos.html", "proyectos", "Proyectos")

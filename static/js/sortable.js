@@ -178,6 +178,7 @@
     badge.className = 'sortable-badge';
     ghost.appendChild(badge);
     document.body.appendChild(ghost);
+    window.Sonido?.play('coger');
     if (list.opts.ghost?.(ghost, item)) ghost.style.height = 'auto';
 
     const placeholder = document.createElement(item.tagName === 'LI' ? 'li' : 'div');
@@ -322,7 +323,13 @@
   function swallowClick() {
     const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
     window.addEventListener('click', stop, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 350);
+    // Solo el clic del propio arrastre: si ya empieza otra pulsación, ese clic es de verdad
+    const soltar = () => {
+      window.removeEventListener('click', stop, { capture: true });
+      window.removeEventListener('pointerdown', soltar, true);
+    };
+    window.addEventListener('pointerdown', soltar, true);
+    setTimeout(soltar, 350);
   }
 
   function setState(target, valid, reason) {
@@ -500,6 +507,7 @@
     const d = drag;
     const over = d.over;
     const point = { x: e.clientX, y: e.clientY };
+    window.Sonido?.play(over && !d.valid && d.reason ? 'no' : 'soltar');
     if (!over || !d.valid) {
       if (over && d.reason) hint(d.reason);
       cleanup();

@@ -207,9 +207,19 @@ def test_datos_viejos_tras_moverlos_se_niega(datos):
 # ── Cerrojo ──────────────────────────────────────────────────
 
 
+def _otro_python() -> subprocess.Popen:
+    """Otro Python en marcha. Se espera a que escriba algo: recién creado, su /proc/<pid>/cmdline está vacío y
+    al_arrancar lo tomaba por un pid reutilizado (la prueba fallaba con el equipo cargado)."""
+    vivo = subprocess.Popen(
+        [sys.executable, "-c", "import time; print('ya', flush=True); time.sleep(30)"], stdout=subprocess.PIPE
+    )
+    assert vivo.stdout.readline().strip() == b"ya"
+    return vivo
+
+
 def test_otro_panel_vivo_con_los_mismos_datos(datos):
     yo = dc.identidad()
-    vivo = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    vivo = _otro_python()
     try:
         _cerrojo(datos, sistema=yo["sistema"], equipo=yo["equipo"], arranque=yo["arranque"], pid=vivo.pid)
         with pytest.raises(dc.ArranqueDenegado) as e:
@@ -217,7 +227,7 @@ def test_otro_panel_vivo_con_los_mismos_datos(datos):
         assert e.value.motivo == "en-uso" and str(vivo.pid) in e.value.mensaje
     finally:
         vivo.kill()
-        vivo.wait()
+        vivo.communicate()
 
 
 def test_caida_de_este_sistema_en_reposo_sigue(datos):
@@ -445,14 +455,14 @@ def test_mover_se_niega_con_el_panel_en_marcha(datos, cli):
     destino.parent.mkdir()
     dc.al_arrancar()  # este proceso tiene los datos abiertos
     yo = dc.identidad()
-    vivo = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    vivo = _otro_python()
     try:
         _cerrojo(datos, sistema=yo["sistema"], equipo=yo["equipo"], arranque=yo["arranque"], pid=vivo.pid)
         with pytest.raises(sc.Error, match="en marcha"):
             sc.mover(destino, True, entorno, lambda *_: None)
     finally:
         vivo.kill()
-        vivo.wait()
+        vivo.communicate()
     assert not destino.exists()
 
 

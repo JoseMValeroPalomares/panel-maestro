@@ -60,7 +60,7 @@
       <p class="field-label">En la pantalla</p>
       <label class="row review-toggle"><input type="checkbox" role="switch" class="switch" data-review disabled aria-describedby="esp32ReviewHelp">
         <span>Una nota de repaso cada 15 minutos</span></label>
-      <p class="field-hint" id="esp32ReviewHelp">Apagado, la tecla 9 del mando la enseña cuando quieras.</p>
+      <p class="field-hint" id="esp32ReviewHelp">Apagado, la tecla * del mando la enseña cuando quieras desde el reloj.</p>
       <div class="red-acciones"><label class="btn btn-sm file-btn">${icon('image', 'icon-sm')}Cambiar el fondo…<input type="file" accept="image/*" class="sr-only" data-fondo disabled></label>
         <button type="button" class="btn btn-sm btn-ghost" data-fondo-reset disabled>Fondo por defecto</button>
         <span class="small muted" data-pantalla-estado role="status"></span></div></div>`;

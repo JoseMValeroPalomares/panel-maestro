@@ -280,7 +280,11 @@ html.sim-max-open { overflow: hidden; }
 .fc-card {
   min-height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center;
   text-align: center; gap: var(--sp-3); padding: var(--sp-6) var(--sp-4);
+  border-radius: var(--r-lg); background: var(--fill);
 }
+/* La tarjeta gira y sale volando: lo que asoma por los lados se recorta en el diálogo */
+#flashcardsModal .modal-body { position: relative; overflow-x: clip; }
+.fc-copia { position: absolute; z-index: 1; margin: 0; pointer-events: none; background: var(--bg-elev-2); }
 .fc-question { font-family: var(--font-display); font-size: var(--fs-22); font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
 .fc-source { font-size: var(--fs-13); color: var(--text-2); }
 .fc-answer { width: 100%; padding-top: var(--sp-4); border-top: 1px solid var(--separator); font-size: var(--fs-17); color: var(--text); animation: fade-in var(--dur-slow) var(--ease-out); }

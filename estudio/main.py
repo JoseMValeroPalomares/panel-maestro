@@ -265,8 +265,8 @@ class SpotifyBridge:
                 elif data.get("type") == "heartbeat":  # latido del firmware: IP, MAC, versión, memoria, señal
                     self.dia.latido(data)
                     await asyncio.to_thread(red.latido_esp32, data)
-                elif data.get("type") in ("rutina_marcar", "pomodoro_action"):
-                    await self.dia.recibir(data)
+                elif data.get("type") in ("rutina_marcar", "pomodoro_action", "registro_pedir", "registro_guardar"):
+                    await self.dia.recibir(data, ws)
 
     async def _build_payload(self, ws: aiohttp.ClientWebSocketResponse):
         # playerctl y la carátula, en un hilo: en el bucle pararían todo el panel en cada sondeo (hasta 2 s si cuelga)

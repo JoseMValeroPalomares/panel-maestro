@@ -80,6 +80,7 @@
   });
   ponDonde();
   const vistas = TareasVistas(view);
+  const tablero = TareasTablero({ vista: view, vistas, bloques: SUBS_CAT, bloqueDe: catKey, soltarEnCategoria });
   const contexto = Ctx.mount($('tareasCtx'), { valor: tctx, cambiar: c => {
     if (modo === 'mapa') contextoGrafo = c;
     else Prefs.set(CKEY, c);
@@ -187,24 +188,28 @@
   }
 
   // El mapa arranca con todos los contextos (se ve de dónde sale cada cosa); el estado es el de la lista.
-  const VKEY = 'tareas-view', modos = ['lista', 'matriz', 'mapa'];
+  const VKEY = 'tareas-view', modos = ['lista', 'matriz', 'tablero', 'mapa'];
   const vistaURL = new URLSearchParams(location.search).get('vista');
   const savedView = () => {
     const v = { grafo3d: 'mapa' }[vistaURL || Prefs.get(VKEY)] || vistaURL || Prefs.get(VKEY);  // el grafo 3D era el mapa
     return modos.includes(v) ? v : 'lista';
   };
+  const VISTAS_MOVIL = [['lista', 'Lista', 'list'], ['tablero', 'Tablero', 'square-kanban'], ['mapa', 'Mapa', 'workflow']];  // allí no hay cuadrícula
   function paintView(nueva) {
-    const grafo = nueva === 'mapa', cambio = grafo !== (modo === 'mapa');
+    const grafo = nueva === 'mapa', enTablero = nueva === 'tablero';
+    const cambio = grafo !== (modo === 'mapa') || enTablero !== (modo === 'tablero');
     modo = nueva;
     document.querySelector('.tareas').classList.toggle('is-matrix', modo === 'matriz');
     document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === modo)));
-    $('tVistaMovil').innerHTML = `${icon(grafo ? 'list' : 'workflow', 'icon-sm')}${grafo ? 'Lista' : 'Mapa'}`;
-    $('tVistaMovil').setAttribute('aria-pressed', String(grafo));
+    const [, nombre, ico] = VISTAS_MOVIL.find(([k]) => k === modo) || VISTAS_MOVIL[0];
+    $('tVistaMovil').innerHTML = icon(ico, 'icon-sm');
+    $('tVistaMovil').setAttribute('aria-label', `Vista: ${nombre.toLowerCase()}`);
+    tablero.mostrar(enTablero);
     if (cambio) {
       if (view.selectMode) view.clearSelection();
       contexto.paint();
       ponDonde();
-      vistas.mostrar(grafo);
+      vistas.mostrar(grafo, enTablero ? tablero : null);
       view.setFilters({ contexto: tctx() });
       contar();
     }
@@ -217,10 +222,11 @@
     if (url.searchParams.has('vista')) { url.searchParams.set('vista', v); history.replaceState(null, '', url); }
   }
   document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
-  $('tVistaMovil').onclick = () => setView(modo === 'mapa' ? 'lista' : 'mapa');
+  $('tVistaMovil').onclick = (e) => openMenu(e.currentTarget, VISTAS_MOVIL.map(([k, label, ico]) =>
+    ({ label, icon: ico, checked: k === (modo === 'matriz' ? 'lista' : modo), onClick: () => setView(k) })));
   paintView(savedView());
   Prefs.ready.then(() => paintView(savedView())).catch(() => {});
-  Rejilla.teclaR(dir => setView(Rejilla.rueda(Rejilla.ancho() ? modos : ['lista', 'mapa'], modo, dir)), { movil: true });
+  Rejilla.teclaR(dir => setView(Rejilla.rueda(Rejilla.ancho() ? modos : VISTAS_MOVIL.map(([k]) => k), modo, dir)), { movil: true });
 
   /* Un solo botón: la primera vez se eligen tareas una a una, la segunda se eligen todas las que se ven y la tercera
      se deja de elegir (Esc también) */

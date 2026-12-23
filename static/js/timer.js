@@ -82,6 +82,7 @@
       lastKey = key;
       if (closed && window.Items?.state?.loaded) Items.load().catch(() => {});  // su tiempo nuevo en la tarjeta
       else document.dispatchEvent(new CustomEvent('timer:changed', { detail: cur }));
+      document.dispatchEvent(new CustomEvent('timer:estado', { detail: cur }));  // siempre, también al cerrarse (ambiente, concentración)
       say(cur ? `${cur.estado === 'marcha' ? 'En marcha' : 'En pausa'}: ${cur.titulo}, ${human(elapsed())}` : (closed ? 'Contador cerrado' : ''));
     }
     if (!cur) {
@@ -112,14 +113,33 @@
         <button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="${running ? 'pausar' : 'seguir'}" aria-label="${running ? 'Pausar' : 'Seguir'}" data-tip="${running ? 'Pausar' : 'Seguir'}">${icon(running ? 'pause' : 'play', 'icon-sm')}</button>
         ${cur.tipo !== 'libre' ? `<button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="completar" aria-label="Completar «${esc(cur.titulo)}»" data-tip="Completar">${icon('check', 'icon-sm')}</button>` : ''}
         <button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="pomodoro" aria-pressed="${!!f}" aria-label="${f ? 'Quitar el modo pomodoro' : 'Modo pomodoro (25 + 5)'}" data-tip="${f ? 'Quitar el pomodoro' : 'Pomodoro 25 + 5'}">${icon(f ? 'timer-off' : 'hourglass', 'icon-sm')}</button>
+        <button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="foco" aria-haspopup="dialog" aria-label="Concentración" data-tip="Concentración: a pantalla completa, con sonido de ambiente">${icon('maximize-2', 'icon-sm')}</button>
         <button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="cambiar" aria-haspopup="dialog" aria-label="Cambiar a otra" data-tip="Cambiar a otra">${icon('arrow-left-right', 'icon-sm')}</button>
         <button type="button" class="btn btn-sm btn-icon btn-ghost" data-run="quitar" aria-label="Quitar el contador (el tiempo se guarda)" data-tip="Quitar (el tiempo se guarda)">${icon('x', 'icon-sm')}</button>
       </div></section>`;
     if (running) tickTimer = setInterval(tick, 1000);
   }
 
+  // La campana del cambio de fase suena una sola vez entre todas las pestañas, y también con el panel tapado: es
+  // justo cuando hace falta (lo que se ve, en cambio, se repinta al volver)
+  let campanaFase = '';
+  function campana(f) {
+    const k = `${cur.id}|${f.fase}|${f.vuelta}`;
+    campanaFase = k;
+    try { if (localStorage.getItem('contador-campana') === k) return; localStorage.setItem('contador-campana', k); } catch { /* suena en todas */ }
+    window.Sonido?.play(f.fase === 'descanso' ? 'descanso' : 'trabajo', { x: innerWidth / 2 });
+  }
+
   function tick() {
-    if (!cur || document.hidden) return;
+    if (!cur) return;
+    if (document.hidden) {
+      const f = fase(cur);
+      if (f && lastFase && `${cur.id}|${f.fase}|${f.vuelta}` !== lastFase && `${cur.id}|${f.fase}|${f.vuelta}` !== campanaFase) {
+        campana(f);
+        document.dispatchEvent(new CustomEvent('timer:fase', { detail: { ...f, sesion: cur } }));
+      }
+      return;
+    }
     const el = document.querySelector('[data-run-time]');
     const sec = elapsed();
     const f = fase(cur, sec);
@@ -146,6 +166,7 @@
     const text = f.fase === 'descanso' ? `Descanso: ${p.descanso} min` : `A trabajar: vuelta ${f.vuelta}, ${p.trabajo} min`;
     toast(text, { type: 'info', duration: 5000 });
     say(text);
+    campana(f);
     document.dispatchEvent(new CustomEvent('timer:fase', { detail: { ...f, sesion: cur } }));
   }
 
@@ -186,6 +207,7 @@
   async function start({ item_id = null, titulo = null, prevista_min = null, pomodoro = null, asignatura_id = null } = {}) {
     const res = await call('empezar', { item_id, titulo, prevista_min, pomodoro, asignatura_id });
     if (res?.activa) {
+      window.Sonido?.play('empezar');
       toast(`En marcha: ${res.activa.titulo}`, { type: 'info', duration: 1800 });
       document.querySelector('[data-run="pausar"]')?.focus({ preventScroll: true });
     }
@@ -196,10 +218,12 @@
     if (res?.activa) toast(res.activa.pomodoro ? `Pomodoro ${res.activa.pomodoro.trabajo} + ${res.activa.pomodoro.descanso}: a trabajar` : 'Pomodoro quitado; el contador sigue', { type: 'info', duration: 2000 });
     return res?.activa || null;
   }
-  const pause = () => call('pausar');
-  const resume = () => call('seguir');
+  const conSonido = async (path, nombre) => { const res = await call(path); if (res) window.Sonido?.play(nombre); return res; };
+  const pause = () => conSonido('pausar', 'pausa');
+  const resume = () => conSonido('seguir', 'empezar');
   async function complete({ marcar = true, quiet = false } = {}) {
     const res = await call('completar', { marcar });
+    if (res?.cerrada && marcar) window.Fx?.hecho();
     if (res?.cerrada && !quiet) {
       toast(`Hecha: ${res.cerrada.titulo} · ${human(res.cerrada.transcurrido)}`, { type: 'success', duration: 2400 });
     }
@@ -215,7 +239,7 @@
   async function pick({ pomodoro = null } = {}) {
     await window.Items?.ready?.().catch(() => {});
     const all = window.Items?.state?.items || [];
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString('sv-SE');
     let typed = '';
     const choice = await uiPick({
       title: cur ? 'Cambiar a otra' : pomodoro ? `Pomodoro ${pomodoro.trabajo} + ${pomodoro.descanso}: ¿con qué?` : 'Empezar contador',
@@ -270,6 +294,7 @@
     else if (act === 'completar') complete();
     else if (act === 'quitar') stop();
     else if (act === 'cambiar') pick();
+    else if (act === 'foco') window.Concentracion?.abrir();
     else if (act === 'pomodoro') pomodoro(cur?.pomodoro ? { apagar: true } : undefined);
     else if (act === 'seguir-hoy') { try { localStorage.setItem('contador-visto', String(reciente.id)); } catch {} start({ item_id: reciente.item_id }); }
     else if (act === 'visto') { try { localStorage.setItem('contador-visto', String(reciente?.id)); } catch {} paint(); }

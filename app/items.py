@@ -29,6 +29,7 @@ from datetime import date, timedelta
 
 import frontmatter
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app import contextos, routines, secciones
@@ -813,6 +814,10 @@ def set_done(item_id: int, done: bool, day: str | None = None) -> None:
         from app import tiempo_auto
 
         tiempo_auto.al_completar(item_id)
+    if (row["status"] == "processed") != done:  # hojas de cálculo: las celdas vinculadas a esta tarea (app/hojas.py)
+        from app import hojas
+
+        hojas.al_completar(item_id, done)
     if origin(row) == "nota":
         docs = Docs()
         t = docs.task(row)
@@ -1326,7 +1331,8 @@ def to_note(item_id: int, data: ToNoteIn) -> str:
 
 @router.get("")
 def api_list():
-    return list_items()
+    # JSONResponse directo: los datos ya son tipos de JSON y así FastAPI no los recorre uno a uno antes de escribirlos
+    return JSONResponse(list_items())
 
 
 @router.get("/counts")

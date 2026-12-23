@@ -152,6 +152,7 @@
       copyLive.className = 'sr-only'; copyLive.setAttribute('aria-live', 'polite');
       document.body.append(copyLive);
     }
+    window.Sonido?.play('copiar');
     copyLive.textContent = ''; setTimeout(() => { copyLive.textContent = label; }, 30);
     const use = btn.querySelector('use[href$="#i-copy"], use[href$="#i-clipboard-copy"], use[href$="#i-check"]');
     const txt = [...btn.querySelectorAll(':scope > span:not(.sr-only)')].find((x) => x.textContent.trim());
@@ -195,10 +196,13 @@
     }
     const el = document.createElement('div');
     el.className = 'toast' + (type === 'error' ? ' error' : '');
-    if (type === 'error') window.Sonido?.play('error');  // solo si el sonido está encendido (sonido.js)
+    // Un error suena; un «hecho» solo si nada ha sonado ya por el mismo gesto (sonido.js)
+    if (type !== 'info') window.Sonido?.play(type === 'error' ? 'error' : 'confirmar');
     el.innerHTML = icon(type === 'error' ? 'triangle-alert' : (type === 'info' ? 'info' : 'circle-check')) +
       `<span class="toast-msg">${escapeHtml(message)}</span>`;
-    let timer;
+    let timer, resta = 0, desde = 0;
+    const contar = () => { desde = performance.now(); timer = setTimeout(dismiss, resta); };
+    const parar = () => { clearTimeout(timer); resta = Math.max(1200, resta - (performance.now() - desde)); };
     const dismiss = () => {
       clearTimeout(timer);
       el.classList.add('leaving');
@@ -212,6 +216,16 @@
       btn.addEventListener('click', () => { dismiss(); action.onClick(); });
       el.appendChild(btn);
       duration = Math.max(duration, 6000);
+      // Lo que queda para poder pulsarlo se ve en una línea al pie, y no corre mientras se está encima
+      const queda = document.createElement('span');
+      queda.className = 'toast-queda';
+      queda.style.animationDuration = `${duration}ms`;
+      el.appendChild(queda);
+      let encima = 0;
+      const entra = () => { if (!encima++) { el.classList.add('is-quieto'); parar(); } };
+      const sale = () => { if (encima && !--encima && !el.classList.contains('leaving')) { el.classList.remove('is-quieto'); contar(); } };
+      el.addEventListener('pointerenter', entra); el.addEventListener('pointerleave', sale);
+      el.addEventListener('focusin', entra); el.addEventListener('focusout', sale);
     }
     // Con un diálogo modal abierto lo de fuera es inerte y queda bajo el fondo: el aviso (y su «Deshacer») va dentro
     const modal = [...document.querySelectorAll('dialog[open]')].pop();
@@ -229,7 +243,8 @@
       }
     }
     region.appendChild(el);
-    timer = setTimeout(dismiss, duration);
+    resta = duration;
+    contar();
     return dismiss;
   }
 
@@ -237,11 +252,12 @@
      llama a `after` para repintar. `res` es la respuesta del DELETE ({ undo_token, undo_db }). */
   function undoToast(message, res, after) {
     const token = res && res.undo_token;
+    window.Sonido?.play('borrar');
     return toast(message, { action: token ? { label: 'Deshacer', onClick: async () => {
       try {
         const r = await api(`/api/trash/${res.undo_db || 'brain'}/${encodeURIComponent(token)}/restore`, { method: 'POST' });
         if (r && r.restored === 0) toast('No se pudo deshacer: ya existe algo igual', { type: 'info' });
-        else toast('Restaurado');
+        else { window.Sonido?.play('recuperar'); toast('Restaurado'); }
       } catch { return; }
       if (after) await after();
     } } : null });
@@ -265,6 +281,7 @@
       const opener = document.activeElement;
       openers.set(dlg, opener);
       dlg.showModal();
+      window.Sonido?.play('abrir');
       // Abierto con un botón: la ventana nace de él (Mov.morph). En móvil es una hoja que sube y se queda así
       if (window.Mov && opener?.matches?.('button, a, [role="button"]') && !dlg.contains(opener) && !matchMedia('(max-width: 767px)').matches) {
         Mov.morph(dlg, opener);
@@ -538,6 +555,7 @@
     const encima = top < r.top;
     el.style.transformOrigin = `${Math.max(0, Math.min(mw, r.left + r.width / 2 - left))}px ${encima ? mh : 0}px`;
     el.style.setProperty('--menu-dy', encima ? '6px' : '-6px');
+    window.Sonido?.play('abrir', { tono: 3 });
     if (anchor instanceof Element) window.Mov?.morph?.(el, anchor, { duration: 340, contenido: false });
     anchor.setAttribute('aria-expanded', 'true');
     const buttons = [...el.querySelectorAll('.menu-item')];
@@ -990,13 +1008,15 @@
     const datos = (el) => (el ? [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `${a.name}=${a.value}`).sort().join('|') : '');
     const firma = (b) => `${datos(b)}#${datos(b.parentElement?.closest('[data-id],[data-key],[data-step],[data-item],[data-ev]'))}`;
     const pop = (el, ms) => {
+      window.Fx?.hecho(el);  // sonido y chispas (una vez por gesto, aunque la pantalla repinte después)
       el.style.setProperty('--anim-t', `-${Math.round(ms)}ms`);
       el.classList.add('is-just-checked');
       setTimeout(() => el.classList.remove('is-just-checked'), VENTANA);
     };
     document.addEventListener('click', (e) => {
       const b = e.target.closest?.('.card-check');
-      if (!b || b.disabled || b.classList.contains('done') || b.closest('.il-item')) return;
+      if (!b || b.disabled || b.closest('.il-item')) return;
+      if (b.classList.contains('done')) { window.Sonido?.play('deshecho'); return; }
       last = { firma: firma(b), at: performance.now(), el: b };
       // Pantallas que solo cambian la clase en el sitio, sin repintar
       requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -1145,7 +1165,7 @@
      coloca desde ARRIBA en px con la vista visual (las mismas coordenadas que getBoundingClientRect): alto máximo =
      lo que se ve menos el margen de arriba, y su borde de abajo pegado al de lo que se ve (o al teclado). Se rehace si
      la vista cambia (barra de Safari, teclado) o la hoja cambia de alto. El CSS (bottom: 0) queda de respaldo. */
-  const HOJA_FUERA = '.modal-full, .pdf-visor, .cook';
+  const HOJA_FUERA = '.modal-full, .pdf-visor, .cook, .foco';
   const movil = matchMedia('(max-width: 767px)');
   let seguroArriba = null;
   function margenSeguro() {

@@ -1,6 +1,6 @@
 {% extends "_layout.html" %}
 {% from "_items.html" import note_dialog, alta_form %}
-{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/editor-md.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/proyectos.css') }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/hoja-vinculos.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/editor-md.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/vault.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/proyectos.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/hojas.css') }}">{% endblock %}
 {% block body_class %}page-proyectos{% endblock %}
 {% block title_icon %}{{ icon('rocket') }}{% endblock %}
 {% block heading %}<span id="pjHeading">Proyectos</span>{% endblock %}
@@ -18,6 +18,7 @@
 <dialog id="pjAltaHoja" class="modal modal-alta" aria-labelledby="pjAlta-titulo">{{ alta_form('pjAlta', donde=False) }}</dialog>
 {% endblock %}
 {% block scripts %}<script src="{{ asset('/static/vendor/marked/marked.min.js') }}"></script><script src="{{ asset('/static/vendor/dompurify/purify.min.js') }}"></script>
-<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/proyectos-vistas.js') }}"></script><script src="{{ asset('/static/js/proyectos-ficha.js') }}"></script><script src="{{ asset('/static/js/tareas-mapa.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script>
+<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/hoja-vinculos.js') }}" data-motor="{{ asset('/static/js/hoja-motor.js') }}"></script><script src="{{ asset('/static/js/proyectos-vistas.js') }}"></script><script src="{{ asset('/static/js/proyectos-ficha.js') }}"></script><script src="{{ asset('/static/js/tareas-mapa.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script>
 {% include '_cuaderno.html' %}
+<script src="{{ asset('/static/js/hoja-motor.js') }}"></script><script src="{{ asset('/static/js/hoja-xlsx.js') }}"></script><script src="{{ asset('/static/js/hoja.js') }}"></script><script src="{{ asset('/static/js/hojas.js') }}"></script>
 <script src="{{ asset('/static/js/proyectos.js') }}"></script>{% endblock %}

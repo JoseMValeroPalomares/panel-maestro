@@ -152,6 +152,8 @@ a.hoy-title:hover { color: var(--accent-text); }
 .hoy-meals li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-2); }
 .hoy-meal-name { font-weight: 600; font-size: var(--fs-13); }
 .hoy-meal-platos { grid-column: 1; font-size: var(--fs-13); color: var(--text-2); }
+.hoy-meal-platos a { color: inherit; }
+.hoy-meal-platos a:hover { color: var(--accent-text); }
 .hoy-meals .tiny { grid-row: 1; grid-column: 2; }
 .hoy-macros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .hoy-macro { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-13); }

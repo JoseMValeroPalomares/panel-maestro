@@ -4,6 +4,7 @@
 .ruta-btn { min-width: 0; padding-inline: 8px; }
 .yt-actions .ruta-btn.btn-ghost { color: var(--text-2); }
 .ruta-btn-n { white-space: nowrap; }
+@media (max-width: 480px) { .yt-actions { gap: 0; } .yt-actions .ruta-btn { padding-inline: 6px; gap: 4px; font-size: var(--fs-12); } .yt-actions .btn-icon { min-width: 34px; width: 34px; } }
 .yt-actions .ruta-btn.is-busy { color: var(--accent); }
 
 /* ---------- Ventana ---------- */

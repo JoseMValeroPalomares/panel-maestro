@@ -145,6 +145,7 @@ function saveCatOrder(order) {
 }
 
 function openCatOrder() {
+    document.getElementById('catPop').hidePopover();
     renderCatOrder();
     openModal('catOrderModal', { focus: '#catOrderList [data-sortable-item]' });
 }
@@ -211,17 +212,56 @@ document.getElementById('catOrderReset').addEventListener('click', () => {
 function renderCategories() {
     const cats = allCats();
     if (activeCat && !cats.includes(activeCat)) activeCat = '';
-    const chips = document.getElementById('catChips');
-    chips.innerHTML = `<button type="button" class="chip" data-cat="" aria-pressed="${!activeCat}">Todas</button>` +
-        cats.map(c => `<button type="button" class="chip" data-cat="${escapeHtml(c)}" aria-pressed="${c === activeCat}"><span class="dot" style="color:${categoryColor(c)}"></span>${escapeHtml(c)}</button>`).join('');
-    chips.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => {
-        activeCat = b.dataset.cat;
-        chips.querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-        applyFiltersAndRender();
-    }));
+    // Cuántos hay de cada una en la pestaña y el tipo que se están viendo
+    const vistos = deTipo(deVista(allResources)), cuantos = {};
+    vistos.forEach((r) => { const c = r.category || 'General'; cuantos[c] = (cuantos[c] || 0) + 1; });
+    const opcion = (c, dot, n) => `<button type="button" class="cat-op${n ? '' : ' is-cero'}" data-cat="${escapeHtml(c)}" aria-pressed="${c === activeCat}">${dot}<span class="cat-op-txt">${escapeHtml(c || 'Todas')}</span><span class="cat-op-n tabular">${n}</span></button>`;
+    document.getElementById('catChips').innerHTML = opcion('', icon('library', 'icon-sm'), vistos.length)
+        + cats.map(c => opcion(c, `<span class="dot" style="background:${categoryColor(c)}"></span>`, cuantos[c] || 0)).join('');
+    const btn = document.getElementById('catBtn'), dot = document.getElementById('catBtnDot');
+    document.getElementById('catBtnLabel').textContent = activeCat || 'Categorías';
+    btn.setAttribute('aria-label', activeCat ? `Categoría: ${activeCat}` : 'Categorías: todas');
+    btn.classList.toggle('btn-tinted', !!activeCat);
+    dot.hidden = !activeCat;
+    if (activeCat) dot.style.background = categoryColor(activeCat);
     document.getElementById('catList').innerHTML = cats.map(c => `<option value="${escapeHtml(c)}">`).join('');
     document.getElementById('catOrderBtn').hidden = cats.length < 2;
 }
+
+/* El desplegable de categorías: bajo su botón, sin salirse de la ventana */
+const catPop = document.getElementById('catPop');
+function colocarCategorias() {
+    const b = document.getElementById('catBtn').getBoundingClientRect();
+    catPop.style.top = `${Math.round(b.bottom + 6)}px`;
+    catPop.style.left = `${Math.round(Math.max(12, Math.min(b.left, innerWidth - catPop.offsetWidth - 12)))}px`;
+    catPop.style.maxHeight = `${Math.round(Math.min(440, innerHeight - b.bottom - 24))}px`;
+}
+catPop.addEventListener('toggle', (e) => {
+    const abierto = e.newState === 'open';
+    document.getElementById('catBtn').setAttribute('aria-expanded', String(abierto));
+    if (!abierto) return;
+    colocarCategorias();
+    catPop.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+});
+window.addEventListener('resize', () => { if (catPop.matches(':popover-open')) colocarCategorias(); });
+document.getElementById('catChips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cat]');
+    if (!b) return;
+    activeCat = b.dataset.cat;
+    catPop.hidePopover();
+    renderCategories();
+    applyFiltersAndRender();
+    document.getElementById('catBtn').focus({ preventScroll: true });
+});
+// Flechas entre las opciones: en vertical saltan una fila de la rejilla
+document.getElementById('catChips').addEventListener('keydown', (e) => {
+    const ops = [...e.currentTarget.children], i = ops.indexOf(document.activeElement);
+    const columnas = ops.filter((o) => o.offsetTop === ops[0].offsetTop).length;
+    const j = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + columnas, ArrowUp: i - columnas, Home: 0, End: ops.length - 1 }[e.key];
+    if (j === undefined || i < 0) return;
+    e.preventDefault();
+    ops[Math.max(0, Math.min(ops.length - 1, j))].focus();
+});
 
 function updateBadges() {
     const wl = allResources.filter(r => r.watch_later && !r.watched).length;
@@ -234,6 +274,7 @@ function updateBadges() {
 document.querySelectorAll('.type-chip').forEach(b => b.addEventListener('click', () => {
     activeType = b.dataset.type;
     document.querySelectorAll('.type-chip').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    renderCategories();
     applyFiltersAndRender();
 }));
 for (const id of ['searchInput', 'searchInputMobile']) {
@@ -255,18 +296,17 @@ function switchMainTab(btn, tab) {
     mainTab = tab;
     Prefs.set('baul-pestana', tab);  // al volver (o con F5) se abre donde estabas
     document.querySelectorAll('.main-tab').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+    renderCategories();
     applyFiltersAndRender();
     maybeBackfillChannels();
 }
 
 /* ---------- Filtros y render ---------- */
+const deVista = (items) => items.filter(r => (mainTab === 'watched' ? r.watched : !r.watched && Boolean(r.watch_later) === (mainTab === 'watchlater')));
+const deTipo = (items) => (activeType === 'all' ? items : items.filter(r => (r.resource_type === 'youtube') === (activeType === 'youtube')));
 function applyFiltersAndRender() {
-    let items = allResources;
-    if (mainTab === 'watchlater') items = items.filter(r => r.watch_later && !r.watched);
-    else if (mainTab === 'watched') items = items.filter(r => r.watched);
-    else items = items.filter(r => !r.watch_later && !r.watched);
+    let items = deTipo(deVista(allResources));
     if (activeCat) items = items.filter(r => (r.category || 'General') === activeCat);
-    if (activeType !== 'all') items = items.filter(r => activeType === 'youtube' ? r.resource_type === 'youtube' : r.resource_type !== 'youtube');
     if (searchQuery) {
         items = items.filter(r => [r.title, r.description, r.category, r.url, r.channel].some(v => v?.toLowerCase().includes(searchQuery)));
     }
@@ -311,7 +351,7 @@ function render(items) {
         });
         html += '</section>';
     }
-    el.innerHTML = html;
+    Mov.flipList(el, '[data-id]', (n) => n.dataset.id, () => { el.innerHTML = html; });
     el.querySelectorAll('[data-kind]').forEach(makeSortable);
 }
 

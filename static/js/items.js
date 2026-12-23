@@ -19,6 +19,7 @@
 
   const S = { items: [], byId: {}, kids: {}, counts: null, loaded: false, secciones: [] };
   let loading = null;
+  let next = null;   // la lectura que espera a que acabe la que está en vuelo
   let pending = 0;   // escrituras propias en curso: no se recarga a medias
 
   function index(items) {
@@ -39,8 +40,7 @@
     updateBadges();
   }
 
-  async function load() {
-    if (loading) return loading;
+  function fetchAll() {
     loading = (async () => {
       const data = await api('/api/items', { quiet: true });
       index(data.items);
@@ -48,10 +48,18 @@
       S.secciones = data.secciones || [];
       S.loaded = true;
       emit();
-    })();
-    try { await loading; } finally { loading = null; }
+    })().finally(() => { loading = null; });
+    return loading;
   }
-  const ready = () => (S.loaded ? Promise.resolve() : load());
+  // Recargar con una lectura en vuelo: esa puede ser anterior al cambio que se acaba de guardar, así que se hace otra
+  // detrás (una sola, aunque la pidan varios)
+  function load() {
+    if (next) return next;
+    if (!loading) return fetchAll();
+    next = loading.catch(() => {}).then(() => { next = null; return fetchAll(); });
+    return next;
+  }
+  const ready = () => (S.loaded ? Promise.resolve() : loading || load());
 
   function updateBadges() {
     if (!S.counts) return;
@@ -137,21 +145,26 @@
   async function flushQueue() {
     if (flushing || !readQueue().length) return;
     flushing = true;
-    let sent = 0;
     try {
-      for (;;) {
-        const q = readQueue();
-        if (!q.length) break;
-        try {
-          await api(q[0].url, { method: 'POST', body: q[0].body, quiet: true });
-          sent++;
-        } catch (err) {
-          if (isNetworkError(err) || err.status === 401 || err.status >= 500) break;  // se reintenta más tarde
-          toast(`Una captura sin conexión no se pudo guardar: ${err.message}`, { type: 'error', duration: 8000 });
-        }
-        writeQueue(readQueue().slice(1));  // la primera ya está (o era inválida): fuera
-      }
+      // La cola es de todo el navegador: con varias pestañas abiertas, solo una la vacía (si no, se enviaba dos veces)
+      if (navigator.locks) await navigator.locks.request('panel.capturas-pendientes', { ifAvailable: true }, (lock) => lock && sendQueue());
+      else await sendQueue();  // sin contexto seguro (http por IP) no hay Web Locks
     } finally { flushing = false; }
+  }
+  async function sendQueue() {
+    let sent = 0;
+    for (;;) {
+      const q = readQueue();
+      if (!q.length) break;
+      try {
+        await api(q[0].url, { method: 'POST', body: q[0].body, quiet: true });
+        sent++;
+      } catch (err) {
+        if (isNetworkError(err) || err.status === 401 || err.status >= 500) break;  // se reintenta más tarde
+        toast(`Una captura sin conexión no se pudo guardar: ${err.message}`, { type: 'error', duration: 8000 });
+      }
+      writeQueue(readQueue().slice(1));  // la primera ya está (o era inválida): fuera
+    }
     if (sent) {
       toast(sent === 1 ? 'Guardada la captura que hiciste sin conexión' : `Guardadas ${sent} capturas que hiciste sin conexión`);
       if (S.loaded) load();
@@ -184,6 +197,7 @@
     body = withContext(body);
     return write(async () => {
       const res = await postOrQueue('/api/items', body);
+      window.Sonido?.play('crear');
       if (res.queued) return null;
       mark(res.id, 'new');
       return after(res.id);
@@ -198,7 +212,7 @@
     const it = get(id);
     if (done) mark(id, 'done');
     if (it) { it.done = done; emit(); }  // se ve al instante; la recarga confirma
-    if (done) window.Sonido?.play('hecho');
+    if (done) window.Fx?.hecho(); else window.Sonido?.play('deshecho');
     return write(async () => {
       try { await api(`/api/items/${id}`, { method: 'PATCH', body: { done } }); }
       finally { await load(); }
@@ -225,6 +239,7 @@
         ? await api(`/api/items/${ids[0]}`, { method: 'DELETE' })
         : await api('/api/items/bulk', { method: 'POST', body: { ids, action: 'delete' } });
       await load();
+      window.Sonido?.play('borrar');
       toast(label || (ids.length === 1 ? 'Eliminado' : `${ids.length} eliminados`), {
         action: { label: 'Deshacer', onClick: () => undo(res.undo) },
       });
@@ -235,6 +250,7 @@
     return write(async () => {
       await api('/api/items/undo', { method: 'POST', body: { token } });
       await load();
+      window.Sonido?.play('recuperar');
       toast('Recuperado', { type: 'info', duration: 1600 });
     });
   }
@@ -541,6 +557,7 @@
           });
           if (res.queued) { reset(); if (again) ta.focus(); else onSaved?.(null); form.alGuardar?.(again); return; }  // guardada en la cola
           if (res.status === 'error') { toast(res.message, { type: 'error' }); return; }
+          window.Sonido?.play('crear');
           id = res.id;
           if (body.opciones.duration_min && opt.duration_min !== undefined && window.Rapido) Rapido.defaults.set(SCREEN, 'dur', body.opciones.duration_min);
           toast(res.message, {
@@ -587,9 +604,18 @@
     ta.dataset.ph = ta.placeholder;
   }
 
+  // El diálogo se cierra y lo guardado vuela a su sección del menú, así se ve adónde ha ido a parar
+  function alCapturar(id) {
+    const caja = document.getElementById('captureModal').getBoundingClientRect(), it = id && get(id);
+    closeModal('captureModal');
+    const seccion = !it ? 'inbox' : it.type === 'rutina' ? 'rutinas' : it.proyecto_id ? 'proyectos' : it.asignatura_id ? 'universidad' : it.category ? 'tareas' : 'inbox';
+    const destino = [...document.querySelectorAll(`.nav-item[data-section="${seccion}"] .tile, .tab[data-section="${seccion}"] .tab-icon`)].find((el) => el.getClientRects().length);
+    window.Fx?.volar({ x: caja.left + caja.width / 2, y: caja.top + caja.height / 2 }, destino, { color: `var(--tile-${seccion})` });
+  }
+
   // Todos los formularios de captura de la página (el del FAB cierra su diálogo al guardar)
   document.querySelectorAll('[data-capture]').forEach((form) => {
-    wireCaptureForm(form, form.id === 'captureForm' ? { onSaved: () => closeModal('captureModal') } : {});
+    wireCaptureForm(form, form.id === 'captureForm' ? { onSaved: alCapturar } : {});
   });
 
   window.Items = {

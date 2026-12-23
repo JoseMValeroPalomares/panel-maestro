@@ -206,6 +206,7 @@
     else if (desde !== hasta) {
       sp.to(hasta);
       el.classList.toggle('tick-on', completo);
+      if (completo && desde < 1) el.dispatchEvent(new CustomEvent('mov:completo', { bubbles: true }));  // efectos.js lo celebra
       if (completo && desde < 1) el.animate([{ scale: '1' }, { scale: '1.14' }, { scale: '1' }], { duration: 520, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', delay: 420 });
     } else pinta(hasta);
     el._ringV = hasta;

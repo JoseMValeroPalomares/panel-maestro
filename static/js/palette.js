@@ -25,6 +25,7 @@
     { label: 'Nueva rutina', icon: 'repeat', run: newCapture('rutina'), words: 'hábito crear repetir' },
     { label: 'Nuevo evento (lenguaje natural)', icon: 'calendar-plus', run: newCapture('tarea', 'e: '), words: 'cita calendario crear' },
     { label: 'Empezar contador…', icon: 'timer', run: () => window.Timer?.pick(), words: 'cronómetro tiempo empezar actividad libre estudiar' },
+    { label: 'Concentración (pantalla completa y ambiente)', icon: 'maximize-2', run: () => window.Concentracion?.abrir(), words: 'concentrarme foco estudiar lluvia olas ruido sonido ambiente' },
     { label: 'Captura rápida', icon: 'plus', keys: 'C', run: () => openCapture(), words: 'inbox apuntar' },
     { label: 'Ir a Hoy', icon: 'sun', keys: 'G H', run: go('/hoy'), words: 'inicio resumen' },
     { label: 'Ir a Calendario', icon: 'calendar', keys: 'G C', run: go('/calendario'), words: 'agenda semana mes' },
@@ -35,7 +36,10 @@
     { label: 'Ir a Proyectos', icon: 'rocket', keys: 'G P', run: go('/proyectos'), words: 'versiones bitácora' },
     ...['puntual', 'universidad', 'proyectos', 'todo'].map((c) => ({ label: `Contexto: ${{ puntual: 'Puntual', universidad: 'Universidad', proyectos: 'Proyectos', todo: 'Todo' }[c]}`,
       icon: { puntual: 'zap', universidad: 'school', proyectos: 'rocket', todo: 'layers' }[c], run: () => window.Ctx?.set(c), words: 'cambiar filtro ver' })),
-    { label: 'Ir a Comidas', icon: 'utensils-crossed', keys: 'G M', run: go('/comidas/'), words: 'menú plan compra' },
+    { label: 'Ir a Comidas', icon: 'utensils-crossed', keys: 'G M', run: go('/comidas/?vista=plan'), words: 'menú plan semana' },
+    { label: 'Escribir la semana de comidas', icon: 'notebook-pen', run: go('/comidas/?escribir=1'), words: 'plan menú martes comida cena' },
+    { label: 'Lista de la compra', icon: 'shopping-cart', run: go('/comidas/?vista=compra'), words: 'comidas súper esenciales' },
+    { label: 'Platos', icon: 'utensils', run: go('/comidas/?vista=platos'), words: 'comidas recetas' },
     { label: 'Pomodoro 25 + 5', icon: 'hourglass', run: () => (window.Timer?.current ? Timer.pomodoro({ trabajo: 25, descanso: 5 }) : Timer.pick({ pomodoro: { trabajo: 25, descanso: 5 } })), words: 'concentrarme estudiar contador esp32 estudio' },
     { label: 'Pantalla del ESP32 (repaso de notas y fondo)', icon: 'cpu', run: () => window.Red?.open(), words: 'estudio reloj placa red dispositivos' },
     { label: 'Revisión semanal', icon: 'clipboard-check', keys: 'G R', run: go('/revision'), words: 'registro cambios completadas' },
@@ -88,7 +92,7 @@
       out.push({ group: 'Cuadernos', label: `Cuaderno de ${p.nombre}`, sub: `#${p.slug}`, icon: 'notebook-text', run: go(`/proyectos/${encodeURIComponent(p.slug)}?pestana=cuaderno`), penalty: 1 });
       if (p.carpeta) out.push({ group: 'Abrir carpeta', label: `Abrir la carpeta de ${p.nombre}`, sub: `#${p.slug}`, icon: 'folder-open', run: () => Ctx.openFolder('proyecto', p.id) });
     });
-    idx.meals.forEach((m) => out.push({ group: 'Platos', label: m.nombre, sub: m.franja, icon: 'utensils-crossed', run: go('/comidas/') }));
+    idx.meals.forEach((m) => out.push({ group: 'Platos', label: m.nombre, sub: m.franja, icon: 'utensils-crossed', run: go(`/comidas/?plato=${m.id}`) }));
     return out;
   }
 

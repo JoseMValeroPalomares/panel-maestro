@@ -2,18 +2,22 @@
 # =====================================================================
 # build_and_upload.sh
 # Compila y sube el firmware del Panel ESP32 usando arduino-cli.
+#   ./build_and_upload.sh [/dev/ttyUSB0] [--compile-only] [--debug]
+# --debug: órdenes por el puerto serie para medir y comprobar (src/app/debug.h)
 # =====================================================================
 
 set -e
 
-FQBN="esp32:esp32:esp32:PartitionScheme=huge_app"  # 3 MB para el programa (sin OTA ni SPIFFS, que no se usan)
+FQBN="esp32:esp32:esp32:PartitionScheme=huge_app"  # 3 MB para el programa (sin OTA) y 896 KB para los datos
 SKETCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPILE_ONLY=false
+DEBUG_FLAG=""
 PORT=""
 
 for arg in "$@"; do
   case "$arg" in
     --compile-only) COMPILE_ONLY=true ;;
+    --debug) DEBUG_FLAG=" -DPANEL_DEBUG=1" ;;
     /dev/*) PORT="$arg" ;;
   esac
 done
@@ -68,9 +72,8 @@ if [ ! -d "$ARDUINO_LIBS_DIR/ESPAsyncWebServer" ]; then
   git clone --depth 1 https://github.com/ESP32Async/ESPAsyncWebServer.git "$ARDUINO_LIBS_DIR/ESPAsyncWebServer"
 fi
 
-# Pantalla ILI9341 en el bus SPI compartido con la SD. Sin fuentes del TFT: la
-# interfaz usa sus propias fuentes (src/gfx/fonts_data.h). SUPPORT_TRANSACTIONS es
-# imprescindible para que la SD y la pantalla no se pisen en el bus.
+# Pantalla ILI9341 (la SD está en el mismo bus, pero solo se lee al arrancar). Sin fuentes del TFT: la
+# interfaz usa sus propias fuentes (src/gfx/fonts_data.h).
 TFT_FLAGS="-DUSER_SETUP_LOADED=1 \
 -DILI9341_DRIVER=1 \
 -DTFT_WIDTH=240 -DTFT_HEIGHT=320 \
@@ -88,8 +91,8 @@ fi
 BUILD_DIR="${BUILD_DIR:-$SKETCH_DIR/build}"
 
 echo "==> Compilando..."
-arduino-cli compile --fqbn "$FQBN" --build-path "$BUILD_DIR" \
-  --build-property "compiler.cpp.extra_flags=$TFT_FLAGS" \
+arduino-cli compile --jobs 0 --fqbn "$FQBN" --build-path "$BUILD_DIR" \
+  --build-property "compiler.cpp.extra_flags=$TFT_FLAGS$DEBUG_FLAG" \
   "$SKETCH_DIR"
 
 if [ "$COMPILE_ONLY" = true ]; then

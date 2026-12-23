@@ -38,7 +38,11 @@ def test_detalle_y_mapa(page, server, api, ancho, tema):
     expect(detalle).to_contain_text("0 de 2")
     _ver(page, "detalle")
     detalle.locator("[data-cerrar]").click()
-    page.click("#tVistaMovil" if ancho < 768 else "[data-view=mapa]")
+    if ancho < 768:
+        page.click("#tVistaMovil")
+        page.get_by_role("menuitemradio", name="Mapa").click()
+    else:
+        page.click("[data-view=mapa]")
     expect(page.locator(".tm")).to_be_visible()
     expect(page.locator(f'#tBuscarNodo option[value="{otro}"]')).to_have_count(1)  # el mapa ve todos los contextos
     # la tarea cuelga de su origen y lleva sus subtareas al lado
@@ -88,7 +92,10 @@ def test_atajos_de_captura_y_rueda(page, server, api):
     assert it["priority"] == "alta" and it["due_date"]
     page.locator("[data-view=matriz]").click()
     page.keyboard.press("r")
+    expect(page.locator(".t-tablero .pj-kanban")).to_be_visible()
+    page.keyboard.press("r")
     expect(page.locator(".tm")).to_be_visible()
+    page.keyboard.press("Shift+R")
     page.keyboard.press("Shift+R")
     expect(page.locator("[data-view=matriz]")).to_have_attribute("aria-pressed", "true")
     api.delete(f"/api/items/{it['id']}")

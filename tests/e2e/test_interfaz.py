@@ -139,8 +139,8 @@ def test_pestanas_del_movil_se_eligen_y_se_recuerdan(browser, server):
         page.locator("[data-tabbar-choice][value=notas]").uncheck()
         page.locator("[data-tabbar-choice][value=comidas]").check()
         assert (
-            page.locator("[data-tabbar-choice]:disabled").count() == 13
-        )  # con 4 elegidas, el resto bloqueado (17 secciones: Buscar, Revisión y Estudio no se eligen)
+            page.locator("[data-tabbar-choice]:disabled").count() == 14
+        )  # con 4 elegidas, el resto bloqueado (18 secciones: Buscar, Revisión y Estudio no se eligen)
         page.wait_for_timeout(600)  # Prefs se guarda en el servidor con un pequeño retardo
         page.reload()
         page.wait_for_load_state("networkidle")

@@ -26,6 +26,7 @@ from .core import (
     franja_en_dia,
 )
 from .database import get_db
+from .plan_deshacer import guardar, guardar_semana
 
 router = APIRouter()
 
@@ -234,6 +235,8 @@ def get_weekly_plan_nutrition(semana: Semana):
 @router.delete("/api/weekly-plan/{semana}/clear")
 def clear_week(semana: Semana):
     with get_db() as conn:
+        ids = [r["id"] for r in conn.execute("SELECT id FROM weekly_plan WHERE semana=? AND is_fixed=0", (semana,))]
+        deshacer = guardar(conn, ids)
         conn.execute(
             "DELETE FROM plan_items WHERE plan_id IN (SELECT id FROM weekly_plan WHERE semana=? AND is_fixed=0)",
             (semana,),
@@ -241,7 +244,7 @@ def clear_week(semana: Semana):
         conn.execute(
             "UPDATE weekly_plan SET meal_id=NULL, gramos_racion=NULL, rol=NULL WHERE semana=? AND is_fixed=0", (semana,)
         )
-    return {"status": "success"}
+    return {"status": "success", **deshacer}
 
 
 @router.post("/api/weekly-plan/assign")
@@ -279,11 +282,12 @@ def toggle_fixed(plan_id: int):
 @router.delete("/api/weekly-plan/{plan_id}")
 def clear_weekly_plan_cell(plan_id: int):
     with get_db() as conn:
+        deshacer = guardar(conn, [plan_id])
         conn.execute("DELETE FROM plan_items WHERE plan_id=?", (plan_id,))
         conn.execute(
             "UPDATE weekly_plan SET meal_id=NULL, is_fixed=0, gramos_racion=NULL, rol=NULL WHERE id=?", (plan_id,)
         )
-    return {"status": "success"}
+    return {"status": "success", **deshacer}
 
 
 @router.delete("/api/weekly-plan/{plan_id}/principal")
@@ -294,26 +298,31 @@ def remove_principal(plan_id: int):
     with get_db() as conn:
         if not conn.execute("SELECT 1 FROM weekly_plan WHERE id=?", (plan_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Comida no encontrada")
+        deshacer = guardar(conn, [plan_id])
         sig = conn.execute("SELECT * FROM plan_items WHERE plan_id=? ORDER BY orden, id LIMIT 1", (plan_id,)).fetchone()
         if sig is None:
             conn.execute(
                 "UPDATE weekly_plan SET meal_id=NULL, is_fixed=0, gramos_racion=NULL, rol=NULL WHERE id=?", (plan_id,)
             )
-            return {"status": "success", "promovido": None}
+            return {"status": "success", "promovido": None, **deshacer}
         conn.execute(
             "UPDATE weekly_plan SET meal_id=?, gramos_racion=?, rol=? WHERE id=?",
             (sig["meal_id"], sig["gramos_racion"], _rol(sig), plan_id),
         )
         conn.execute("DELETE FROM plan_items WHERE id=?", (sig["id"],))
-    return {"status": "success", "promovido": sig["meal_id"]}
+    return {"status": "success", "promovido": sig["meal_id"], **deshacer}
 
 
 @router.post("/api/weekly-plan/generate")
 def generate_weekly_plan(payload: GenerateWeekRequest):
     with get_db() as conn:
+        _sync_franjas(conn)
+        deshacer = guardar_semana(
+            conn, payload.semana, [f for f in payload.franjas if f in FRANJA_ORDEN], list(DIAS_SEMANA)
+        )
         gen.generar_semana(conn, payload.semana, payload.franjas)
         conn.commit()
-    return {"status": "success"}
+    return {"status": "success", **deshacer}
 
 
 @router.post("/api/weekly-plan/{plan_id}/regenerate")
@@ -325,12 +334,19 @@ def regenerate_cell(plan_id: int):
         best, gramos_racion = gen.regenerar_celda(conn, row)
         if best is None:
             return JSONResponse(status_code=404, content={"error": "No hay alternativas para esta franja"})
+        deshacer = guardar(conn, [plan_id])
         conn.execute(
             "UPDATE weekly_plan SET meal_id=?, gramos_racion=? WHERE id=?", (best["id"], gramos_racion, plan_id)
         )
         conn.execute("INSERT INTO meal_usage_log (meal_id, semana) VALUES (?, ?)", (best["id"], row["semana"]))
         conn.commit()
-    return {"status": "success", "meal_id": best["id"], "nombre": best["nombre"], "gramos_racion": gramos_racion}
+    return {
+        "status": "success",
+        "meal_id": best["id"],
+        "nombre": best["nombre"],
+        "gramos_racion": gramos_racion,
+        **deshacer,
+    }
 
 
 @router.get("/api/weekly-plan/{semana}/full")
@@ -407,8 +423,10 @@ def set_item_gramos(item_id: int, payload: GramosUpdate):
 @router.delete("/api/weekly-plan/items/{item_id}")
 def delete_plan_item(item_id: int):
     with get_db() as conn:
+        row = conn.execute("SELECT plan_id FROM plan_items WHERE id=?", (item_id,)).fetchone()
+        deshacer = guardar(conn, [row["plan_id"]]) if row else {}
         conn.execute("DELETE FROM plan_items WHERE id=?", (item_id,))
-    return {"status": "success"}
+    return {"status": "success", **deshacer}
 
 
 def _fraccion_de_la_comida(franja: str, dia: str, dia_state: dict) -> float:

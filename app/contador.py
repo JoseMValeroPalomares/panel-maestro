@@ -31,6 +31,7 @@ Reglas que se aplican de forma perezosa en cada lectura o escritura (`normalizar
   acción (pausar, completar…) no la aplica: quien pulsa estaba ahí.
 """
 
+import contextlib
 import json
 import threading
 import time
@@ -425,23 +426,24 @@ def tiempo_por_item(conn, now: float | None = None) -> dict[int, int]:
     return {k: int(v) for k, v in out.items() if v >= 1}
 
 
-def tiempos(desde: str, hasta: str, now: float | None = None) -> dict:
-    """Por día (de `desde` a `hasta`, ambos incluidos) y por elemento, partiendo los tramos por medianoche."""
+def tiempos(desde: str, hasta: str, now: float | None = None, conn=None) -> dict:
+    """Por día (de `desde` a `hasta`, ambos incluidos) y por elemento, partiendo los tramos por medianoche. Con `conn`
+    se lee por esa conexión: quien pregunta día a día (Rendimiento) no abre una por cada uno."""
     now = time.time() if now is None else now
     d0, d1 = date.fromisoformat(desde), date.fromisoformat(hasta)
     lo = datetime.combine(d0, dtime.min, tzinfo=TZ).timestamp()
     hi = medianoche_tras(d1.isoformat())
     por_dia = {(d0 + timedelta(days=i)).isoformat(): 0.0 for i in range((d1 - d0).days + 1)}
     por_item: dict[tuple, dict] = {}
-    with get_db() as conn:
-        rows = conn.execute(
+    with contextlib.nullcontext(conn) if conn is not None else get_db() as c:
+        rows = c.execute(
             """SELECT s.id, s.item_id, s.titulo, s.tipo, s.contexto, s.asignatura_id, t.inicio,
                       COALESCE(t.fin, ?) AS fin
                FROM sesion_tramos t JOIN sesiones s ON s.id = t.sesion_id
                WHERE t.inicio < ? AND COALESCE(t.fin, ?) > ?""",
             (now, hi, now, lo),
         ).fetchall()
-        vivos = {r["id"] for r in conn.execute("SELECT id FROM inbox")}
+        vivos = {r["id"] for r in c.execute("SELECT id FROM inbox")}
     for r in rows:
         for d, seg in trocear(max(r["inicio"], lo), min(r["fin"], hi)):
             if d not in por_dia:
@@ -481,12 +483,12 @@ def tiempos(desde: str, hasta: str, now: float | None = None) -> dict:
     }
 
 
-def bloques_de_estudio(fecha: str) -> list[dict]:
+def bloques_de_estudio(fecha: str, conn=None) -> list[dict]:
     """Rendimiento: lo cronometrado ese día en Universidad, por asignatura (sigla = código), como bloques propuestos.
     Menos de 10 minutos no es un bloque."""
-    t = tiempos(fecha, fecha)
-    with get_db() as conn:
-        siglas = {r["id"]: r["codigo"] for r in conn.execute("SELECT id, codigo FROM asignaturas")}
+    t = tiempos(fecha, fecha, conn=conn)
+    with contextlib.nullcontext(conn) if conn is not None else get_db() as c:
+        siglas = {r["id"]: r["codigo"] for r in c.execute("SELECT id, codigo FROM asignaturas")}
     por: dict[str, dict] = {}
     for e in t["elementos"]:
         if e["contexto"] != "universidad" and not e["asignatura_id"]:

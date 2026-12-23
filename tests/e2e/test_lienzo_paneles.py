@@ -28,11 +28,56 @@ def test_paneles_con_teclas_y_tarjeta_de_un_proyecto(page, server, api):
     n = next(n for n in doc(page)["nodes"] if n["kind"] == "enlace")
     assert n["tipo"] == "proyecto" and n["text"] == nombre and n["url"].startswith("/proyectos/")
     assert page.locator(".node-enlace", has_text=nombre).is_visible()
-    # se recuerdan (en este navegador)
-    assert page.evaluate("[localStorage.getItem('board-formas'), localStorage.getItem('board-elementos')]") == [
-        "1",
-        "1",
-    ]
+    # se entra como se dejó, también desde otro navegador: abiertos los dos…
+    page.wait_for_function(
+        "async () => { const p = (await (await fetch('/api/prefs')).json()).prefs;"
+        " return p['tablero.panel-formas'] === true && p['tablero.panel-elementos'] === true; }"
+    )
+    page.reload()
+    page.locator("#boardDock").wait_for()
+    assert page.locator("#boardFormas").is_visible()
+
+
+def _otra_visita(browser, server, viewport):
+    ctx = browser.new_context(viewport=viewport, service_workers="block")
+    pg = ctx.new_page()
+    pg.goto(server + "/inbox")
+    pg.wait_for_load_state("networkidle")
+    pg.wait_for_function("window.__board && __board.state.boardId")
+    pg.wait_for_timeout(400)
+    return ctx, pg
+
+
+def test_los_paneles_se_quedan_como_se_dejaron(page, browser, server, api):
+    bid = _board(api, {"nodes": []})
+    _open(page, server, bid, elementos=True)
+    page.locator("#boardDock").wait_for()
+    page.locator(".board-svg").focus()
+    page.keyboard.press("i")  # quitado…
+    page.keyboard.press("m")
+    page.wait_for_function(
+        "async () => { const p = (await (await fetch('/api/prefs')).json()).prefs;"
+        " return p['tablero.panel-elementos'] === false && p['tablero.minimapa'] === false; }"
+    )
+    ctx, otra = _otra_visita(browser, server, {"width": 1500, "height": 900})  # …y no vuelve, ni en otro navegador
+    try:
+        assert not otra.locator("#boardDock").is_visible() and not otra.locator(".board-minimap").is_visible()
+    finally:
+        ctx.close()
+    api.put("/api/prefs/tablero.minimapa", json={"value": True})
+    # con la ventana estrecha se recuerda aparte: cerrada ahí, tampoco vuelve
+    ctx, otra = _otra_visita(browser, server, {"width": 390, "height": 844})
+    try:
+        otra.locator("#btnElementos").click() if not otra.locator("#boardDock").is_visible() else None
+        otra.locator("#boardDock").wait_for()
+        otra.mouse.click(10, 100)
+        otra.wait_for_timeout(900)
+        otra.reload()
+        otra.wait_for_load_state("networkidle")
+        otra.wait_for_timeout(400)
+        assert not otra.locator("#boardDock").is_visible()
+    finally:
+        ctx.close()
 
 
 def test_esquema_escrito(page, server, api):

@@ -280,7 +280,7 @@
     const pct = temas.length ? Math.round((100 * rep) / temas.length) : 0;
     const docs = temas.reduce((n, t) => n + (t.archivos || 0), 0);
     const prox = a.proxima;
-    const dias = prox ? Math.round((new Date(prox.fecha + 'T00:00') - new Date(new Date().toISOString().slice(0, 10) + 'T00:00')) / 864e5) : null;
+    const dias = prox ? Math.round((new Date(prox.fecha + 'T00:00') - new Date(new Date().toLocaleDateString('sv-SE') + 'T00:00')) / 864e5) : null;
     return `<li class="uni-card" style="--subj:${color(a)}"><a class="uni-card-link" href="/universidad?asignatura=${a.id}" data-goto-asig="${a.id}">
       <div class="uni-card-top"><span class="uni-card-code" translate="no">${esc(a.codigo)}</span>
         ${a.por_confirmar ? `<span class="tag uni-card-flag">${icon('scan-search', 'icon-sm')}${a.por_confirmar} nuevos</span>` : ''}
@@ -613,7 +613,7 @@
   async function classNote(asigId) {
     const temas = V.temas.filter((t) => t.asignatura_id === asigId && !t.falta);
     const res = await formDialog('Nota de clase', `
-      <label class="field"><span class="field-label">Fecha</span><input name="fecha" type="date" class="input" value="${new Date().toISOString().slice(0, 10)}"></label>
+      <label class="field"><span class="field-label">Fecha</span><input name="fecha" type="date" class="input" value="${new Date().toLocaleDateString('sv-SE')}"></label>
       <label class="field"><span class="field-label">Tema (opcional)</span><select name="tema" class="select"><option value="">—</option>${temas.map((t) => `<option value="${t.id}">${esc(t.titulo)}</option>`).join('')}</select></label>
       <p class="tiny muted">Plantilla con fecha, tema, apuntes, dudas ({{duda}}), lo importante y lo pendiente.</p>`, 'Crear nota');
     if (!res) return;

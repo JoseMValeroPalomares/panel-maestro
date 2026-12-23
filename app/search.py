@@ -390,6 +390,8 @@ def backlinks(note_id: str):
     for n in others:
         hits = []
         texto = n["content"] or ""
+        if "[[" not in texto:
+            continue
         for line, sin_codigo in zip(texto.split("\n"), enlaces.sin_codigo(texto).split("\n")):
             if any(busca(m) == note_id for m in enlaces.WIKI_RE.findall(sin_codigo)):
                 hits.append(line.strip()[:240])

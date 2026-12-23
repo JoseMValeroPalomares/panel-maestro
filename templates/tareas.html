@@ -1,6 +1,6 @@
 {% extends "_layout.html" %}
 {% from "_items.html" import capture_types, note_dialog, alta_form %}
-{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/items.css') }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('/static/css/proyectos.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/hoja-vinculos.css') }}"><link rel="stylesheet" href="{{ asset('/static/css/items.css') }}">{% endblock %}
 {% block body_class %}page-tareas{% endblock %}
 {% block title_icon %}{{ icon('list-todo') }}{% endblock %}
 {% block toolbar %}
@@ -16,9 +16,10 @@
 <div class="segmented view-seg hide-mobile" role="group" aria-label="Vista">
   <button type="button" data-view="lista" aria-pressed="true" aria-keyshortcuts="r" title="Lista (R)">{{ icon('list', 'icon-sm') }}<span class="t-cab-txt">Lista</span></button>
   <button type="button" data-view="matriz" aria-pressed="false" aria-keyshortcuts="r" title="Cuadrícula (R)">{{ icon('layout-grid', 'icon-sm') }}<span class="t-cab-txt">Cuadrícula</span></button>
+  <button type="button" data-view="tablero" aria-pressed="false" aria-keyshortcuts="r" title="Tablero (R)">{{ icon('square-kanban', 'icon-sm') }}<span class="t-cab-txt">Tablero</span></button>
   <button type="button" data-view="mapa" aria-pressed="false" aria-keyshortcuts="r" title="Mapa (R)">{{ icon('workflow', 'icon-sm') }}<span class="t-cab-txt">Mapa</span></button>
 </div>
-<button type="button" class="btn btn-sm show-mobile" id="tVistaMovil" aria-pressed="false">{{ icon('workflow', 'icon-sm') }}Mapa</button>
+<button type="button" class="btn btn-sm show-mobile" id="tVistaMovil" aria-haspopup="menu" aria-label="Vista: lista">{{ icon('list', 'icon-sm') }}</button>
 {% endblock %}
 {% block content %}
 <div class="t-disposicion">
@@ -35,6 +36,7 @@
       </div>
       <kbd class="hide-mobile" aria-hidden="true">/</kbd>
     </div>
+    <label class="pj-group t-tab-grupo" id="tTabGrupo" hidden><span class="small muted hide-mobile">Agrupar por</span><select id="tTabAgrupar" class="select input-sm" aria-label="Agrupar el tablero por"><option value="estado">Estado</option><option value="prioridad">Prioridad</option><option value="categoria">Categoría</option></select></label>
     <button type="button" class="btn btn-ghost btn-sm" id="tNuevaCat" title="Un título para agrupar tareas debajo; arrastra tareas a él o elige varias y «Categoría»">{{ icon('folder-plus', 'icon-sm') }}<span class="hide-mobile">Categoría</span><span class="sr-only show-mobile">Nueva categoría</span></button>
     <button type="button" class="btn btn-ghost btn-sm" id="btnSelect" aria-pressed="false" title="Pulsa una vez para elegir tareas y otra para elegirlas todas">{{ icon('list-checks', 'icon-sm') }}<span class="hide-mobile" data-select-label>Seleccionar</span><span class="sr-only show-mobile" data-select-label>Seleccionar</span></button>
   </div>
@@ -52,6 +54,7 @@
     <div class="t-escena" id="tEscena"></div>
     <p class="tiny muted" id="tAyuda">De izquierda a derecha: de dónde sale cada tarea y sus subtareas. La casilla la completa; el nombre abre su detalle.</p>
   </section>
+  <div id="tTablero" class="t-tablero" hidden></div>
   <div id="itemList" class="il-host" aria-live="polite"></div>
   <p class="tiny subtle tareas-help">Arrastra para ordenar, llevar a otro grupo o nota, o suelta sobre el centro de una tarjeta para meterla como paso.
     <span class="hide-mobile"><kbd>R</kbd> cambia de vista; <kbd>Mayús</kbd> + <kbd>R</kbd> vuelve a la anterior. En cuadrícula, arrastra el borde de una tarjeta o usa <kbd>Mayús</kbd> + flechas para cambiar su tamaño; doble clic o <kbd>Enter</kbd> edita; <kbd>Espacio</kbd> marca; <kbd>Alt</kbd> + flechas mueve; <kbd>Alt</kbd> + <kbd>Mayús</kbd> + <kbd>→</kbd>/<kbd>←</kbd> mete o saca de su elemento; <kbd>X</kbd> selecciona.</span>
@@ -70,6 +73,6 @@
 {{ note_dialog() }}
 {% endblock %}
 {% block scripts %}<script src="{{ asset('/static/vendor/marked/marked.min.js') }}"></script><script src="{{ asset('/static/vendor/dompurify/purify.min.js') }}"></script>
-<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script><script src="{{ asset('/static/vendor/gl-matrix/gl-matrix-min.js') }}"></script>
-<script src="{{ asset('/static/js/tareas-mapa.js') }}"></script><script src="{{ asset('/static/js/tareas-vistas.js') }}"></script>
+<script src="{{ asset('/static/js/item-list.js') }}"></script><script src="{{ asset('/static/js/item-copy.js') }}"></script><script src="{{ asset('/static/js/hoja-vinculos.js') }}" data-motor="{{ asset('/static/js/hoja-motor.js') }}"></script><script src="{{ asset('/static/js/rejilla.js') }}"></script>
+<script src="{{ asset('/static/js/tareas-mapa.js') }}"></script><script src="{{ asset('/static/js/tareas-tablero.js') }}"></script><script src="{{ asset('/static/js/tareas-vistas.js') }}"></script>
 <script src="{{ asset('/static/js/tareas.js') }}"></script>{% endblock %}

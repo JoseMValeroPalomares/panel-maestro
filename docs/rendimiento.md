@@ -21,6 +21,8 @@ Página **Rendimiento** (menú «Vida») y tarjeta en **Hoy**. Funciona entera s
   falte, de tu último registro. Sin bloques guardados, entran solos los del contador (con recall si ese día hubo
   flashcards o recuerdo activo). Cada campo precargado lleva su origen. Al guardar se marca el paso «Registro del
   día» de tus rutinas. En Ajustes se puede fijar una rutina para un campo o «Ninguna».
+- **En la pantalla del ESP32**: la tecla 9 del mando abre ese mismo registro para rellenarlo con las flechas (OK guarda). Sin la
+  nota ni la hora de la caída, que se conservan si ya estaban. Detalle en `esp32_deskclock/README.md`.
 - **Hoy**: cuatro semáforos (balance metabólico, codificación, sueño y termorregulación, rotación) y las alertas. Sin
   registrar nada ya funcionan: miran el día «efectivo» (lo registrado y, en lo que falte, lo deducido de las rutinas
   y el contador). Desde las 18:00, **¿Cómo ha ido el día?** (energía, niebla y humor) con un toque. El aviso de la

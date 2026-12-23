@@ -606,6 +606,13 @@
       b.setAttribute('aria-label', k ? 'Sumar' : 'Restar');
     });
     caja.append(menos, el, mas);
+    // Un <label> que envuelve el campo se asocia a lo primero que lleva dentro, y ahora eso es «−»: pulsar el rótulo
+    // restaba uno y el campo se quedaba sin nombre. Con `for` vuelve a ser el del campo.
+    const rotulo = caja.closest('label');
+    if (rotulo && !rotulo.htmlFor) {
+      if (!el.id) el.id = nuevoId('campo-n');
+      rotulo.htmlFor = el.id;
+    }
     el.classList.add('campo-num-in');
     el.dataset.campo = '1';
     const decimales = () => ((String(el.step || '1').split('.')[1] || '').length);

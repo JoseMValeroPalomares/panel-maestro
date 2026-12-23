@@ -1,6 +1,7 @@
-// Implementación de platform.h en el ESP32: SD, NVS, hora del sistema y estado.
+// Implementación de platform.h en el ESP32: flash interna (LittleFS), NVS, hora del sistema y estado.
 #ifdef ARDUINO
 #include <Arduino.h>
+#include <LittleFS.h>
 #include <Preferences.h>
 #include <SD.h>
 #include <SPI.h>
@@ -46,10 +47,10 @@ void logf(const char* fmt, ...) {
 }
 
 // ─────────────────────────────────────────────
-// SD (comparte el bus SPI con la pantalla: todo desde loop(), con transacciones)
+// Archivos: flash interna (LittleFS en la partición «spiffs» de huge_app, 896 KB). Hasta 2026.12.1 iban en la SD: sin
+// tarjeta se perdían en cada reinicio y buscarla bloqueaba loop() casi 2 s cada 15 s.
 // ─────────────────────────────────────────────
-static bool sdOk = false;
-static uint32_t sdCheckedMs = 0;
+static bool fsOk = false, sdSeen = false;
 static File readAtFile;
 static char readAtPath[40] = "";
 
@@ -58,54 +59,69 @@ static void closeReadAt() {
   readAtPath[0] = 0;
 }
 
-bool device_sdMount() {
-  closeReadAt();
-  SD.end();
-  // 16 MHz; si la tarjeta no responde, se prueba despacio (cables largos o tarjetas antiguas)
-  sdOk = SD.begin(PIN_SD_CS, device_spi(), 16000000) || SD.begin(PIN_SD_CS, device_spi(), 4000000);
-  sdCheckedMs = millis();
-  if (sdOk) logf("SD montada (%llu MB)", SD.cardSize() / (1024ULL * 1024ULL));
-  else logf("SD no disponible");
-  return sdOk;
+void device_storageBegin() {
+  fsOk = LittleFS.begin(true);  // la primera vez le da formato
+  if (fsOk) logf("flash: %u de %u KB usados", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024));
+  else logf("flash: no se pudo montar; nada se guardará");
 }
 
-// Si falla, se reintenta cada 15 s; si estaba bien, se comprueba cada 30 s que siga ahí
-void device_sdPoll() {
-  const uint32_t now = millis();
-  if (!sdOk && now - sdCheckedMs > 15000) {
-    if (device_sdMount()) device_onSdMounted();
-  } else if (sdOk && now - sdCheckedMs > 30000) {
-    sdCheckedMs = now;
-    File root = SD.open("/");
-    if (!root) { logf("SD: la tarjeta ha dejado de responder"); sdOk = false; closeReadAt(); }
-    else root.close();
+// ¿Hay una tarjeta? CMD0 a mano (menos de 1 ms); SD.begin() sin tarjeta tarda casi 2 s en rendirse
+static bool sdAnswers() {
+  SPIClass& spi = device_spi();
+  pinMode(PIN_SD_CS, OUTPUT);
+  digitalWrite(PIN_SD_CS, HIGH);
+  spi.beginTransaction(SPISettings(400000, MSBFIRST, SPI_MODE0));
+  bool ok = false;
+  for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+    for (int i = 0; i < 10; i++) spi.transfer(0xFF);  // 80 pulsos con la tarjeta suelta: entra en modo SPI
+    digitalWrite(PIN_SD_CS, LOW);
+    for (const uint8_t b : {0x40, 0, 0, 0, 0, 0x95}) spi.transfer(b);
+    for (int i = 0; i < 10 && !ok; i++) ok = spi.transfer(0xFF) == 0x01;
+    digitalWrite(PIN_SD_CS, HIGH);
+    spi.transfer(0xFF);
   }
+  spi.endTransaction();
+  return ok;
 }
 
-static void sdFailed() {
-  // Un fallo de E/S: se comprobará el montaje en la siguiente vuelta
-  sdCheckedMs = 0;
+void device_rescueSd() {
+  sdSeen = sdAnswers();
+  if (!sdSeen || !fsOk) { logf("SD: %s", sdSeen ? "hay tarjeta" : "no hay (no hace falta)"); return; }
+  if (!SD.begin(PIN_SD_CS, device_spi(), 16000000)) { logf("SD: hay tarjeta, pero no se puede leer"); SD.end(); return; }
+  for (const char* path : {"/eventos.json", "/background.bin"}) {
+    if (LittleFS.exists(path) || !SD.exists(path)) continue;
+    File from = SD.open(path, FILE_READ), to = LittleFS.open(path, FILE_WRITE);
+    uint8_t buf[512];
+    size_t n, total = 0;
+    while (from && to && (n = from.read(buf, sizeof buf)) > 0) total += to.write(buf, n);
+    const bool whole = from && total == from.size();
+    from.close();
+    to.close();
+    if (!whole) LittleFS.remove(path);
+    logf("SD: %s %s", path, whole ? "copiado a la flash" : "no se pudo copiar");
+  }
+  SD.end();
 }
 
-bool fsReady() { return sdOk; }
-bool fsExists(const char* p) { return sdOk && SD.exists(p); }
-bool fsRemove(const char* p) { return sdOk && SD.remove(p); }
-bool fsMkdir(const char* p) { return sdOk && (SD.exists(p) || SD.mkdir(p)); }
+bool fsReady() { return fsOk; }
+bool fsExists(const char* p) { return fsOk && LittleFS.exists(p); }
+bool fsRemove(const char* p) { return fsOk && LittleFS.remove(p); }
+bool fsMkdir(const char* p) { return fsOk && (LittleFS.exists(p) || LittleFS.mkdir(p)); }
 bool fsRename(const char* a, const char* b) {
-  if (!sdOk) return false;
+  if (!fsOk) return false;
   if (!strcmp(a, readAtPath) || !strcmp(b, readAtPath)) closeReadAt();
-  return SD.rename(a, b);
+  return LittleFS.rename(a, b);
 }
 
 static bool readWhole(const char* path, char** data, size_t* len) {
-  File f = SD.open(path, FILE_READ);
+  File f = LittleFS.open(path, FILE_READ);
   if (!f) return false;
   const size_t n = f.size();
   char* buf = (char*)malloc(n + 1);
-  if (!buf) { f.close(); logf("SD: sin memoria para leer %s (%u B)", path, (unsigned)n); return false; }
+  if (!buf) { f.close(); logf("flash: sin memoria para leer %s (%u B)", path, (unsigned)n); return false; }
   const size_t got = f.read((uint8_t*)buf, n);
   f.close();
-  if (got != n) { free(buf); sdFailed(); return false; }
+  if (got != n) { free(buf); return false; }
   buf[n] = 0;
   *data = buf;
   *len = n;
@@ -113,42 +129,42 @@ static bool readWhole(const char* path, char** data, size_t* len) {
 }
 
 bool fsReadFile(const char* path, char** data, size_t* len) {
-  if (!sdOk) return false;
-  if (SD.exists(path)) return readWhole(path, data, len);
+  if (!fsOk) return false;
+  if (LittleFS.exists(path)) return readWhole(path, data, len);
   // El original falta: un corte de luz entre los dos renombrados. El .tmp está completo.
   char alt[72];
   snprintf(alt, sizeof alt, "%s.tmp", path);
-  if (SD.exists(alt) && readWhole(alt, data, len)) { logf("SD: recuperado %s", alt); return true; }
+  if (LittleFS.exists(alt) && readWhole(alt, data, len)) { logf("flash: recuperado %s", alt); return true; }
   snprintf(alt, sizeof alt, "%s.bak", path);
-  if (SD.exists(alt) && readWhole(alt, data, len)) { logf("SD: recuperado %s", alt); return true; }
+  if (LittleFS.exists(alt) && readWhole(alt, data, len)) { logf("flash: recuperado %s", alt); return true; }
   return false;
 }
 
 bool fsWriteAtomic(const char* path, const char* data, size_t len) {
-  if (!sdOk) return false;
+  if (!fsOk) return false;
   if (!strcmp(path, readAtPath)) closeReadAt();
   char tmp[72], bak[72];
   snprintf(tmp, sizeof tmp, "%s.tmp", path);
   snprintf(bak, sizeof bak, "%s.bak", path);
-  SD.remove(tmp);
-  File f = SD.open(tmp, FILE_WRITE);
-  if (!f) { sdFailed(); return false; }
+  LittleFS.remove(tmp);
+  File f = LittleFS.open(tmp, FILE_WRITE);
+  if (!f) { return false; }
   const size_t wrote = f.write((const uint8_t*)data, len);
   f.flush();
   f.close();
-  if (wrote != len) { SD.remove(tmp); sdFailed(); return false; }
-  SD.remove(bak);
-  if (SD.exists(path) && !SD.rename(path, bak)) { sdFailed(); return false; }
-  if (!SD.rename(tmp, path)) { SD.rename(bak, path); sdFailed(); return false; }
-  SD.remove(bak);
+  if (wrote != len) { LittleFS.remove(tmp); return false; }
+  LittleFS.remove(bak);
+  if (LittleFS.exists(path) && !LittleFS.rename(path, bak)) { return false; }
+  if (!LittleFS.rename(tmp, path)) { LittleFS.rename(bak, path); return false; }
+  LittleFS.remove(bak);
   return true;
 }
 
 bool fsReadAt(const char* path, uint32_t offset, uint8_t* buf, size_t len) {
-  if (!sdOk) return false;
+  if (!fsOk) return false;
   if (strcmp(path, readAtPath) != 0 || !readAtFile) {
     closeReadAt();
-    readAtFile = SD.open(path, FILE_READ);
+    readAtFile = LittleFS.open(path, FILE_READ);
     if (!readAtFile) return false;
     strlcpy(readAtPath, path, sizeof readAtPath);
   }
@@ -205,15 +221,8 @@ void sysInfo(SysInfo& o) {
   strlcpy(o.ip, o.wifi ? WiFi.localIP().toString().c_str() : "", sizeof o.ip);
   strlcpy(o.host, HOSTNAME, sizeof o.host);
   device_netInfo(o);
-  o.sd = sdOk;
-  static uint32_t sizeCheckedMs = 0, totalMB = 0, usedMB = 0;
-  if (sdOk && (!sizeCheckedMs || millis() - sizeCheckedMs > 60000)) {
-    sizeCheckedMs = millis();
-    totalMB = (uint32_t)(SD.totalBytes() / (1024ULL * 1024ULL));
-    usedMB = (uint32_t)(SD.usedBytes() / (1024ULL * 1024ULL));
-  }
-  o.sdTotalMB = sdOk ? totalMB : 0;
-  o.sdUsedMB = sdOk ? usedMB : 0;
+  o.sd = sdSeen;
+  o.storage = fsOk;
   struct tm t;
   o.timeValid = localNow(t);
   device_timeInfo(o);

@@ -1,6 +1,6 @@
 /* =====================================================================
    Comidas: plan semanal (varios platos por comida), platos, compra,
-   ingredientes y objetivos. Depende de ui.js.
+   ingredientes y objetivos. Depende de ui.js; mover platos, en comidas-mover.js.
    ===================================================================== */
 const API = '/comidas/api';
 const $ = (id) => document.getElementById(id);
@@ -39,11 +39,14 @@ const MACROS = [
 let currentWeekMonday = getMonday(new Date());
 let plannerMode = 4;
 let selectedDia = todayKey();
+let currentTab = 'plan';
+let planVista = 'semana';
 let planState = null;
 let allMeals = [];
 let allIngredients = [];
 let mealFranjaFilter = '';
 let ingCatFilter = '';
+let ingOrden = { k: '', dir: 1 };
 let ingOnlyIssues = false;
 let assignTarget = null;
 let profile = null;
@@ -62,6 +65,19 @@ function fmtDate(d) {
 function todayKey() { return DIAS[(new Date().getDay() + 6) % 7].key; }
 function isThisWeek() { return getMonday(new Date()).getTime() === currentWeekMonday.getTime(); }
 const semana = () => fmtDate(currentWeekMonday);
+// Sumando días de calendario y no milisegundos: la semana del cambio de hora no tiene 7 × 24 h
+const masDias = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const fechaDe = (dia) => masDias(currentWeekMonday, DIAS.findIndex(d => d.key === dia));
+const mesCorto = (d) => d.toLocaleDateString('es-ES', { month: 'short' }).replace('.', '');
+function rangoSemana(lunes) {  // «21–27 dic» o «28 dic – 3 ene»
+  const fin = masDias(lunes, 6);
+  return lunes.getMonth() === fin.getMonth() ? `${lunes.getDate()}–${fin.getDate()} ${mesCorto(fin)}` : `${lunes.getDate()} ${mesCorto(lunes)} – ${fin.getDate()} ${mesCorto(fin)}`;
+}
+// Lo que solo vale para este aparato (pestaña y vista del plan: el móvil y el ordenador no piden lo mismo)
+const local = {
+  get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento: solo esta visita */ } },
+};
 const num = (v, d = 0) => Number(v || 0).toLocaleString('es-ES', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 // ¿Está quitada esta franja ese día? (franjas.dias: null = todos los días)
 const franjaOff = (franja, dia) => { const f = allFranjas.find(x => x.clave === franja); return !!(f?.dias && !f.dias.includes(dia)); };
@@ -99,47 +115,149 @@ function meterRow(m, value, target) {
   </div>`;
 }
 
-/* ---------- Pestañas ---------- */
-function switchTab(tab) {
-  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
-  document.querySelectorAll('.tab-panel').forEach(p => { p.hidden = p.id !== 'tab-' + tab; });
-  try { localStorage.setItem('comidas_tab', tab); } catch {}
-  if (tab === 'compra') loadShoppingList();
-  if (tab === 'objetivos') { renderGoals(); loadBody(); loadFranjas(); }
+/* ---------- Pestañas, dirección y resumen de la cabecera ---------- */
+const TABS = ['plan', 'platos', 'compra', 'ingredientes', 'objetivos'];
+const tabBtn = (t) => document.querySelector(`[role=tab][data-tab="${t}"]`);
+function switchTab(t, focus = false) {
+  currentTab = t;
+  document.querySelectorAll('[role=tab][data-tab]').forEach(b => {
+    const on = b.dataset.tab === t;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
+  if (focus) tabBtn(t).focus();
+  document.querySelectorAll('.tab-panel').forEach(p => { p.hidden = p.id !== 'tab-' + t; });
+  document.querySelectorAll('[data-acc]').forEach(a => { a.hidden = a.dataset.acc !== t; });
+  local.set('comidas_tab', t);
+  syncUrl();
+  paintSub();
+  if (t === 'plan' && planState) renderPlan();
+  if (t === 'compra') loadShoppingList();
+  if (t === 'objetivos') { renderGoals(); loadBody(); loadFranjas(); }
 }
-document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+document.querySelectorAll('[role=tab][data-tab]').forEach(b => {
+  b.addEventListener('click', () => switchTab(b.dataset.tab));
+  b.addEventListener('keydown', (e) => {
+    const i = TABS.indexOf(b.dataset.tab);
+    const j = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (j === undefined || e.altKey) return;
+    e.preventDefault();
+    switchTab(TABS[(j + TABS.length) % TABS.length], true);
+  });
+});
+// La dirección dice dónde se está: recargar o guardarla vuelve al mismo sitio
+function syncUrl() {
+  const q = new URLSearchParams();
+  if (currentTab !== 'plan') q.set('vista', currentTab);
+  else if (planVista === 'dia') q.set('dia', fmtDate(fechaDe(selectedDia)));
+  else if (!isThisWeek()) q.set('semana', semana());
+  history.replaceState(null, '', q.toString() ? `?${q}` : location.pathname);
+}
+const plu = (n, uno, varios = uno + 's') => `${num(n)} ${n === 1 ? uno : varios}`;
+let shopResumen = '';
+function paintSub() {
+  let txt = '';
+  if (currentTab === 'plan' && planState) {
+    if (planVista === 'dia') {
+      const d = planState.dias[selectedDia], obj = planState.objetivo_dia.kcal;
+      txt = d.total.kcal ? `${num(d.total.kcal)} de ${num(obj)} kcal el ${DIAS.find(x => x.key === selectedDia).full.toLowerCase()}` : 'Día sin planificar';
+    } else {
+      const n = DIAS.reduce((a, d) => a + Object.values(planState.dias[d.key].comidas).filter(c => c?.platos?.length).length, 0);
+      const kcal = planState.media_diaria?.kcal, dias = planState.dias_planificados || 0;
+      txt = n ? [kcal && `${num(kcal)} kcal al día`, plu(n, 'comida') + (dias < 7 ? ` en ${plu(dias, 'día')}` : '')].filter(Boolean).join(' · ') : 'Semana sin planificar';
+    }
+  } else if (currentTab === 'platos' && allMeals.length) {
+    const fuera = allMeals.filter(m => m.fuera_generador).length, sin = allMeals.filter(m => !m.n_ingredientes).length;
+    txt = [plu(allMeals.length, 'plato'), fuera && `${num(fuera)} fuera del generador`, sin && `${num(sin)} solo con el nombre`].filter(Boolean).join(' · ');
+  } else if (currentTab === 'compra') txt = shopResumen;
+  else if (currentTab === 'ingredientes' && allIngredients.length) {
+    const mal = allIngredients.filter(i => !i.kcal_check.ok).length;
+    txt = plu(allIngredients.length, 'ingrediente') + (mal ? ` · ${num(mal)} por revisar` : '');
+  } else if (currentTab === 'objetivos' && profile?.targets) {
+    const t = profile.targets;
+    txt = `${num(t.kcal_objetivo)} kcal al día · proteína ${num(t.proteina_g)} g · hidratos ${num(t.carbohidratos_g)} g · grasa ${num(t.grasa_g)} g`;
+  }
+  $('cmSub').textContent = txt;
+}
+
+/* «Deshacer» del plan: solo queda el del último cambio (deshacer uno anterior pisaría lo que se movió después) */
+let quitarAvisoPlan = null;
+function avisoPlan(mensaje, r) {
+  quitarAvisoPlan?.();
+  quitarAvisoPlan = undoToast(mensaje, r, loadPlan);
+}
+
+/* ---------- Teclado: R cambia de vista, C añade aquí y «/» busca ---------- */
+teclaVistas((dir) => {
+  if (currentTab === 'plan') {
+    setPlanVista(vistaEnRueda(['semana', 'dia'], planVista, dir));
+    avisarVista(planVista === 'dia' ? 'Día' : 'Semana');
+  } else {
+    setMealVista(vistaEnRueda(['cuadricula', 'lista'], mealVista(), dir));
+    avisarVista(mealVista() === 'lista' ? 'Lista' : 'Cuadrícula');
+  }
+}, { cuando: () => currentTab === 'plan' || currentTab === 'platos' });
+capturaAqui(() => {
+  if (currentTab === 'platos') openQuickMeal();
+  else if (currentTab === 'ingredientes') openQuickIngredient();
+  else if (currentTab === 'compra') $('shopText').focus();
+  else return false;
+  return true;
+});
+// En captura, para adelantarse al atajo global (que lleva a /buscar)
+document.addEventListener('keydown', (e) => {
+  const campo = { platos: 'mealSearch', ingredientes: 'ingSearch' }[currentTab];
+  if (!campo || e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+  if (e.target.isContentEditable || /^(input|textarea|select)$/i.test(e.target.tagName || '')) return;
+  e.preventDefault();
+  $(campo).focus();
+  $(campo).select();
+}, true);
 
 /* =====================================================================
    PLAN
    ===================================================================== */
-document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
-  plannerMode = parseInt(b.dataset.mode, 10);
-  document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-  try { localStorage.setItem('comidas_mode', String(plannerMode)); } catch {}
+function setPlanMode(n) {
+  plannerMode = n;
+  Prefs.set('comidas.principales', n === 2);
   renderPlan();
-}));
-
-function changeWeek(delta) {
-  currentWeekMonday = new Date(currentWeekMonday.getTime() + delta * 86400000);
-  currentWeekMonday = getMonday(currentWeekMonday);
-  selectedDia = isThisWeek() ? todayKey() : 'lunes';
-  loadPlan();
+  loadSuggestions();
 }
-function goThisWeek() { currentWeekMonday = getMonday(new Date()); selectedDia = todayKey(); loadPlan(); }
+// Semana (la rejilla; en estrecho, una agenda) o Día (sus comidas y cómo va frente al objetivo)
+function setPlanVista(v, dia = null) {
+  planVista = v;
+  if (dia) selectedDia = dia;
+  local.set('comidas_vista', v);
+  syncUrl();
+  renderPlan();
+  loadSuggestions();
+}
+document.querySelectorAll('[data-plan-vista]').forEach(b => b.addEventListener('click', () => setPlanVista(b.dataset.planVista)));
 
-function weekLabel() {
-  const sunday = new Date(currentWeekMonday.getTime() + 6 * 86400000);
-  const o = { day: 'numeric', month: 'short' };
-  return `${currentWeekMonday.toLocaleDateString('es-ES', o)} – ${sunday.toLocaleDateString('es-ES', o)}`;
+function irASemana(lunes, dia) {
+  currentWeekMonday = getMonday(lunes);
+  selectedDia = dia || (isThisWeek() ? todayKey() : 'lunes');
+  syncUrl();
+  return loadPlan();
+}
+const changeWeek = (delta) => irASemana(masDias(currentWeekMonday, delta));
+const goThisWeek = () => irASemana(new Date());
+function irADia(sem, dia) {
+  planVista = 'dia';
+  switchTab('plan');
+  return irASemana(new Date(sem + 'T12:00'), dia);
 }
 
 async function loadPlan() {
-  $('weekLabel').textContent = weekLabel();
-  $('btnThisWeek').hidden = isThisWeek();
+  const esta = isThisWeek(), rango = rangoSemana(currentWeekMonday);
+  $('weekLabel').innerHTML = `<span class="hide-mobile">${esta ? 'Esta semana' : rango}</span><span class="show-mobile">${rango.replace(/ \D+ – (.*)/, '–$1')}</span>`;
+  $('weekLabel').title = esta ? rango : `${rango}: volver a esta semana`;
+  $('weekLabel').setAttribute('aria-label', esta ? `Esta semana, ${rango}` : `Semana ${rango}; volver a esta semana`);
   try {
     planState = await api(`${API}/weekly-plan/${semana()}/full`, { quiet: true });
     setFranjas(planState.franjas);
   } catch {
+    $('tab-plan').dataset.vista = 'dia';
     showState($('dayPanel'), loadFailed('No se pudo cargar el plan', true), loadPlan);
     return;
   }
@@ -149,85 +267,102 @@ async function loadPlan() {
 
 function renderPlan() {
   if (!planState) return;
-  $('weekEmpty').hidden = !DIAS.every(d => !planState.dias[d.key].total.kcal);
+  $('tab-plan').dataset.vista = planVista;
+  document.querySelectorAll('[data-plan-vista]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.planVista === planVista)));
+  $('weekEmpty').hidden = DIAS.some(d => Object.values(planState.dias[d.key].comidas).some(c => c?.platos?.length));
   renderDayStrip();
   renderGrid();
   renderDayPanel();
   renderWeekSummary();
+  prepararArrastre($('tab-plan'));
+  paintSub();
 }
 
+// En el móvil lleva delante «Semana» (allí la cabecera no tiene sitio para el cambio de vista)
 function renderDayStrip() {
   const obj = planState.objetivo_dia.kcal;
-  $('dayStrip').innerHTML = DIAS.map((d, i) => {
-    const fecha = new Date(currentWeekMonday.getTime() + i * 86400000);
+  const enDia = planVista === 'dia';
+  $('dayStrip').innerHTML = `<button type="button" class="day-chip day-chip-sem show-mobile" data-sem aria-pressed="${!enDia}">${icon('calendar-range')}<span class="day-chip-label">Sem.</span></button>` + DIAS.map((d) => {
     const kcal = planState.dias[d.key].total.kcal;
     const pct = obj ? Math.min(Math.round(kcal / obj * 100), 100) : 0;
     const today = isThisWeek() && d.key === todayKey();
-    return `<button type="button" class="day-chip${today ? ' is-today' : ''}" role="tab" data-dia="${d.key}" aria-selected="${d.key === selectedDia}">
-      <span class="day-chip-label">${d.label}</span><span class="day-chip-num tabular">${fecha.getDate()}</span>
+    return `<button type="button" class="day-chip${today ? ' is-today' : ''}" data-dia="${d.key}" data-hueco="${d.key}|" aria-pressed="${enDia && d.key === selectedDia}"${today ? ' aria-current="date"' : ''} title="${d.full}">
+      <span class="day-chip-label">${d.label}</span><span class="day-chip-num tabular">${fechaDe(d.key).getDate()}</span>
       <span class="day-chip-bar" aria-hidden="true"><span style="width:${pct}%"></span></span>
       <span class="sr-only">${num(kcal)} kcal</span></button>`;
   }).join('');
   $('dayStrip').querySelectorAll('[data-dia]').forEach(b => b.addEventListener('click', () => selectDay(b.dataset.dia)));
+  $('dayStrip').querySelector('[data-sem]').addEventListener('click', () => setPlanVista('semana'));
 }
 
+// Con sitio de sobra (≥1600 px) el día se ve al lado de la semana; si no, se pasa a su vista
+const diaAlLado = matchMedia('(min-width: 1600px)');
 function selectDay(dia) {
-  selectedDia = dia;
-  renderDayStrip();
-  document.querySelectorAll('.planner-head').forEach(h => h.setAttribute('aria-pressed', String(h.dataset.dia === dia)));
-  renderDayPanel();
-  loadSuggestions();
+  const foco = document.activeElement?.closest?.('#dayStrip') ? '#dayStrip' : document.activeElement?.closest?.('#plannerGrid') ? '#plannerGrid' : null;
+  if (planVista === 'semana' && !diaAlLado.matches) setPlanVista('dia', dia);
+  else {
+    selectedDia = dia;
+    syncUrl();
+    renderPlan();
+    loadSuggestions();
+  }
+  (foco && document.querySelector(`${foco} [data-dia="${dia}"]`) || document.querySelector(`#dayStrip [data-dia="${dia}"]`))?.focus({ preventScroll: true });
 }
 
-function renderGrid() {
-  const grid = $('plannerGrid');
-  const franjas = franjasActivas();
-  const obj = planState.objetivo_dia.kcal;
-  let html = '<div class="planner-corner"></div>';
-  DIAS.forEach((d, i) => {
-    const fecha = new Date(currentWeekMonday.getTime() + i * 86400000);
-    const kcal = planState.dias[d.key].total.kcal;
-    const pct = obj ? Math.round(kcal / obj * 100) : 0;
-    const today = isThisWeek() && d.key === todayKey();
-    html += `<button type="button" class="planner-head${today ? ' is-today' : ''}" data-dia="${d.key}" aria-pressed="${d.key === selectedDia}">
-      <span class="ph-day">${d.label} <span class="tabular">${fecha.getDate()}</span></span>
+// Rejilla de siete columnas o, si no caben, una agenda: un día debajo de otro con las mismas comidas
+const enAgenda = () => $('planMain').clientWidth < 760;
+let agendaPintada = null;
+function cabeceraDia(d, agenda) {
+  const obj = planState.objetivo_dia.kcal, kcal = planState.dias[d.key].total.kcal;
+  const pct = obj ? Math.round(kcal / obj * 100) : 0;
+  const today = isThisWeek() && d.key === todayKey();
+  const al = diaAlLado.matches ? ` aria-pressed="${d.key === selectedDia}"` : '';
+  return `<button type="button" class="planner-head${today ? ' is-today' : ''}" data-dia="${d.key}" data-hueco="${d.key}|"${al}${today ? ' aria-current="date"' : ''} title="Ver el ${d.full.toLowerCase()}">
+      <span class="ph-day">${agenda ? d.full : d.label} <span class="tabular">${fechaDe(d.key).getDate()}</span></span>
       <span class="ph-kcal tabular">${kcal ? num(kcal) + ' kcal' : '—'}</span>
       <span class="meter ${meterClass(pct)}" aria-hidden="true"><span style="width:${Math.min(pct, 100)}%"></span></span></button>`;
-  });
-  franjas.forEach(f => {
-    html += `<div class="planner-franja">${icon(f.icon, 'icon-sm')}<span>${f.label}</span></div>`;
-    DIAS.forEach(d => {
-      const slot = planState.dias[d.key].comidas[f.key];
-      html += franjaOff(f.key, d.key) && !slot?.platos?.length
-        ? `<div class="meal-cell is-off"><button type="button" class="cell-off" data-act="franja-on" data-dia="${d.key}" data-franja="${f.key}"
-            aria-label="${escapeHtml(f.label)} quitada el ${d.full.toLowerCase()}: volver a ponerla"><span>Sin ${escapeHtml(f.label.toLowerCase())}</span><span class="cell-off-act">Poner</span></button></div>`
-        : cellHtml(d.key, f.key, slot);
-    });
-  });
-  grid.style.gridTemplateRows = `auto repeat(${franjas.length}, minmax(112px, auto))`;
-  grid.innerHTML = html;
+}
+function huecoHtml(d, f) {
+  const slot = planState.dias[d.key].comidas[f.key];
+  return franjaOff(f.key, d.key) && !slot?.platos?.length
+    ? `<div class="meal-cell is-off"><button type="button" class="cell-off" data-act="franja-on" data-dia="${d.key}" data-franja="${f.key}"
+        aria-label="${escapeHtml(f.label)} quitada el ${d.full.toLowerCase()}: volver a ponerla"><span>Sin ${escapeHtml(f.label.toLowerCase())}</span><span class="cell-off-act">Poner</span></button></div>`
+    : cellHtml(d.key, f.key, slot);
+}
+function renderGrid() {
+  const grid = $('plannerGrid');
+  if (planVista !== 'semana') { grid.innerHTML = ''; agendaPintada = null; return; }
+  const franjas = franjasActivas();
+  const agenda = agendaPintada = enAgenda();
+  grid.classList.toggle('is-agenda', agenda);
+  const rotulo = (f) => `<div class="planner-franja">${icon(f.icon, 'icon-sm')}<span>${escapeHtml(f.label)}</span></div>`;
+  grid.innerHTML = agenda
+    ? DIAS.map(d => `<section class="ag-dia" aria-label="${d.full}">${cabeceraDia(d, true)}${franjas.map(f => `<div class="ag-fila">${rotulo(f)}${huecoHtml(d, f)}</div>`).join('')}</section>`).join('')
+    : `<div class="planner-corner"></div>${DIAS.map(d => cabeceraDia(d, false)).join('')}${franjas.map(f => rotulo(f) + DIAS.map(d => huecoHtml(d, f)).join('')).join('')}`;
   grid.querySelectorAll('.planner-head').forEach(h => h.addEventListener('click', () => selectDay(h.dataset.dia)));
 }
+new ResizeObserver(() => { if (planState && planVista === 'semana' && currentTab === 'plan' && enAgenda() !== agendaPintada) renderPlan(); }).observe($('planMain'));
 
 function cellHtml(dia, franja, slot) {
   const platos = slot?.platos || [];
+  const label = FRANJA_LABEL[franja] || franja, hueco = `data-hueco="${dia}|${franja}"`;
   if (!platos.length) {
-    return `<div class="meal-cell is-empty"><button type="button" class="cell-add" data-act="add" data-dia="${dia}" data-franja="${franja}" aria-label="Añadir plato: ${FRANJA_LABEL[franja]} del ${dia}">${icon('plus', 'icon-sm')}<span>Añadir</span></button>
-      <button type="button" class="btn btn-ghost btn-icon btn-sm cell-off-btn" data-act="franja-off" data-dia="${dia}" data-franja="${franja}" aria-label="Quitar ${escapeHtml(FRANJA_LABEL[franja] || franja)} el ${dia}" title="Quitar esta comida este día">${icon('calendar-off', 'icon-sm')}</button></div>`;
+    return `<div class="meal-cell is-empty" ${hueco}><button type="button" class="cell-add" data-act="add" data-dia="${dia}" data-franja="${franja}" aria-label="Añadir plato: ${escapeHtml(label)} del ${dia}">${icon('plus', 'icon-sm')}</button>
+      <button type="button" class="btn btn-ghost btn-icon btn-sm cell-off-btn" data-act="franja-off" data-dia="${dia}" data-franja="${franja}" aria-label="Quitar ${escapeHtml(label)} el ${dia}" title="Quitar esta comida este día">${icon('calendar-off', 'icon-sm')}</button></div>`;
   }
   const varios = platos.length > 1;
-  return `<div class="meal-cell${slot.is_fixed ? ' is-fixed' : ''}" data-plan="${slot.plan_id}">
-    <ul class="cell-platos${varios ? ' is-multi' : ''}">${platos.map(p => `<li><button type="button" class="cell-plato" data-act="recipe" ${platoCtx(p)}>
-      <span class="cp-name">${p.rol ? `<span class="rol-tag">${ROL_CORTO[p.rol]}</span>` : ''}${escapeHtml(p.nombre)}</span><span class="cp-meta tabular">${p.sin_datos ? 'solo el nombre' : `${p.gramos} g · ${num(p.macros.kcal)} kcal`}${p.cocinado ? `<span class="cp-done" title="Cocinado">${icon('chef-hat', 'icon-sm')}<span class="sr-only">, cocinado</span></span>` : ''}</span></button>
+  return `<div class="meal-cell${slot.is_fixed ? ' is-fixed' : ''}" data-plan="${slot.plan_id}" ${hueco}>
+    <ul class="cell-platos${varios ? ' is-multi' : ''}" data-platos>${platos.map(p => `<li ${platoLi(p)}><a class="cell-plato" href="?plato=${p.meal_id}" data-act="recipe" ${platoCtx(p)}>
+      <span class="cp-name">${p.rol ? `<span class="rol-tag">${ROL_CORTO[p.rol]}</span>` : ''}${escapeHtml(p.nombre)}</span><span class="cp-meta tabular">${p.sin_datos ? 'solo el nombre' : `${p.gramos} g · ${num(p.macros.kcal)} kcal`}${p.cocinado ? `<span class="cp-done" title="Cocinado">${icon('chef-hat', 'icon-sm')}<span class="sr-only">, cocinado</span></span>` : ''}</span></a>
       ${varios ? removeBtn(p, 'cell-plato-del') : ''}</li>`).join('')}</ul>
     <div class="cell-foot">
-      <span class="tiny subtle tabular">${varios ? num(slot.total.kcal) + ' kcal' : ''}</span>
-      <span class="grow"></span>
-      ${pinBtn(slot, FRANJA_LABEL[franja] || franja, dia)}
-      <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="add" data-dia="${dia}" data-franja="${franja}" aria-label="Añadir otro plato">${icon('plus', 'icon-sm')}</button>
-      <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="cell-menu" data-dia="${dia}" data-franja="${franja}" aria-label="Opciones de la comida" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button>
+      ${pinBtn(slot, label, dia)}
+      <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="add" data-dia="${dia}" data-franja="${franja}" aria-label="Añadir otro plato: ${escapeHtml(label)} del ${dia}" title="Añadir otro plato">${icon('plus', 'icon-sm')}</button>
+      <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="cell-menu" data-dia="${dia}" data-franja="${franja}" aria-label="Opciones de ${escapeHtml(label.toLowerCase())} del ${dia}" title="Opciones" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button>
     </div></div>`;
 }
+// La fila se arrastra (sortable.js); el foco es del enlace de dentro, que se mueve con Alt + flechas (comidas-mover.js)
+const platoLi = (p) => `data-plan="${p.plan_id}" data-item="${p.item_id ?? ''}" tabindex="-1" aria-roledescription="plato que se puede mover" aria-description="Alt más flechas lo lleva a otro día u otra comida"`;
 // P-10 · El plato del plan abre su receta con la ración planificada (modo cocina con esas cantidades)
 const platoCtx = (p) => `data-meal="${p.meal_id}" data-plan="${p.plan_id}" data-item="${p.item_id ?? ''}" data-gramos="${p.gramos}"`;
 const ctxDe = (el) => (el.dataset.plan ? { plan_id: parseInt(el.dataset.plan, 10), item_id: el.dataset.item ? parseInt(el.dataset.item, 10) : null, gramos: parseFloat(el.dataset.gramos) || null } : null);
@@ -244,8 +379,12 @@ function removeBtn(p, cls = '') {
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
-  if (!el || !el.closest('#tab-plan, #dayPanel')) return;
+  if (!el || !el.closest('#tab-plan')) return;
   const { act, dia, franja } = el.dataset;
+  if (el.matches('a')) {  // el plato es un enlace: con Ctrl (o el botón central) abre su receta en otra pestaña
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+  }
   if (act === 'add') openAssign(dia, franja);
   if (act === 'recipe') openRecipe(parseInt(el.dataset.meal, 10), ctxDe(el));
   if (act === 'cell-menu') openCellMenu(el, dia, franja);
@@ -253,7 +392,6 @@ document.addEventListener('click', (e) => {
   if (act === 'remove-plato') removePlato(el.dataset.kind, parseInt(el.dataset.plan, 10), el.dataset.item ? parseInt(el.dataset.item, 10) : null);
   if (act === 'suggest-add') addSuggestion(parseInt(el.dataset.meal, 10), parseFloat(el.dataset.gramos), el.dataset.franja);
   if (act === 'doble') platoDoble(dia, franja);
-  if (act === 'templates') openTemplatePicker(el, dia, franja);
   if (act === 'franja-off') setFranjaDia(franja, dia, false);
   if (act === 'franja-on') setFranjaDia(franja, dia, true);
 });
@@ -279,9 +417,9 @@ async function applyTemplate(t, dia, franja) {
     reemplazar = await uiConfirm(`¿Sustituir lo que hay en ${FRANJA_LABEL[franja]}?`, `«${t.nombre}» tiene ${t.items.length} plato${t.items.length === 1 ? '' : 's'}. Si no, se añaden a los que ya hay.`,
       { confirmLabel: 'Sustituir', cancelLabel: 'Añadir' });
   }
-  await api(`${API}/meal-templates/${t.id}/apply`, { method: 'POST', body: { semana: semana(), dia, franja, reemplazar } });
+  const r = await api(`${API}/meal-templates/${t.id}/apply`, { method: 'POST', body: { semana: semana(), dia, franja, reemplazar } });
   closeModal('assignModal');
-  toast(`Plantilla «${t.nombre}» aplicada`);
+  avisoPlan(`Plantilla «${t.nombre}» aplicada`, r);
   loadPlan();
 }
 async function openTemplatePicker(anchor, dia, franja) {
@@ -300,7 +438,8 @@ async function toggleMealFavorite(mealId) {
   if (!m) return;
   m.favorito = m.favorito ? 0 : 1;
   await api(`${API}/meals/${mealId}/favorito`, { method: 'PATCH', body: { favorito: !!m.favorito } });
-  renderAssignList();
+  if (assignTarget) renderAssignList();
+  renderMeals();
 }
 async function setRol(planId, itemId, rol) {
   await api(`${API}/weekly-plan/rol`, { method: 'PATCH', body: { plan_id: planId, item_id: itemId, rol: rol || null } });
@@ -309,20 +448,24 @@ async function setRol(planId, itemId, rol) {
 
 function openCellMenu(anchor, dia, franja) {
   const slot = planState.dias[dia].comidas[franja];
-  if (!slot) return;
-  const principal = slot.platos.find(p => p.kind === 'principal');
+  const platos = slot?.platos || [], uno = platos.length === 1;
+  const principal = platos.find(p => p.kind === 'principal');
+  const corto = (s) => (s.length > 28 ? s.slice(0, 27) + '…' : s);
+  const quitada = franjaOff(franja, dia);
   openMenu(anchor, [
-    { label: 'Añadir otro plato', icon: 'plus', onClick: () => openAssign(dia, franja) },
+    { label: platos.length ? 'Añadir otro plato' : 'Añadir un plato', icon: 'plus', onClick: () => openAssign(dia, franja) },
     { label: 'Añadir primero y segundo', icon: 'copy-plus', onClick: () => platoDoble(dia, franja) },
     { label: 'Aplicar una plantilla…', icon: 'layout-template', onClick: () => openTemplatePicker(anchor, dia, franja) },
-    { label: 'Guardar como plantilla…', icon: 'layout-template', onClick: () => saveTemplate(slot) },
+    platos.length && { separator: true },
+    ...platos.map(p => ({ label: uno ? 'Mover o copiar a…' : `Mover «${corto(p.nombre)}»…`, icon: 'move', onClick: () => moverConDialogo(platoDelPlan(p.plan_id, p.item_id ?? null)) })),
     principal && { label: 'Sustituir por la mejor opción', icon: 'wand-sparkles', onClick: () => regenerateCell(slot.plan_id) },
-    { label: slot.is_fixed ? 'Dejar de fijar' : 'Fijar (el generador no lo toca)', icon: slot.is_fixed ? 'pin-off' : 'pin', onClick: () => togglePin(slot.plan_id) },
-    { label: 'Añadir a la compra', icon: 'shopping-cart', onClick: () => addPlatosToShopping(slot.platos) },
-    { label: franjaOff(franja, dia) ? `Volver a poner ${(FRANJA_LABEL[franja] || '').toLowerCase()} este día` : `Quitar ${(FRANJA_LABEL[franja] || '').toLowerCase()} este día`, icon: 'calendar-off',
-      onClick: () => setFranjaDia(franja, dia, franjaOff(franja, dia)) },
+    platos.length && { label: slot.is_fixed ? 'Dejar de fijar' : 'Fijar (el generador no lo toca)', icon: slot.is_fixed ? 'pin-off' : 'pin', onClick: () => togglePin(slot.plan_id) },
+    platos.length && { label: 'Guardar como plantilla…', icon: 'save', onClick: () => saveTemplate(slot) },
+    platos.length && { label: 'Añadir a la compra', icon: 'shopping-cart', onClick: () => addPlatosToShopping(platos) },
     { separator: true },
-    { label: 'Vaciar esta comida', icon: 'trash-2', danger: true, onClick: () => clearCell(slot.plan_id) },
+    { label: quitada ? `Volver a poner ${(FRANJA_LABEL[franja] || '').toLowerCase()} este día` : `Quitar ${(FRANJA_LABEL[franja] || '').toLowerCase()} este día`, icon: 'calendar-off',
+      onClick: () => setFranjaDia(franja, dia, quitada) },
+    platos.length && { label: 'Vaciar esta comida', icon: 'trash-2', danger: true, onClick: () => clearCell(slot.plan_id) },
   ].filter(Boolean));
 }
 
@@ -336,22 +479,21 @@ async function togglePin(planId) {
 async function regenerateCell(planId) {
   try {
     const r = await api(`${API}/weekly-plan/${planId}/regenerate`, { method: 'POST', quiet: true });
-    toast(`Cambiado por ${r.nombre}`);
+    avisoPlan(`Cambiado por «${r.nombre}»`, r);
   } catch { toast('No hay alternativas para esta comida esta semana', { type: 'info' }); }
   loadPlan();
 }
 async function clearCell(planId) {
-  await api(`${API}/weekly-plan/${planId}`, { method: 'DELETE' });
-  toast('Comida vaciada');
+  const r = await api(`${API}/weekly-plan/${planId}`, { method: 'DELETE' });
+  avisoPlan('Comida vaciada', r);
   loadPlan();
 }
 async function removePlato(kind, planId, itemId) {
   // P-7 · Quitar el principal: el primer adicional pasa a principal con sus gramos y su papel (lo hace el servidor)
   const slot = Object.values(planState.dias).flatMap(d => Object.values(d.comidas)).find(s => s.plan_id === planId);
   const plato = slot?.platos.find(p => (kind === 'extra' ? p.item_id === itemId : p.kind === 'principal'));
-  if (kind === 'extra') await api(`${API}/weekly-plan/items/${itemId}`, { method: 'DELETE' });
-  else await api(`${API}/weekly-plan/${planId}/principal`, { method: 'DELETE' });
-  if (plato) toast(`Quitado: ${plato.nombre}`);
+  const r = await api(kind === 'extra' ? `${API}/weekly-plan/items/${itemId}` : `${API}/weekly-plan/${planId}/principal`, { method: 'DELETE' });
+  avisoPlan(plato ? `Quitado: ${plato.nombre}` : 'Plato quitado', r);
   await loadPlan();
   // El foco no se pierde con el repintado: vuelve a la comida
   document.querySelector(`.meal-cell[data-plan="${planId}"] .cell-plato, #dayPanel [data-act="remove-plato"][data-plan="${planId}"]`)?.focus({ preventScroll: true });
@@ -368,16 +510,20 @@ async function generateWeek() {
   btn.classList.add('is-loading');
   try {
     // Solo las comidas con parte de las kcal del día (extras y las propias, a mano o con plantillas)
-    await api(`${API}/weekly-plan/generate`, { method: 'POST', body: { semana: semana(), franjas: franjasActivas().filter(f => f.fraccion === undefined || f.fraccion > 0).map(f => f.key) } });
-    toast('Semana generada con tus objetivos');
+    const r = await api(`${API}/weekly-plan/generate`, { method: 'POST', body: { semana: semana(), franjas: franjasActivas().filter(f => f.fraccion === undefined || f.fraccion > 0).map(f => f.key) } });
+    avisoPlan('Semana generada con tus objetivos', r);
   } finally { btn.classList.remove('is-loading'); }
   loadPlan();
 }
 
 function openPlanMenu(anchor) {
   openMenu(anchor, [
+    { label: 'Generar la semana', icon: 'wand-sparkles', onClick: generateWeek },
     { label: 'Añadir la semana a la compra', icon: 'shopping-cart', onClick: generateWeekShoppingList },
     { label: 'Exportar lista de la semana', icon: 'download', onClick: () => { location.href = `${API}/shopping-list/export/${semana()}?formato=txt`; } },
+    { separator: true },
+    { label: 'Ver todas las comidas', checked: plannerMode === 4, onClick: () => setPlanMode(4) },
+    { label: 'Ver solo comida y cena', checked: plannerMode === 2, onClick: () => setPlanMode(2) },
     { separator: true },
     { label: 'Vaciar la semana', icon: 'trash-2', danger: true, onClick: clearWeek },
   ]);
@@ -470,8 +616,9 @@ function openPlanTexto() {
     try {
       const r = await api(`${API}/weekly-plan/texto`, { method: 'POST', body: { desde: desde(), texto: ta.value, usar } });
       closeModal(dlg);
-      toast(`Semana guardada${r.creados.length ? ` · ${r.creados.length === 1 ? '1 plato nuevo' : `${r.creados.length} platos nuevos`}` : ''}`);
+      avisoPlan(`Semana guardada${r.creados.length ? ` · ${r.creados.length === 1 ? '1 plato nuevo' : `${r.creados.length} platos nuevos`}` : ''}`, r);
       loadPlan();
+      if (r.creados.length) loadMeals();
     } catch { go.disabled = false; }
   });
   wireAllDialogs?.();
@@ -479,18 +626,19 @@ function openPlanTexto() {
   cargar();
 }
 async function clearWeek() {
-  const ok = await uiConfirm('¿Vaciar la semana?', 'Se quitarán todos los platos excepto las comidas fijadas.', { confirmLabel: 'Vaciar', danger: true });
+  const ok = await uiConfirm('¿Vaciar la semana?', 'Se quitarán todos los platos excepto las comidas fijadas. Podrás deshacerlo.', { confirmLabel: 'Vaciar', danger: true });
   if (!ok) return;
-  await api(`${API}/weekly-plan/${semana()}/clear`, { method: 'DELETE' });
-  toast('Semana vaciada');
+  const r = await api(`${API}/weekly-plan/${semana()}/clear`, { method: 'DELETE' });
+  avisoPlan('Semana vaciada', r);
   loadPlan();
 }
 
-/* ---------- Panel del día ---------- */
+/* ---------- Día: sus comidas y cómo va frente al objetivo ---------- */
+const diaVisible = () => planVista === 'dia' || diaAlLado.matches;
+diaAlLado.addEventListener('change', () => { if (planState) { renderPlan(); loadSuggestions(); } });
 function renderDayPanel() {
-  const d = DIAS.find(x => x.key === selectedDia);
-  const idx = DIAS.indexOf(d);
-  const fecha = new Date(currentWeekMonday.getTime() + idx * 86400000);
+  if (!diaVisible()) { $('dayPanel').innerHTML = ''; return; }
+  const d = DIAS.find(x => x.key === selectedDia), cuando = d.full.toLowerCase();
   const dia = planState.dias[selectedDia];
   const obj = planState.objetivo_dia;
   const falta = dia.restante;
@@ -505,39 +653,52 @@ function renderDayPanel() {
   const comidas = franjasActivas().filter(f => !quitadas.includes(f)).map(f => {
     const slot = dia.comidas[f.key];
     const platos = slot?.platos || [];
-    return `<section class="dp-comida">
-      <header class="dp-comida-head">${icon(f.icon, 'icon-sm')}<div class="dp-title"><h3>${f.label}</h3>
+    const label = escapeHtml(f.label), en = `data-dia="${selectedDia}" data-franja="${f.key}"`;
+    return `<section class="dp-comida" data-hueco="${selectedDia}|${f.key}">
+      <header class="dp-comida-head">${icon(f.icon, 'icon-sm')}<div class="dp-title"><h3>${label}</h3>
         ${platos.length ? `<span class="tabular small muted">${num(slot.total.kcal)} kcal</span>` : ''}</div>
         <span class="grow"></span>
-        <button type="button" class="btn btn-ghost btn-sm dp-doble" data-act="doble" data-dia="${selectedDia}" data-franja="${f.key}" title="Añadir primero y segundo para lo que falta" aria-label="1.º y 2.º en ${f.label}">${icon('copy-plus', 'icon-sm')}<span class="hide-mobile">1.º y 2.º</span></button>
-        ${platos.length ? pinBtn(slot, f.label, d.full.toLowerCase()) : ''}
-        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="templates" data-dia="${selectedDia}" data-franja="${f.key}" aria-label="Aplicar una plantilla a ${f.label}" title="Plantillas" aria-haspopup="menu">${icon('layout-template', 'icon-sm')}</button>
-        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="add" data-dia="${selectedDia}" data-franja="${f.key}" aria-label="Añadir plato a ${f.label}">${icon('plus', 'icon-sm')}</button>
-        ${platos.length ? '' : `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="franja-off" data-dia="${selectedDia}" data-franja="${f.key}" aria-label="Quitar ${f.label} este día" title="Quitar esta comida este día">${icon('calendar-off', 'icon-sm')}</button>`}
+        <button type="button" class="btn btn-ghost btn-sm dp-doble" data-act="doble" ${en} title="Añadir primero y segundo para lo que falta" aria-label="1.º y 2.º en ${label}">${icon('copy-plus', 'icon-sm')}<span class="hide-mobile">1.º y 2.º</span></button>
+        ${platos.length ? pinBtn(slot, f.label, cuando) : ''}
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="add" ${en} aria-label="Añadir plato a ${label}" title="Añadir plato">${icon('plus', 'icon-sm')}</button>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="cell-menu" ${en} aria-label="Opciones de ${label}" title="Opciones" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button>
       </header>
-      ${platos.length ? `<ul class="dp-platos">${platos.map(p => `<li class="dp-plato">
+      ${platos.length ? `<ul class="dp-platos" data-platos>${platos.map(p => `<li class="dp-plato" ${platoLi(p)}>
         ${thumbHtml({ image_url: p.image_url, franja: f.key }, 'thumb-sm')}
-        <div class="grow"><button type="button" class="dp-plato-name" data-act="recipe" ${platoCtx(p)}>${escapeHtml(p.nombre)}</button>${p.cocinado ? `<span class="tag tag-done">${icon('chef-hat', 'icon-sm')}Cocinado</span>` : ''}
-          <span class="tiny muted tabular">${p.sin_datos ? 'Solo el nombre: con ingredientes contará kcal' : `${num(p.macros.kcal)} kcal · P ${num(p.macros.proteinas)} · H ${num(p.macros.carbohidratos)} · G ${num(p.macros.grasas)}`}</span>
-          <label class="rol-field"><span class="sr-only">Papel de ${escapeHtml(p.nombre)}</span><select class="select input-sm rol-select" data-plan="${p.plan_id}" data-item="${p.item_id ?? ''}">
-            <option value="">Sin papel</option>${ROLES.map(([k, l]) => `<option value="${k}" ${p.rol === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <div class="grow"><a class="dp-plato-name" href="?plato=${p.meal_id}" data-act="recipe" ${platoCtx(p)}>${escapeHtml(p.nombre)}</a>${p.cocinado ? `<span class="tag tag-done">${icon('chef-hat', 'icon-sm')}Cocinado</span>` : ''}
+          <span class="tiny muted tabular">${p.sin_datos ? 'Solo el nombre: con ingredientes contará kcal' : `${num(p.macros.kcal)} kcal · P ${num(p.macros.proteinas)} · H ${num(p.macros.carbohidratos)} · G ${num(p.macros.grasas)}`}</span></div>
+        <label class="rol-field"><span class="sr-only">Papel de ${escapeHtml(p.nombre)}</span><select class="select input-sm rol-select" data-plan="${p.plan_id}" data-item="${p.item_id ?? ''}">
+          <option value="">Sin papel</option>${ROLES.map(([k, l]) => `<option value="${k}" ${p.rol === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         ${p.sin_datos ? '' : `<label class="grams-input"><span class="sr-only">Gramos de ${escapeHtml(p.nombre)}</span>
           <input type="number" class="input input-sm tabular" min="1" max="3000" step="5" value="${p.gramos}" data-kind="${p.kind}" data-plan="${p.plan_id}" data-item="${p.item_id ?? ''}" title="Ración estándar: ${p.gramos_estandar} g"><span>g</span></label>`}
         ${removeBtn(p)}
       </li>`).join('')}</ul>`
-        : `<button type="button" class="dp-empty" data-act="add" data-dia="${selectedDia}" data-franja="${f.key}">${icon('plus', 'icon-sm')}Añadir plato</button>`}
+        : `<button type="button" class="dp-empty" data-act="add" ${en}>${icon('plus', 'icon-sm')}Añadir plato</button>`}
     </section>`;
   }).join('');
 
-  $('dayPanel').innerHTML = `
-    <div class="panel-header"><h2>${d.full} <span class="muted tabular" style="font-weight:500">${fecha.getDate()}</span></h2></div>
-    <div class="panel-body stack">
-      <p class="dp-summary">${resumen}</p>
-      <div class="meters">${MACROS.map(m => meterRow(m, dia.total[m.key], obj[m.key])).join('')}</div>
-      <div class="dp-comidas">${comidas}</div>
-      ${quitadas.length ? `<p class="dp-off small muted">${icon('calendar-off', 'icon-sm')}<span>Sin ${quitadas.map(f => f.label.toLowerCase()).join(' ni ')} este día.</span>
-        ${quitadas.map(f => `<button type="button" class="btn btn-ghost btn-sm" data-act="franja-on" data-dia="${selectedDia}" data-franja="${f.key}">Poner ${escapeHtml(f.label.toLowerCase())}</button>`).join('')}</p>` : ''}
-      <section class="dp-suggest" id="suggestBox" aria-label="Sugerencias"></section>
+  const fecha = `<span class="muted tabular">${fechaDe(selectedDia).getDate()} ${mesCorto(fechaDe(selectedDia))}</span>`;
+  const datos = `<div class="dp-datos">
+        <p class="dp-summary">${resumen}</p>
+        <div class="meters">${MACROS.map(m => meterRow(m, dia.total[m.key], obj[m.key])).join('')}</div>
+        <section class="dp-suggest" id="suggestBox" aria-label="Sugerencias"></section>
+      </div>`;
+  const quitar = quitadas.length ? `<p class="dp-off small muted">${icon('calendar-off', 'icon-sm')}<span>Sin ${quitadas.map(f => escapeHtml(f.label.toLowerCase())).join(' ni ')} este día.</span>
+          ${quitadas.map(f => `<button type="button" class="btn btn-ghost btn-sm" data-act="franja-on" data-dia="${selectedDia}" data-franja="${f.key}">Poner ${escapeHtml(f.label.toLowerCase())}</button>`).join('')}</p>` : '';
+  // Al lado de la semana se parte en dos: cómo va el día a la derecha y sus comidas, en columnas, bajo la tabla
+  $('dayPanel').innerHTML = planVista === 'semana'
+    ? `<section class="panel dp-lado" aria-labelledby="dpLadoTitle">
+        <div class="panel-header"><h2 id="dpLadoTitle">${icon('calendar', 'icon-sm')}${d.full} ${fecha}</h2></div>
+        <div class="panel-body">${datos}
+          ${$('weekEmpty').hidden ? `<section class="dp-semana" aria-labelledby="dpSemanaTitle"><h3 id="dpSemanaTitle">${icon('gauge', 'icon-sm')}La semana frente a tu objetivo</h3>${semanaHtml()}</section>` : ''}</div>
+      </section>
+      <section class="panel dp-abajo" aria-labelledby="dpAbajoTitle">
+        <h2 class="sr-only" id="dpAbajoTitle">Comidas del ${cuando}</h2>
+        <div class="dp-comidas">${comidas}</div>${quitar}
+      </section>`
+    : `<div class="panel-header"><h2>${icon('calendar', 'icon-sm')}${d.full} ${fecha}</h2></div>
+    <div class="panel-body dp-cuerpo">${datos}
+      <div class="dp-comidas">${comidas}${quitar}</div>
     </div>`;
   $('dayPanel').querySelectorAll('.grams-input input').forEach(inp => inp.addEventListener('change', () =>
     setGramos(inp.dataset.kind, parseInt(inp.dataset.plan, 10), inp.dataset.item ? parseInt(inp.dataset.item, 10) : null, inp.value)));
@@ -551,12 +712,13 @@ async function loadSuggestions() {
   const dia = planState.dias[selectedDia];
   const vacia = franjasActivas().find(f => !(dia.comidas[f.key]?.platos?.length));
   if (dia.restante.kcal < 80) { box.innerHTML = ''; return; }
+  const para = selectedDia;
   box.innerHTML = `<h3 class="dp-suggest-title">${icon('sparkles', 'icon-sm')}Encaja con lo que falta</h3>${skeletonRows(3)}`;
   let s;
   try {
     s = await api(`${API}/weekly-plan/${semana()}/sugerencias?dia=${selectedDia}${vacia ? '&franja=' + vacia.key : ''}&n=4`, { quiet: true });
   } catch { box.innerHTML = ''; return; }
-  if (!document.body.contains(box)) return;
+  if (!document.body.contains(box) || para !== selectedDia) return;
   const franja = s.franja || 'comida';
   box.innerHTML = `<h3 class="dp-suggest-title">${icon('sparkles', 'icon-sm')}${vacia ? `Para ${({ desayuno: 'el desayuno', comida: 'la comida', merienda: 'la merienda', cena: 'la cena' })[franja] || `«${FRANJA_LABEL[franja] || franja}»`}` : 'Para completar el día'}
       <span class="tiny muted tabular">· hueco ${num(s.hueco.kcal)} kcal</span></h3>
@@ -564,7 +726,7 @@ async function loadSuggestions() {
       <span class="row-main"><span class="row-title">${escapeHtml(p.nombre)}</span>
         <span class="row-sub tabular">${p.gramos} g · ${num(p.aporte.kcal)} kcal · P ${num(p.aporte.proteinas)} g</span></span>
       <button type="button" class="btn btn-tinted btn-sm" data-act="suggest-add" data-meal="${p.id}" data-gramos="${p.gramos}" data-franja="${vacia ? vacia.key : (p.franja || franja)}" aria-label="Añadir ${escapeHtml(p.nombre)}">${icon('plus', 'icon-sm')}</button></li>`).join('')}</ul>` : ''}
-    ${s.ingredientes.length ? `<p class="tiny muted" style="margin-top:var(--sp-3)">O un extra rico en ${{ proteinas: 'proteína', carbohidratos: 'hidratos', grasas: 'grasa' }[s.ingredientes[0].macro]}:</p>
+    ${s.ingredientes.length ? `<p class="tiny muted dp-extra">O un extra rico en ${{ proteinas: 'proteína', carbohidratos: 'hidratos', grasas: 'grasa' }[s.ingredientes[0].macro]}:</p>
       <div class="chips">${s.ingredientes.map(i => `<span class="tag">${escapeHtml(i.nombre)} · ${i.gramos} g</span>`).join('')}</div>` : ''}`;
 }
 
@@ -574,12 +736,16 @@ async function addSuggestion(mealId, gramos, franja) {
   loadPlan();
 }
 
-function renderWeekSummary() {
+function semanaHtml() {
   const s = planState;
-  const sub = s.dias_planificados ? `${s.dias_planificados} de 7 días planificados · media ${num(s.media_diaria.kcal)} kcal/día` : 'Sin días planificados';
-  $('weekSummarySub').textContent = sub;
-  $('weekSummary').innerHTML = `<div class="meters">${MACROS.slice(0, 4).map(m => meterRow(m, s.semana_total[m.key], s.objetivo_semana[m.key])).join('')}</div>`
+  return `<div class="meters">${MACROS.slice(0, 4).map(m => meterRow(m, s.semana_total[m.key], s.objetivo_semana[m.key])).join('')}</div>`
     + (s.consejo ? `<p class="week-tip tiny">${icon('lightbulb', 'icon-sm')}<span>${escapeHtml(s.consejo)}</span></p>` : '');
+}
+// Con el día al lado de la semana, el resumen va en su columna (renderDayPanel)
+function renderWeekSummary() {
+  const enDia = planVista === 'semana' && diaAlLado.matches;
+  $('weekSummary').innerHTML = enDia ? '' : semanaHtml();
+  $('weekSummary').closest('.week-summary').hidden = enDia || !$('weekEmpty').hidden;
 }
 
 /* ---------- Elegir plato ---------- */
@@ -640,6 +806,7 @@ async function loadMeals() {
     return;
   }
   renderMeals();
+  paintSub();
 }
 document.querySelectorAll('#franjaChips [data-franja]').forEach(c => c.addEventListener('click', () => {
   mealFranjaFilter = c.dataset.franja;
@@ -648,32 +815,80 @@ document.querySelectorAll('#franjaChips [data-franja]').forEach(c => c.addEventL
 }));
 $('mealSearch').addEventListener('input', renderMeals);
 
+// Orden y vista de los platos: van con la persona (Prefs), no con el aparato
+const MEAL_ORDEN = [
+  ['', 'Como se añadieron', 'Ordenar', null],
+  ['nombre', 'Por nombre', 'Nombre', (a, b) => a.nombre.localeCompare(b.nombre, 'es')],
+  ['kcal', 'Menos kcal primero', 'Menos kcal', (a, b) => a.kcal_total - b.kcal_total],
+  ['proteina', 'Más proteína primero', 'Más proteína', (a, b) => (b.macros_racion?.proteinas || 0) - (a.macros_racion?.proteinas || 0)],
+  ['tiempo', 'Los más rápidos primero', 'Más rápidos', (a, b) => (a.tiempo_preparacion_min || 1e9) - (b.tiempo_preparacion_min || 1e9)],
+  ['nuevos', 'Los últimos que añadiste', 'Últimos', (a, b) => (b.created_at || 0) - (a.created_at || 0) || b.id - a.id],
+];
+const mealOrden = () => MEAL_ORDEN.find(([k]) => k === Prefs.get('comidas.orden', '')) || MEAL_ORDEN[0];
+const mealVista = () => (Prefs.get('comidas.platos-vista', 'cuadricula') === 'lista' ? 'lista' : 'cuadricula');
+function setMealVista(v) { Prefs.set('comidas.platos-vista', v); renderMeals(); }
+document.querySelectorAll('[data-meal-vista]').forEach(b => b.addEventListener('click', () => setMealVista(b.dataset.mealVista)));
+$('mealSort').addEventListener('click', () => openMenu($('mealSort'), MEAL_ORDEN.map(([k, label]) => ({
+  label, checked: k === mealOrden()[0], onClick: () => { Prefs.set('comidas.orden', k); renderMeals(); } }))));
+
 function renderMeals() {
+  const vista = mealVista(), [, , corto, cmp] = mealOrden();
+  document.querySelectorAll('[data-meal-vista]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mealVista === vista)));
+  $('mealSortLabel').textContent = corto;
+  $('mealsGrid').classList.toggle('is-lista', vista === 'lista');
   const q = normalize($('mealSearch').value);
-  const items = allMeals.filter(m => (!mealFranjaFilter || m.franja === mealFranjaFilter) &&
+  const items = allMeals.filter(m => (!mealFranjaFilter || (mealFranjaFilter === 'fav' ? m.favorito : m.franja === mealFranjaFilter)) &&
     (!q || normalize(m.nombre + ' ' + (m.tags || '')).includes(q)));
+  if (cmp) items.sort(cmp);
   if (!items.length) {
-    $('mealsGrid').innerHTML = allMeals.length
-      ? emptyState({ iconName: 'search', title: 'Sin resultados', text: 'Prueba con otra búsqueda o franja.' })
-      : emptyState({ iconName: 'utensils-crossed', title: 'Aún no hay platos', text: 'Crea tu primer plato con sus ingredientes y los macros se calcularán solos.', actionLabel: 'Nuevo plato', action: 'meal' });
-    $('mealsGrid').querySelector('[data-empty-action]')?.addEventListener('click', () => openMealForm());
+    $('mealsGrid').innerHTML = !allMeals.length
+      ? emptyState({ iconName: 'utensils-crossed', title: 'Aún no hay platos', text: 'Crea tu primer plato con sus ingredientes y los macros se calcularán solos.', actionLabel: 'Nuevo plato', action: 'meal' })
+      : mealFranjaFilter === 'fav' && !q ? emptyState({ iconName: 'star', title: 'Sin favoritos', text: 'Márcalos desde el menú «…» de cada plato: salen los primeros al añadirlos al plan.' })
+        : emptyState({ iconName: 'search', title: 'Sin resultados', text: 'Prueba con otra búsqueda o franja.' });
+    $('mealsGrid').querySelector('[data-empty-action]')?.addEventListener('click', openQuickMeal);
     return;
   }
   $('mealsGrid').innerHTML = items.map(m => {
     const r = m.macros_racion || {};
-    const off = !!m.fuera_generador;
-    return `<div class="meal-item${off ? ' is-off' : ''}"><button type="button" class="meal-card" data-meal="${m.id}">
+    const off = !!m.fuera_generador, sinDatos = !m.n_ingredientes;
+    return `<div class="meal-item${off ? ' is-off' : ''}" data-meal-item="${m.id}"><button type="button" class="meal-card" data-meal="${m.id}">
       ${thumbHtml(m, 'meal-card-thumb')}
       <span class="meal-card-body">
-        <span class="meal-card-franja tiny">${FRANJA_LABEL[m.franja] || m.franja}${m.tiempo_preparacion_min ? ` · ${m.tiempo_preparacion_min} min` : ''}</span>
+        <span class="meal-card-franja tiny">${m.favorito ? `${icon('star', 'icon-sm meal-fav')}<span class="sr-only">Favorito · </span>` : ''}${escapeHtml(FRANJA_LABEL[m.franja] || m.franja)}${m.tiempo_preparacion_min ? ` · ${m.tiempo_preparacion_min} min` : ''}</span>
         <span class="meal-card-name">${escapeHtml(m.nombre)}</span>
-        <span class="meal-card-macros tabular"><b>${num(m.kcal_total)}</b> kcal · ${Math.round(m.gramos_recomendados)} g</span>
+        <span class="meal-card-macros tabular">${sinDatos ? 'Solo el nombre: faltan sus ingredientes' : `<b>${num(m.kcal_total)}</b> kcal · ${Math.round(m.gramos_recomendados)} g`}</span>
         ${off ? `<span class="gen-off-badge">${icon('ban', 'icon-sm')}Fuera del generador</span>`
-    : `<span class="macro-pills tabular"><span>P ${num(r.proteinas)}</span><span>H ${num(r.carbohidratos)}</span><span>G ${num(r.grasas)}</span></span>`}
-      </span></button>${genToggleHtml(m)}</div>`;
+    : sinDatos ? '' : `<span class="macro-pills tabular"><span>P ${num(r.proteinas)}</span><span>H ${num(r.carbohidratos)}</span><span>G ${num(r.grasas)}</span></span>`}
+      </span></button><div class="meal-acc">${genToggleHtml(m)}
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-meal-menu="${m.id}" aria-label="Acciones de ${escapeHtml(m.nombre)}" title="Acciones" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button></div></div>`;
   }).join('');
-  $('mealsGrid').querySelectorAll('[data-meal]').forEach(b => b.addEventListener('click', () => openRecipe(parseInt(b.dataset.meal, 10))));
-  $('mealsGrid').querySelectorAll('[data-gen]').forEach(b => b.addEventListener('click', () => toggleMealGenerator(Number(b.dataset.gen))));
+}
+const mealDe = (id) => allMeals.find(x => x.id === Number(id));
+$('mealsGrid').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-gen], [data-meal-menu], [data-meal]');
+  if (!b) return;
+  if (b.dataset.gen) toggleMealGenerator(Number(b.dataset.gen));
+  else if (b.dataset.mealMenu) openMenu(b, menuDeCatalogo(mealDe(b.dataset.mealMenu)));
+  else openRecipe(Number(b.dataset.meal));
+});
+$('mealsGrid').addEventListener('contextmenu', (e) => {
+  const it = e.target.closest('[data-meal-item]');
+  if (!it || e.shiftKey) return;
+  e.preventDefault();
+  openMenu(it.querySelector('[data-meal-menu]'), menuDeCatalogo(mealDe(it.dataset.mealItem)));
+});
+function menuDeCatalogo(m) {
+  return [
+    { label: 'Añadir al plan…', icon: 'calendar-plus', onClick: () => ponerEnPlan(m) },
+    { label: 'Añadir a la compra', icon: 'shopping-cart', onClick: () => addPlatosToShopping([{ meal_id: m.id }]) },
+    { label: 'Cocinar', icon: 'chef-hat', onClick: () => openCook(m.id) },
+    { separator: true },
+    { label: m.favorito ? 'Quitar de favoritos' : 'Marcar como favorito', icon: m.favorito ? 'star-off' : 'star', onClick: () => toggleMealFavorite(m.id) },
+    { label: m.fuera_generador ? 'Volver a usar en el generador' : 'Sacar del generador', icon: m.fuera_generador ? 'wand-sparkles' : 'ban', onClick: () => toggleMealGenerator(m.id) },
+    { label: m.n_ingredientes ? 'Editar' : 'Completar con sus ingredientes', icon: 'pencil', onClick: () => openMealForm(m.id) },
+    { separator: true },
+    { label: 'Eliminar', icon: 'trash-2', danger: true, onClick: () => deleteMeal(m.id) },
+  ];
 }
 
 /* ---------- Fuera del generador: el generador semanal, «Sustituir», el plato doble y las sugerencias no lo eligen;
@@ -690,6 +905,7 @@ async function toggleMealGenerator(mealId) {
   await api(`${API}/meals/${mealId}/generador`, { method: 'PATCH', body: { fuera } });
   m.fuera_generador = fuera ? 1 : 0;
   renderMeals();
+  paintSub();
   document.querySelector(`#mealsGrid [data-gen="${mealId}"]`)?.focus();
   toast(fuera ? `«${m.nombre}» ya no lo elegirá el generador (a mano sí)` : `«${m.nombre}» vuelve al generador`, {
     action: { label: 'Deshacer', onClick: () => toggleMealGenerator(mealId) },
@@ -699,23 +915,32 @@ async function toggleMealGenerator(mealId) {
 async function openRecipe(mealId, ctx = null) {
   $('recipeBody').innerHTML = `<span class="skeleton skeleton-title"></span>${skeletonRows(5)}`;
   openModal('recipeModal');
-  const m = await api(`${API}/meals/${mealId}`);
+  let m;
+  try { m = await api(`${API}/meals/${mealId}`); } catch { closeModal('recipeModal'); return; }
   $('recipeTitle').textContent = m.nombre;
   const n = m.nutricion_total, d = m.nutricion_por_100g;
   $('recipeBody').innerHTML = `
     <p class="small muted">${FRANJA_LABEL[m.franja] || ''} · ${Math.round(m.gramos_recomendados)} g por ración${m.es_racion_unica ? ' (receta entera)' : ` de ${Math.round(m.gramos_totales_receta)} g de receta`}${m.tiempo_preparacion_min ? ` · ${m.tiempo_preparacion_min} min` : ''}</p>
     ${!m.kcal_check.ok ? `<p class="atwater warn">${icon('triangle-alert', 'icon-sm')}Las kcal de la receta (${num(m.kcal_check.kcal)}) no cuadran con sus macros (${num(m.kcal_check.esperadas)}). Revisa los ingredientes marcados.</p>` : ''}
-    <div class="macro-tiles tabular">
+    ${m.ingredientes.length ? '' : `<p class="notice">${icon('info')}<span class="grow">Solo tiene el nombre. Con sus ingredientes contará kcal y podrá proponerse solo.</span></p>`}
+    <div class="macro-tiles tabular"${m.ingredientes.length ? '' : ' hidden'}>
       ${['kcal', 'proteinas', 'carbohidratos', 'grasas'].map(k => `<div class="macro-tile"><b>${num(n[k])}${k === 'kcal' ? '' : ' g'}</b>
         <span>${{ kcal: 'kcal', proteinas: 'Proteína', carbohidratos: 'Hidratos', grasas: 'Grasa' }[k]}</span>
         <small>${num(d[k])}${k === 'kcal' ? '' : ' g'} / 100 g</small></div>`).join('')}
     </div>
-    <h3 class="recipe-h">Ingredientes de la receta</h3>
-    <ul class="list ing-list">${m.ingredientes.map(i => `<li class="list-row">
+    <h3 class="recipe-h"${m.ingredientes.length ? '' : ' hidden'}>Ingredientes de la receta</h3>
+    <ul class="list ing-list"${m.ingredientes.length ? '' : ' hidden'}>${m.ingredientes.map(i => `<li class="list-row">
       <span class="row-main"><span class="row-title">${escapeHtml(i.nombre)}${!i.kcal_check.ok ? ` <span class="warn-dot" title="Sus kcal no cuadran con los macros">${icon('triangle-alert', 'icon-sm')}</span>` : ''}</span>
         <span class="row-sub tabular">${num(i.aporte.kcal)} kcal · P ${num(i.aporte.proteinas, 1)} · H ${num(i.aporte.carbohidratos, 1)} · G ${num(i.aporte.grasas, 1)}</span></span>
       <span class="row-trail tabular">${i.unidades ? `${num(i.unidades, 1)} ${escapeHtml(i.unidad_nombre || 'ud.')} · ` : ''}${num(i.gramos)} g</span></li>`).join('')}</ul>
     ${m.instrucciones.length ? `<h3 class="recipe-h">Pasos</h3><ol class="steps">${m.instrucciones.map(p => `<li><label class="row"><input type="checkbox" class="checkbox"><span>${escapeHtml(p)}</span></label></li>`).join('')}</ol>` : ''}`;
+  // Desde el plan, ese plato se mueve o se copia; desde el catálogo, se añade
+  $('recipePlanBtn').querySelector('span').textContent = ctx?.plan_id ? 'Mover o copiar…' : 'Al plan…';
+  $('recipePlanBtn').onclick = () => {
+    closeModal('recipeModal');
+    const p = ctx?.plan_id ? platoDelPlan(ctx.plan_id, ctx.item_id) : null;
+    if (p) moverConDialogo(p); else ponerEnPlan(m);
+  };
   $('recipeEditBtn').onclick = () => { closeModal('recipeModal'); openMealForm(mealId); };
   $('recipeCookBtn').querySelector('span').textContent = ctx?.gramos ? `Cocinar ${num(ctx.gramos)} g` : 'Cocinar';
   $('recipeCookBtn').onclick = () => { closeModal('recipeModal'); openCook(mealId, ctx); };
@@ -936,16 +1161,16 @@ $('mealForm').addEventListener('submit', async (e) => {
   await loadMeals();
   loadPlan();
 });
-$('mealDeleteBtn').addEventListener('click', async () => {
-  const id = $('mealEditingId').value;
+$('mealDeleteBtn').addEventListener('click', () => deleteMeal($('mealEditingId').value));
+async function deleteMeal(id) {
   const ok = await uiConfirm('¿Eliminar este plato?', 'Irá a la papelera durante 30 días y saldrá de los planes donde aparezca; si lo restauras, vuelve a ellos.', { confirmLabel: 'Eliminar', danger: true });
   if (!ok) return;
   const res = await api(`${API}/meals/${id}`, { method: 'DELETE' });
-  closeModal('mealFormModal');
+  if ($('mealFormModal').open) closeModal('mealFormModal');
   undoToast('Plato en la papelera', res, async () => { await loadMeals(); loadPlan(); });
   await loadMeals();
   loadPlan();
-});
+}
 
 /* =====================================================================
    P-10 · MODO COCINA: un paso por pantalla, ingredientes de ese paso para tu ración, temporizadores, pantalla encendida
@@ -1127,18 +1352,28 @@ async function loadIngredients() {
     allIngredients = (await api(`${API}/ingredients`, { quiet: true })).ingredients;
   } catch { return; }
   $('ingredientOptions').innerHTML = allIngredients.map(i => `<option value="${escapeHtml(i.nombre)}">`).join('');
-  const cats = [...new Set(allIngredients.map(i => i.categoria))].sort();
-  $('ingCatChips').innerHTML = `<button type="button" class="chip" data-cat="" aria-pressed="${!ingCatFilter}">Todas</button>` +
-    cats.map(c => `<button type="button" class="chip" data-cat="${escapeHtml(c)}" aria-pressed="${c === ingCatFilter}">${escapeHtml(CAT_LABELS[c] || c)}</button>`).join('');
-  $('ingCatChips').querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => {
-    ingCatFilter = b.dataset.cat;
-    $('ingCatChips').querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    renderIngredients();
-  }));
   $('ingCategoria').innerHTML = Object.entries(CAT_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   renderIngredients();
+  paintSub();
 }
 $('ingSearch').addEventListener('input', renderIngredients);
+$('ingCat').addEventListener('click', () => {
+  const cuantos = (c) => allIngredients.filter(i => !c || i.categoria === c).length;
+  const cats = [...new Set(allIngredients.map(i => i.categoria))].sort((a, b) => (CAT_LABELS[a] || a).localeCompare(CAT_LABELS[b] || b, 'es'));
+  openMenu($('ingCat'), ['', ...cats].map(c => ({ label: `${c ? CAT_LABELS[c] || c : 'Todas las categorías'} (${cuantos(c)})`, checked: c === ingCatFilter,
+    onClick: () => { ingCatFilter = c; $('ingCatLabel').textContent = c ? CAT_LABELS[c] || c : 'Todas las categorías'; renderIngredients(); } })));
+});
+const ING_COLS = [['nombre', 'Ingrediente', ''], ['categoria', 'Categoría', 'hide-mobile'], ['kcal_100g', 'kcal', 'num'], ['proteinas_100g', 'Prot.', 'num'],
+  ['carbohidratos_100g', 'Hidr.', 'num'], ['grasas_100g', 'Grasa', 'num'], ['gramos_por_unidad', 'g/ud.', 'num hide-mobile']];
+$('ingredientsTable').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-orden]');
+  if (!b) return;
+  const k = b.dataset.orden, texto = k === 'nombre' || k === 'categoria';
+  // Los nombres, de la A a la Z; las cifras, de más a menos; otra pulsación le da la vuelta
+  ingOrden = ingOrden.k === k ? { k, dir: -ingOrden.dir } : { k, dir: texto ? 1 : -1 };
+  renderIngredients();
+  $('ingredientsTable').querySelector(`[data-orden="${k}"]`)?.focus();
+});
 
 function renderIngredients() {
   const issues = allIngredients.filter(i => !i.kcal_check.ok);
@@ -1148,12 +1383,16 @@ function renderIngredients() {
   $('toggleIssues')?.addEventListener('click', () => { ingOnlyIssues = !ingOnlyIssues; renderIngredients(); });
   const q = normalize($('ingSearch').value);
   const items = allIngredients.filter(i => (!ingCatFilter || i.categoria === ingCatFilter) && (!q || normalize(i.nombre).includes(q)) && (!ingOnlyIssues || !i.kcal_check.ok));
+  if (ingOrden.k) {
+    const { k, dir } = ingOrden;
+    items.sort((a, b) => dir * (typeof a[k] === 'string' ? a[k].localeCompare(b[k], 'es') : (a[k] || 0) - (b[k] || 0)));
+  }
   if (!items.length) {
     $('ingredientsTable').innerHTML = emptyState({ iconName: 'search', title: allIngredients.length ? 'Sin resultados' : 'Aún no hay ingredientes', compact: true });
     return;
   }
   $('ingredientsTable').innerHTML = `<div class="table-wrap"><table class="table ing-table">
-    <thead><tr><th>Ingrediente</th><th class="hide-mobile">Categoría</th><th class="num">kcal</th><th class="num">Prot.</th><th class="num">Hidr.</th><th class="num">Grasa</th><th class="num hide-mobile">g/ud.</th><th><span class="sr-only">Acciones</span></th></tr></thead>
+    <thead><tr>${ING_COLS.map(([k, l, cls]) => { const on = ingOrden.k === k; return `<th class="${cls}"${on ? ` aria-sort="${ingOrden.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button type="button" class="th-btn" data-orden="${k}">${l}${on ? icon(ingOrden.dir > 0 ? 'chevron-up' : 'chevron-down', 'icon-sm') : ''}</button></th>`; }).join('')}<th><span class="sr-only">Acciones</span></th></tr></thead>
     <tbody>${items.map(i => `<tr>
       <td><button type="button" class="link-btn" data-edit-ing="${i.id}">${escapeHtml(i.nombre)}</button>
         ${!i.kcal_check.ok ? `<span class="warn-dot" title="Declaradas ${num(i.kcal_check.kcal)} kcal; por macros serían ${num(i.kcal_check.esperadas)}">${icon('triangle-alert', 'icon-sm')}</span>` : ''}</td>
@@ -1163,14 +1402,14 @@ function renderIngredients() {
       <td class="num hide-mobile">${i.gramos_por_unidad ? num(i.gramos_por_unidad) : '—'}</td>
       <td class="num"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-ing-menu="${i.id}" aria-label="Acciones de ${escapeHtml(i.nombre)}" aria-haspopup="menu">${icon('ellipsis', 'icon-sm')}</button></td>
     </tr>`).join('')}</tbody></table></div>
-    <p class="tiny subtle" style="margin-top:var(--sp-2)">${items.length} de ${allIngredients.length} · valores por 100 g</p>`;
+    <p class="tiny subtle ing-pie">${items.length} de ${allIngredients.length} · valores por 100 g</p>`;
   $('ingredientsTable').querySelectorAll('[data-edit-ing]').forEach(b => b.addEventListener('click', () => openIngredientForm(parseInt(b.dataset.editIng, 10))));
   $('ingredientsTable').querySelectorAll('[data-ing-cell]').forEach(b => b.addEventListener('click', () => editIngredientCell(b)));
   $('ingredientsTable').querySelectorAll('[data-ing-menu]').forEach(b => b.addEventListener('click', () => {
     const ing = allIngredients.find(x => x.id === parseInt(b.dataset.ingMenu, 10));
     openMenu(b, [
       { label: 'Editar', icon: 'pencil', onClick: () => openIngredientForm(ing.id) },
-      { label: 'Añadir a la compra', icon: 'shopping-cart', onClick: () => openAddShopping(ing.nombre) },
+      { label: 'Añadir a la compra', icon: 'shopping-cart', onClick: () => addIngredientToShopping(ing) },
       { label: ing.esencial ? 'Quitar de esenciales' : 'Marcar como esencial', icon: ing.esencial ? 'x' : 'bookmark-plus', onClick: () => toggleEsencial(ing) },
       { separator: true },
       { label: 'Eliminar', icon: 'trash-2', danger: true, onClick: () => deleteIngredient(ing) },
@@ -1254,49 +1493,95 @@ async function deleteIngredient(ing) {
    LISTA DE LA COMPRA
    ===================================================================== */
 const SOURCE_LABEL = { manual: 'Manual', planificador: 'Plan', mixto: 'Plan y manual', catalogo: 'Catálogo', esencial: 'Esencial' };
+// En el orden en que se recorre la tienda; lo que no es un ingrediente del catálogo, al final
+const SHOP_ORDEN = ['verdura', 'fruta', 'proteina', 'lacteo', 'legumbre', 'cereal', 'grasa', 'General'];
+const SHOP_GRUPO = { verdura: 'Verdura', fruta: 'Fruta', proteina: 'Carne, pescado y huevos', lacteo: 'Lácteos', legumbre: 'Legumbres', cereal: 'Cereales y pan', grasa: 'Aceites y frutos secos', General: 'Despensa', '': 'Otras cosas' };
 async function loadShoppingList() {
   let data;
   loadEsenciales();
-  try { data = await api(`${API}/shopping-list`, { quiet: true }); } catch { return; }
+  try { data = await api(`${API}/shopping-list`, { quiet: true }); } catch {
+    showState($('shopLists'), loadFailed('No se pudo cargar la lista'), loadShoppingList);
+    return;
+  }
   const pend = data.items.filter(i => !i.comprado), done = data.items.filter(i => i.comprado);
-  const etiqueta = data.items.length ? `${pend.length} por comprar · ${done.length} en el carro` : '';
-  if (window.Mov && etiqueta && $('shopCountLabel').textContent) Mov.roll($('shopCountLabel'), etiqueta); else $('shopCountLabel').textContent = etiqueta;
+  shopResumen = data.items.length ? `${num(pend.length)} por comprar · ${num(done.length)} en el carro` : 'Nada por comprar';
+  paintSub();
   if (!data.items.length) {
-    $('shopLists').innerHTML = emptyState({ iconName: 'shopping-cart', title: 'La lista está vacía', text: 'Genera la lista desde el plan de la semana o añade productos sueltos.', actionLabel: 'Desde el plan', action: 'plan' });
+    $('shopLists').innerHTML = emptyState({ iconName: 'shopping-cart', title: 'La lista está vacía', text: 'Escribe arriba lo que falta o trae los ingredientes del plan de la semana.', actionLabel: 'Desde el plan', action: 'plan' });
     $('shopLists').querySelector('[data-empty-action]')?.addEventListener('click', generateWeekShoppingList);
     return;
   }
-  const row = (i) => `<li class="list-row shop-row${i.comprado ? ' is-done' : ''}" data-id="${i.id}">
-    <label class="check-hit"><input type="checkbox" class="checkbox" data-shop-check="${i.id}" ${i.comprado ? 'checked' : ''} aria-label="${escapeHtml(i.ingredient_nombre || i.nombre_libre)}"></label>
-    <span class="row-main"><span class="row-title"><span class="shop-strike">${escapeHtml(i.ingredient_nombre || i.nombre_libre)}</span></span>
-      <span class="row-sub">${SOURCE_LABEL[i.source] || i.source}${i.gramos_por_unidad ? ` · ≈ ${num(i.cantidad_gramos / i.gramos_por_unidad, 1)} ${escapeHtml(i.unidad_nombre || 'ud.')}` : ''}${i.plan_semana ? ` · semana del ${new Date(i.plan_semana + 'T00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : ''}</span></span>
-    <label class="grams-input"><span class="sr-only">Cantidad</span><input type="number" class="input input-sm tabular" min="0" step="10" value="${Math.round(i.cantidad_gramos)}" data-shop-qty="${i.id}"><span>g</span></label>
-    <button type="button" class="btn btn-ghost btn-icon btn-sm" data-shop-del="${i.id}" aria-label="Quitar">${icon('x', 'icon-sm')}</button></li>`;
+  const row = (i) => {
+    const nombre = escapeHtml(i.ingredient_nombre || i.nombre_libre);
+    const sub = [SOURCE_LABEL[i.source] || i.source, i.gramos_por_unidad && i.cantidad_gramos ? `≈ ${num(i.cantidad_gramos / i.gramos_por_unidad, 1)} ${escapeHtml(i.unidad_nombre || 'ud.')}` : '',
+      i.plan_semana ? `semana del ${new Date(i.plan_semana + 'T00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : ''].filter(Boolean).join(' · ');
+    return `<li class="list-row shop-row${i.comprado ? ' is-done' : ''}" data-id="${i.id}">
+    <label class="check-hit"><input type="checkbox" class="checkbox" data-shop-check="${i.id}" ${i.comprado ? 'checked' : ''} aria-label="${nombre}"></label>
+    <span class="row-main"><span class="row-title"><span class="shop-strike">${nombre}</span></span><span class="row-sub">${sub}</span></span>
+    <label class="grams-input"><span class="sr-only">Cantidad de ${nombre}</span><input type="number" class="input input-sm tabular" min="0" step="10" value="${Math.round(i.cantidad_gramos) || ''}" placeholder="—" data-nativo data-shop-qty="${i.id}"><span>g</span></label>
+    <button type="button" class="btn btn-ghost btn-icon btn-sm" data-shop-del="${i.id}" aria-label="Quitar ${nombre}" title="Quitar">${icon('x', 'icon-sm')}</button></li>`;
+  };
+  const grupoDe = (i) => (i.ingredient_id ? (SHOP_ORDEN.includes(i.categoria) ? i.categoria : 'General') : '');
+  const grupos = [...SHOP_ORDEN, ''].map(g => [g, pend.filter(i => grupoDe(i) === g)]).filter(([, l]) => l.length);
   const pintar = () => {
     $('shopLists').innerHTML = `
-      <section><h3 class="shop-h">Por comprar <span class="badge tabular" data-roll="pend">${pend.length}</span></h3>
-        ${pend.length ? `<ul class="list">${pend.map(row).join('')}</ul>` : '<p class="small muted">Todo en el carro.</p>'}</section>
-      ${done.length ? `<section><h3 class="shop-h">En el carro <span class="badge tabular" data-roll="done">${done.length}</span></h3><ul class="list">${done.map(row).join('')}</ul></section>` : ''}`;
+      <section aria-labelledby="shopPend"><h2 class="shop-h" id="shopPend">Por comprar <span class="badge tabular" data-roll="pend">${pend.length}</span></h2>
+        ${!pend.length ? '<p class="small muted">Todo en el carro.</p>' : grupos.map(([g, l]) => `${grupos.length > 1 ? `<h3 class="shop-cat">${SHOP_GRUPO[g]}</h3>` : ''}<ul class="list">${l.map(row).join('')}</ul>`).join('')}</section>
+      ${done.length ? `<section aria-labelledby="shopDone"><h2 class="shop-h" id="shopDone">En el carro <span class="badge tabular" data-roll="done">${done.length}</span><span class="grow"></span>
+        <button type="button" class="btn btn-ghost btn-sm" data-shop-done>${icon('check-check', 'icon-sm')}Quitar los del carro</button></h2><ul class="list">${done.map(row).join('')}</ul></section>` : ''}`;
   };
   // Lo que se marca viaja al carro (y lo que se desmarca vuelve) desde su sitio; los contadores ruedan
   if (window.Mov) Mov.keepRoll($('shopLists'), '[data-roll]', 'data-roll', () => Mov.flipList($('shopLists'), '.shop-row', (el) => el.dataset.id, pintar));
   else pintar();
-  $('shopLists').querySelectorAll('[data-shop-check]').forEach(c => c.addEventListener('change', async () => {
+}
+$('shopLists').addEventListener('change', async (e) => {
+  const c = e.target.closest('[data-shop-check]'), q = e.target.closest('[data-shop-qty]');
+  if (c) {
     // Al marcar, la raya cruza el nombre y la cantidad se aparta antes de que la fila se vaya al carro
-    const li = c.closest('.shop-row');
-    li?.classList.toggle('is-checking', c.checked);
+    c.closest('.shop-row').classList.toggle('is-checking', c.checked);
     const espera = c.checked && window.Mov && !Mov.reduce() ? new Promise((r) => setTimeout(r, 420)) : null;
     await api(`${API}/shopping-list/${c.dataset.shopCheck}`, { method: 'PATCH', body: { comprado: c.checked } });
     await espera;
     loadShoppingList();
-  }));
-  $('shopLists').querySelectorAll('[data-shop-qty]').forEach(inp => inp.addEventListener('change', () =>
-    api(`${API}/shopping-list/${inp.dataset.shopQty}`, { method: 'PATCH', body: { cantidad_gramos: parseFloat(inp.value) || 0 } })));
-  $('shopLists').querySelectorAll('[data-shop-del]').forEach(b => b.addEventListener('click', async () => {
-    await api(`${API}/shopping-list/${b.dataset.shopDel}`, { method: 'DELETE' });
-    loadShoppingList();
-  }));
+  } else if (q) api(`${API}/shopping-list/${q.dataset.shopQty}`, { method: 'PATCH', body: { cantidad_gramos: parseFloat(q.value) || 0 } });
+});
+$('shopLists').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-shop-done]')) { clearDone(); return; }
+  const b = e.target.closest('[data-shop-del]');
+  if (!b) return;
+  const li = b.closest('.shop-row'), nombre = li.querySelector('.shop-strike').textContent;
+  const vecina = (li.nextElementSibling || li.previousElementSibling)?.dataset.id;
+  const r = await api(`${API}/shopping-list/${b.dataset.shopDel}`, { method: 'DELETE' });
+  undoToast(`${nombre} fuera de la lista`, r, loadShoppingList);
+  await loadShoppingList();
+  (vecina && $('shopLists').querySelector(`[data-shop-del="${vecina}"]`) || $('shopText')).focus({ preventScroll: true });
+});
+async function clearDone() {
+  const r = await api(`${API}/shopping-list/done`, { method: 'DELETE' });
+  if (r.deleted) undoToast(r.deleted === 1 ? 'Una cosa del carro, fuera' : `${r.deleted} cosas del carro, fuera`, r, loadShoppingList);
+  else toast('No hay nada en el carro', { type: 'info' });
+  loadShoppingList();
 }
+
+/* ---------- Añadir escribiendo: «leche 1 l, 6 huevos»; Intro añade y sigue en el campo ---------- */
+$('shopText').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('shopAdd').requestSubmit(); }
+});
+$('shopAdd').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const texto = $('shopText').value.trim();
+  if (!texto) { $('shopText').focus(); return; }
+  const r = await api(`${API}/shopping-list/rapido`, { method: 'POST', body: { texto } });
+  $('shopText').value = '';
+  $('shopText').focus();
+  toast(r.added === 1 ? `${r.items[0].nombre} a la lista` : `${r.added} cosas a la lista`);
+  loadShoppingList();
+});
+async function addIngredientToShopping(ing) {
+  await api(`${API}/shopping-list`, { method: 'POST', body: { ingredient_id: ing.id, cantidad_gramos: ing.esencial_gramos || ing.gramos_por_unidad || 0 } });
+  toast(`${ing.nombre} a la lista`, { action: { label: 'Ver', onClick: () => switchTab('compra') } });
+}
+
 async function generateWeekShoppingList() {
   const r = await api(`${API}/shopping-list/from-week/${semana()}`, { method: 'POST' });
   // Volver a pulsarlo no duplica: se rehace la parte de esa semana y se conserva lo añadido a mano
@@ -1308,7 +1593,7 @@ function openShopMenu(anchor) {
     { label: 'Exportar lista de la semana (.txt)', icon: 'download', onClick: () => { location.href = `${API}/shopping-list/export/${semana()}?formato=txt`; } },
     { label: 'Exportar lista de la semana (.csv)', icon: 'download', onClick: () => { location.href = `${API}/shopping-list/export/${semana()}?formato=csv`; } },
     { separator: true },
-    { label: 'Quitar lo que ya está en el carro', icon: 'check-check', onClick: async () => { await api(`${API}/shopping-list/done`, { method: 'DELETE' }); loadShoppingList(); } },
+    { label: 'Quitar lo que ya está en el carro', icon: 'check-check', onClick: clearDone },
     { label: 'Vaciar todo', icon: 'trash-2', danger: true, onClick: clearShoppingList },
   ]);
 }
@@ -1345,7 +1630,7 @@ function renderEsenciales() {
     list.innerHTML = `<ul class="es-edit">${esenciales.map(e => `<li>
       <span class="grow es-name">${escapeHtml(e.nombre)}</span>
       <label class="grams-input"><span class="sr-only">Cantidad habitual de ${escapeHtml(e.nombre)}</span>
-        <input type="number" class="input input-sm tabular" min="1" max="1000000" step="1" inputmode="numeric" value="${e.gramos ?? ''}" placeholder="—" data-es-qty="${e.ingredient_id}"><span>g</span></label>
+        <input type="number" class="input input-sm tabular" min="1" max="1000000" step="1" inputmode="numeric" value="${e.gramos ?? ''}" placeholder="—" data-nativo data-es-qty="${e.ingredient_id}"><span>g</span></label>
       <button type="button" class="btn btn-ghost btn-icon btn-sm" data-es-del="${e.ingredient_id}" aria-label="Quitar ${escapeHtml(e.nombre)} de esenciales">${icon('x', 'icon-sm')}</button></li>`).join('')}</ul>`;
     return;
   }
@@ -1414,21 +1699,6 @@ $('esForm').addEventListener('submit', async (ev) => {
   $('esName').focus();
 });
 
-function openAddShopping(name = '') {
-  $('shopForm').reset();
-  $('shopName').value = name;
-  openModal('shopModal', { focus: '#shopName' });
-}
-$('shopForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const nombre = $('shopName').value.trim();
-  const gramos = parseFloat($('shopQty').value) || 0;
-  const ing = ingredientByName(nombre);
-  await api(`${API}/shopping-list`, { method: 'POST', body: ing ? { ingredient_id: ing.id, cantidad_gramos: gramos } : { nombre_libre: nombre, cantidad_gramos: gramos } });
-  closeModal('shopModal');
-  toast('Añadido a la lista');
-  loadShoppingList();
-});
 async function addPlatosToShopping(platos) {
   for (const p of platos) await api(`${API}/shopping-list/from-meal/${p.meal_id}`, { method: 'POST' });
   toast('Ingredientes añadidos a la compra');
@@ -1485,7 +1755,7 @@ function renderGoals() {
   const pk = r.p * 4, gk = r.g * 9, ck = r.c * 4, tot = pk + gk + ck || 1;
   $('goalsResult').innerHTML = `
     <div class="goal-hero"><span class="goal-kcal tabular">${num(r.kcal)}</span><span class="muted">kcal al día</span></div>
-    <p class="small muted goal-formula tabular">TMB ${num(r.tmb)} (Mifflin-St Jeor) × ${$('pActividad').value} = ${num(r.tdee)} kcal de gasto · ${r.ajuste >= 0 ? '+' : ''}${num(r.ajuste)} %</p>
+    <p class="small muted goal-formula tabular">TMB ${num(r.tmb)} (Mifflin-St Jeor) × ${num($('pActividad').value, 3)} = ${num(r.tdee)} kcal de gasto · ${r.ajuste >= 0 ? '+' : ''}${num(r.ajuste)} %</p>
     <div class="split-bar" role="img" aria-label="Reparto de calorías: proteína ${Math.round(pk / tot * 100)} %, hidratos ${Math.round(ck / tot * 100)} %, grasa ${Math.round(gk / tot * 100)} %">
       <span class="sb-p" style="width:${pk / tot * 100}%"></span><span class="sb-c" style="width:${ck / tot * 100}%"></span><span class="sb-g" style="width:${gk / tot * 100}%"></span></div>
     <ul class="list goal-list">
@@ -1494,7 +1764,7 @@ function renderGoals() {
       <li class="list-row"><span class="legend-dot sb-g"></span><span class="row-main row-title">Grasa</span><span class="tabular"><b>${num(r.g)} g</b> <span class="muted">· ${Math.round(r.grasaPct)} %</span></span></li>
     </ul>
     ${r.cNeg ? `<p class="atwater warn">${icon('triangle-alert', 'icon-sm')}La proteína y la grasa ya superan las calorías: baja los g/kg o el % de grasa.</p>` : ''}
-    <p class="tiny subtle" style="margin-top:var(--sp-3)">Límites OMS: azúcares libres &lt; ${num(r.kcal * 0.1 / 4)} g · sal &lt; 5 g · fruta y verdura ≥ 400 g.</p>`;
+    <p class="tiny subtle goal-oms">Límites OMS: azúcares libres &lt; ${num(r.kcal * 0.1 / 4)} g · sal &lt; 5 g · fruta y verdura ≥ 400 g.</p>`;
 }
 $('profileForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1507,6 +1777,7 @@ $('profileForm').addEventListener('submit', async (e) => {
   await api(`${API}/profile`, { method: 'PATCH', body: payload });
   toast('Objetivos guardados');
   await loadProfile();
+  paintSub();
   loadPlan();
 });
 
@@ -1692,28 +1963,42 @@ $('btnAddFranja').addEventListener('click', async () => {
   loadPlan();
 });
 
-/* ---------- Arranque ---------- */
+/* ---------- Arranque ----------
+   La dirección manda (?vista=, ?semana=, ?dia=, ?plato=, ?escribir=1); si no dice nada, lo último de este aparato */
+Prefs.ready.then(() => { plannerMode = Prefs.get('comidas.principales', false) ? 2 : 4; if (planState) renderPlan(); renderMeals(); });
+document.addEventListener('prefs:changed', () => { plannerMode = Prefs.get('comidas.principales', false) ? 2 : 4; if (planState) renderPlan(); if (allMeals.length) renderMeals(); });
 (async function boot() {
-  try {
-    plannerMode = parseInt(localStorage.getItem('comidas_mode') || '4', 10) === 2 ? 2 : 4;
-    document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(parseInt(x.dataset.mode, 10) === plannerMode)));
-  } catch {}
-  let tab = 'plan';
-  try { tab = localStorage.getItem('comidas_tab') || 'plan'; } catch {}
-  switchTab(['plan', 'platos', 'compra', 'ingredientes', 'objetivos'].includes(tab) ? tab : 'plan');
-  await Promise.all([loadPlan(), loadMeals(), loadIngredients(), loadProfile().catch(profileFailed)]);
+  const q = new URLSearchParams(location.search), esFecha = (f) => /^\d{4}-\d{2}-\d{2}$/.test(f || '') && !Number.isNaN(+new Date(f + 'T12:00'));
+  plannerMode = Prefs.get('comidas.principales', false) ? 2 : 4;
+  planVista = local.get('comidas_vista', matchMedia('(max-width: 767px)').matches ? 'dia' : 'semana') === 'dia' ? 'dia' : 'semana';
+  const fecha = [q.get('dia'), q.get('semana')].find(esFecha);
+  if (fecha) {
+    const f = new Date(fecha + 'T12:00');
+    currentWeekMonday = getMonday(f);
+    selectedDia = DIAS[(f.getDay() + 6) % 7].key;
+    planVista = esFecha(q.get('dia')) ? 'dia' : 'semana';
+  }
+  const pedida = q.get('vista') || (fecha || q.has('escribir') ? 'plan' : q.has('plato') ? 'platos' : local.get('comidas_tab', 'plan'));
+  switchTab(TABS.includes(pedida) ? pedida : 'plan');
+  await Promise.all([loadPlan(), loadMeals(), loadIngredients(), loadProfile().then(paintSub).catch(profileFailed)]);
+  if (/^\d+$/.test(q.get('plato') || '')) openRecipe(Number(q.get('plato')));
+  else if (q.has('escribir')) openPlanTexto();
 })();
+// Lo que cambia en otra pestaña o en el móvil (al volver aquí): sin pisar lo que se esté escribiendo
+const ocupado = () => !!document.querySelector('dialog[open]') || !!document.activeElement?.matches('.page-body :is(input, textarea, select)');
+onDataChange(/^\/comidas\/api\/(weekly-plan|franjas|cocinados|plan)/, () => { if (!ocupado()) loadPlan(); });
+onDataChange(/^\/comidas\/api\/(shopping-list|esenciales)/, () => { if (currentTab === 'compra' && !ocupado()) loadShoppingList(); });
 
 // Sin perfil, Objetivos se oculta entero: el formulario vacío pisaría los datos al guardar y el resumen saldría
 // calculado con ceros. En su lugar, el aviso con «Reintentar».
 function profileFailed() {
-  const layout = document.querySelector('#tab-objetivos .goals-layout');
-  layout.hidden = true;
+  const partes = [$('profileForm'), $('goalsResult').closest('.panel')];
+  partes.forEach(p => { p.hidden = true; });
   let box = $('profileError');
-  if (!box) { layout.insertAdjacentHTML('beforebegin', '<div id="profileError" class="panel"></div>'); box = $('profileError'); }
+  if (!box) { $('profileForm').insertAdjacentHTML('beforebegin', '<div id="profileError" class="panel"></div>'); box = $('profileError'); }
   showState(box, loadFailed('No se pudieron cargar tus datos'), () => loadProfile().then(() => {
     box.remove();
-    layout.hidden = false;
+    partes.forEach(p => { p.hidden = false; });
   }).catch(profileFailed));
 }
 

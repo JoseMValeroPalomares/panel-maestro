@@ -213,14 +213,14 @@
         : emptyState({ iconName: c.icon, title: `Aún no hay ${c.many}`, text: 'Puedes importarlos desde un CSV o JSON.', compact: true });
     } else {
       empty.hidden = true;
-      body.innerHTML = state.view.map((r) => {
+      Mov.flipList(body, 'tr[data-id]', (el) => el.dataset.id, () => { body.innerHTML = state.view.map((r) => {
         const id = String(r[c.key]);
         const on = state.selected.has(id);
         return `<tr data-id="${escapeHtml(id)}" aria-selected="${on}">
           <td class="col-check"><span class="check-hit"><input type="checkbox" class="checkbox" data-row-check ${on ? 'checked' : ''} aria-label="Seleccionar ${escapeHtml(c.columns[0].sort(r))}"></span></td>
           ${c.columns.map((col) => `<td class="${colClass(col)}">${col.html(r)}${col.main && col.sub ? `<span class="m-sub">${escapeHtml(col.sub(r))}</span>` : ''}</td>`).join('')}
         </tr>`;
-      }).join('');
+      }).join(''); });
     }
     const shown = state.view.length, total = state.rows.length;
     $('countLine').textContent = shown === total ? plural(total, c.one, c.many) : `${nf.format(shown)} de ${plural(total, c.one, c.many)}`;

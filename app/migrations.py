@@ -1262,6 +1262,56 @@ def tiempo_auto_down(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE sesiones DROP COLUMN origen")
 
 
+_HERRAMIENTAS_SQL = """
+        CREATE TABLE IF NOT EXISTS hojas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre TEXT NOT NULL,
+            proyecto_id INTEGER,
+            datos TEXT NOT NULL DEFAULT '{}',
+            rev INTEGER NOT NULL DEFAULT 1,
+            orden REAL NOT NULL DEFAULT 0,
+            creada TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            cambiada TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_hojas_proyecto ON hojas(proyecto_id);
+        CREATE TABLE IF NOT EXISTS hoja_vinculos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL,
+            hoja_id INTEGER NOT NULL,
+            rango TEXT NOT NULL,
+            accion TEXT NOT NULL DEFAULT 'marcar',
+            valor TEXT,
+            previo TEXT,
+            aplicado INTEGER NOT NULL DEFAULT 0,
+            creado TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_hoja_vinculos_item ON hoja_vinculos(item_id);
+        CREATE INDEX IF NOT EXISTS idx_hoja_vinculos_hoja ON hoja_vinculos(hoja_id);
+        CREATE TABLE IF NOT EXISTS graficas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre TEXT NOT NULL,
+            datos TEXT NOT NULL DEFAULT '{}',
+            rev INTEGER NOT NULL DEFAULT 1,
+            orden REAL NOT NULL DEFAULT 0,
+            creada TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            cambiada TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        """
+
+
+def herramientas_up(conn: sqlite3.Connection) -> None:
+    """Solo crea: hojas de cálculo (sueltas en Herramientas o de un proyecto), vínculos tarea → celda y gráficas de
+    funciones. `datos` es JSON (app/hojas.py, app/graficas.py); `rev` sube en cada guardado (conflictos)."""
+    for stmt in _HERRAMIENTAS_SQL.split(";"):
+        if stmt.strip():
+            conn.execute(stmt)
+
+
+def herramientas_down(conn: sqlite3.Connection) -> None:
+    for t in ("graficas", "hoja_vinculos", "hojas"):
+        conn.execute(f"DROP TABLE IF EXISTS {t}")
+
+
 MIGRATIONS = [
     Migration(1, "inbox: un nivel de subelementos y tipo del padre", _inbox_one_level_up, _inbox_one_level_down),
     Migration(2, "baúl: orden manual (resources.sort_order)", resources_order_up, resources_order_down),
@@ -1350,4 +1400,10 @@ MIGRATIONS = [
         rutas_a_mano_down,
     ),
     Migration(38, "tiempo automático: sesiones contadas solas (sesiones.origen)", tiempo_auto_up, tiempo_auto_down),
+    Migration(
+        39,
+        "herramientas: hojas de cálculo, vínculos tarea → celda y gráficas (hojas, hoja_vinculos, graficas)",
+        herramientas_up,
+        herramientas_down,
+    ),
 ]

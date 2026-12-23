@@ -54,23 +54,22 @@ def test_1_subtarea_con_el_campo_vacio(browser, server, api, w):
 
 
 def test_1_plegados_persisten_en_el_servidor(browser, server, api):
-    _nuevo(api, "Algo en el Inbox")
+    # Tareas ya no tiene cabeceras de grupo: se pliegan las categorías (aquí, la de la nota «Plan E2E»)
+    plegar = '[data-il-fold="page:c:E2E"]'
     a = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
     pa = a.new_page()
     _tareas(pa, server)
-    pa.click("#tIdeas")  # Tareas enseña las ideas con su botón (se recuerda)
-    pa.click('[data-il-fold="page:g:ideas"]')
+    assert pa.get_attribute(plegar, "aria-expanded") == "true"
+    pa.click(plegar)
     pa.wait_for_timeout(700)  # se guarda en el servidor
     pa.reload()
-    pa.wait_for_selector(".il .il-group")
-    assert pa.get_attribute('[data-il-fold="page:g:ideas"]', "aria-expanded") == "false"
+    pa.wait_for_selector(plegar)
+    assert pa.get_attribute(plegar, "aria-expanded") == "false"
     # otro navegador (sin la caché de localStorage)
     b = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
     pb = b.new_page()
     _tareas(pb, server)
-    pb.wait_for_function(
-        "() => document.querySelector('[data-il-fold=\"page:g:ideas\"]').getAttribute('aria-expanded') === 'false'"
-    )
+    pb.wait_for_function(f"() => document.querySelector('{plegar}').getAttribute('aria-expanded') === 'false'")
     # árbol de la pestaña Notas
     pb.goto(server + "/")
     pb.wait_for_selector(".tree-row")
@@ -80,7 +79,7 @@ def test_1_plegados_persisten_en_el_servidor(browser, server, api):
     pc.goto(server + "/")
     pc.wait_for_selector(".tree-row")
     pc.wait_for_function("() => document.querySelector('.tree-row').getAttribute('aria-expanded') === 'false'")
-    pa.click('[data-il-fold="page:g:ideas"]')  # lo deja como estaba
+    pa.click(plegar)  # lo deja como estaba
     pb.locator(".tree-row").first.click()
     pb.wait_for_timeout(700)
     a.close()
@@ -314,8 +313,12 @@ def test_10_ctrl_k_encuentra_una_nota(page, server, api):
     assert page.locator(".palette-row[aria-selected=true]").inner_text().startswith("Plan E2E")
     page.keyboard.press("Enter")
     page.wait_for_url("**/?note=plan-e2e")
-    # acciones con su atajo visible
+    page.wait_for_function("() => activeNoteId === 'plan-e2e'")
+    # acciones con su atajo visible (fuera de la nota: en su editor, Ctrl+K enlaza otra nota)
+    page.goto(server + "/hoy")
+    page.wait_for_load_state("networkidle")
     page.keyboard.press("Control+k")
+    page.wait_for_selector("dialog.palette[open]")
     page.keyboard.type("calendario")
     row = page.locator(".palette-row", has_text="Ir a Calendario")
     row.wait_for()
@@ -373,7 +376,7 @@ def test_7_plato_doble_desde_la_interfaz(page, server, api):
     )
     page.goto(server + "/comidas/")
     page.wait_for_function("() => typeof planState !== 'undefined' && !!planState")
-    page.evaluate("switchTab('plan')")
+    page.evaluate("switchTab('plan'); setPlanVista('dia')")
     # Otros tests pueden haber dejado platos en ese día, y el generador elige entre todos los primeros y segundos:
     # se comprueba lo que añade el botón (un primero y un segundo), no qué platos son
     platos = "(planState.dias?.[selectedDia]?.comidas?.comida?.platos?.length || 0)"

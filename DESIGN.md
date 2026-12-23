@@ -271,7 +271,17 @@ modales 22 px; chips en píldora; azulejos 7 px (9 px el grande). Iconos Lucide 
   largos se parten y las acciones se adaptan al espacio disponible.
 - **Toast** con acción opcional («Deshacer» tras borrar en lote, 12 s). Es un HUD oscuro igual en todos los temas
   (`#313244`, filo `#45475a`) con texto claro fijo (`#e6e9f5`) y la acción en el acento aclarado con blanco: así se lee
-  también en los temas claros. Un error puede sonar (`sonido.js`, apagado de serie).
+  también en los temas claros. Con acción, una línea al pie dice cuánto queda para pulsarla y se para con el ratón o el
+  foco encima.
+- **Sonido** (`sonido.js`, guía `docs/sonido-y-efectos.md`): confirma un gesto o avisa, nunca adorna solo. Notas cortas y
+  bajas de una misma escala; lo importante suena siempre y los detalles (menús, botones, arrastrar) se apagan aparte y
+  nunca pisan a otro sonido. Encendido de serie, con timbre y volumen en Ajustes. Lo único continuo es el ambiente, que se
+  elige a mano y solo suena con el contador en marcha.
+- **Celebraciones** (`efectos.js`): chispas al completar (≤ 0,6 s, menos de 16) y confeti solo al llegar al 100 % por un
+  gesto. Es la única excepción a los ~600 ms (hasta 1,5 s): va en su lienzo, no quita el clic ni mueve nada de sitio, y se
+  puede apagar.
+- **Concentración** (`dialog.foco`): a pantalla completa, solo el reloj, el título, sus pasos y el ambiente; un velo quieto
+  del color de la fase.
 - **Movimiento** (regla, `docs/plan-animaciones.md`): responde a un gesto del usuario o a un cambio de datos, nunca es
   ambiental ni en bucle (nada que respire, brille o se repita solo). Lo que confirma o sigue a un gesto puede durar
   hasta ~600 ms y llevar muelle (`--spring` 8 %, `--spring-suave` 2 % para lo que viaja lejos, `--spring-bote` 20 % solo

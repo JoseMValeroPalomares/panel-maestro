@@ -48,11 +48,11 @@
     // Las barras muestran el reparto del saldo disponible. Una cuenta en negativo sigue en el total.
     const disponible = activas.reduce((suma, c) => suma + Math.max(0, c.saldo), 0);
     $('ecMoney').innerHTML = activas.length ? `
-      <p class="ec-total"><span class="ec-total-n tabular">${money(S.total)}</span><span class="small muted">en ${activas.length} cuenta${activas.length === 1 ? '' : 's'}</span></p>
+      <p class="ec-total"><span class="ec-total-n tabular" data-cifra="ec-total">${money(S.total)}</span><span class="small muted">en ${activas.length} cuenta${activas.length === 1 ? '' : 's'}</span></p>
       <ul class="hoy-list">${activas.map((c) => `<li class="hoy-row ec-row" data-account="${c.id}">
         <span class="ec-ico" aria-hidden="true">${icon(ACC_ICON[c.tipo] || 'wallet', 'icon-sm')}</span>
         <button type="button" class="hoy-title ec-link" data-edit-account="${c.id}">${esc(c.nombre)}</button>
-        <span class="tabular ec-amt${c.saldo < 0 ? ' is-neg' : ''}">${money(c.saldo)}</span>
+        <span class="tabular ec-amt${c.saldo < 0 ? ' is-neg' : ''}" data-cifra="ec-cuenta-${c.id}">${money(c.saldo)}</span>
         ${disponible ? `<span class="ec-reparto" aria-hidden="true"><span style="width:${100 * Math.max(0, c.saldo) / disponible}%"></span></span>` : ''}</li>`).join('')}</ul>
       ${S.me_deben || S.debo ? `<p class="tiny muted ec-note">Contando deudas: ${money(S.total + S.me_deben - S.debo)}</p>` : ''}`
       : `<p class="small muted">Añade dónde tienes el dinero (banco, efectivo, ahorro) con su saldo de hoy; después cada gasto e ingreso lo mueve.</p>
@@ -63,9 +63,9 @@
     const maxMes = Math.max(1, ...S.meses.map((x) => x.gastos));
     $('ecMonth').innerHTML = `
       <dl class="ec-kpis">
-        <div><dt class="tiny muted">Gastado</dt><dd class="tabular">${money(m.gastos)}</dd></div>
-        <div><dt class="tiny muted">Ingresado</dt><dd class="tabular">${money(m.ingresos)}</dd></div>
-        <div><dt class="tiny muted">Balance</dt><dd class="tabular ec-amt${m.balance < 0 ? ' is-neg' : ' is-pos'}">${firmado(m.balance)}</dd></div>
+        <div><dt class="tiny muted">Gastado</dt><dd class="tabular" data-cifra="ec-gastos">${money(m.gastos)}</dd></div>
+        <div><dt class="tiny muted">Ingresado</dt><dd class="tabular" data-cifra="ec-ingresos">${money(m.ingresos)}</dd></div>
+        <div><dt class="tiny muted">Balance</dt><dd class="tabular ec-amt${m.balance < 0 ? ' is-neg' : ' is-pos'}" data-cifra="ec-balance">${firmado(m.balance)}</dd></div>
       </dl>
       <h3 class="hoy-h3">Gasto de los últimos 6 meses</h3>
       ${S.meses.every((x) => !x.gastos) ? '<p class="small muted">Sin gastos en estos meses: el gráfico aparece al apuntar el primero.</p>' : `<div class="ec-months" role="group" aria-label="Gasto por mes">
@@ -96,7 +96,7 @@
         <button type="button" class="btn btn-ghost btn-sm" data-settle="${d.id}">${verbo}</button></li>`).join('')}</ul>`;
     const neto = S.me_deben - S.debo;
     $('ecDebts').innerHTML = S.deudas.length ? `
-      <p class="ec-total"><span class="small muted">Neto</span><span class="ec-amt tabular${neto < 0 ? ' is-neg' : ' is-pos'}">${firmado(neto)}</span></p>
+      <p class="ec-total"><span class="small muted">Neto</span><span class="ec-amt tabular${neto < 0 ? ' is-neg' : ' is-pos'}" data-cifra="ec-neto">${firmado(neto)}</span></p>
       ${meDeben.length ? `<h3 class="hoy-h3 ec-h3">Te deben <span class="tabular">${money(S.me_deben)}</span></h3>${debtList(meDeben, 'Cobrado')}` : ''}
       ${debo.length ? `<h3 class="hoy-h3 ec-h3">Debes <span class="tabular">${money(S.debo)}</span></h3>${debtList(debo, 'Pagado')}` : ''}`
       : '<p class="small muted">Nadie te debe nada y no debes nada. Apunta aquí lo que prestes o te presten.</p>';
@@ -142,7 +142,7 @@
     const cuenta = (id) => S.cuentas.find((c) => c.id === id)?.nombre;
     const byDay = {};
     list.forEach((x) => (byDay[x.fecha] ||= []).push(x));
-    $('ecMovs').innerHTML = Object.entries(byDay).map(([d, xs]) => {
+    Mov.flipList($('ecMovs'), '.ec-row', (el) => el.querySelector('[data-edit-mov]')?.dataset.editMov, () => { $('ecMovs').innerHTML = Object.entries(byDay).map(([d, xs]) => {
       const tot = xs.reduce((a, x) => a + (x.tipo === 'gasto' ? -x.importe : x.tipo === 'ingreso' ? x.importe : 0), 0);
       return `<section class="ec-day"><h3 class="ec-day-h"><span>${esc(cap(dayName(d)))}</span><span class="tabular muted">${tot ? `${tot > 0 ? '+' : ''}${money(tot)}` : ''}</span></h3>
         <ul class="hoy-list">${xs.map((x) => {
@@ -152,7 +152,7 @@
             <button type="button" class="hoy-title ec-link ec-mov" data-edit-mov="${x.id}"><span>${esc(x.concepto || x.categoria || (x.tipo === 'ingreso' ? 'Ingreso' : 'Gasto'))}${x.facturas ? `<span class="ec-clip" title="${x.facturas === 1 ? 'Tiene factura' : `${x.facturas} facturas`}">${icon('paperclip', 'icon-sm')}<span class="sr-only">, con factura</span></span>` : ''}</span><span class="tiny muted">${sub}</span></button>
             <span class="tabular ec-amt${x.tipo === 'ingreso' ? ' is-pos' : ''}">${sign}${money(x.importe)}</span></li>`;
         }).join('')}</ul></section>`;
-    }).join('');
+    }).join(''); });
   }
 
   /* ---------- Formularios ---------- */

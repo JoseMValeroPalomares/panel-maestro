@@ -21,6 +21,8 @@ uint16_t workMin();
 uint16_t breakMin();
 uint32_t remainingSec();
 uint32_t totalSec();
+float progress();            // 0…1 de la fase, con decimales (el anillo avanza sin saltos)
+uint32_t msToNextSecond();   // cuándo cambia la cifra (para repintar justo entonces)
 uint16_t streak();
 const char* motivation();
 // true una vez cuando termina una fase (para avisar aunque se esté en otra pantalla)

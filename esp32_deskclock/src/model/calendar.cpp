@@ -28,22 +28,31 @@ static void newUid(char* out) {
            (unsigned)((nowMs() + ++seq * 7919) & 0xFFFF));
 }
 
+// Por día y, dentro del día, primero los de todo el día y luego por hora
+static bool after(const Event& a, const Event& b) {
+  if (a.day != b.day) return a.day > b.day;
+  return (uint16_t)(a.start + 1) > (uint16_t)(b.start + 1);  // NO_TIME + 1 = 0
+}
+
 static void sortEvents() {
   for (int i = 1; i < n; i++) {
     Event key = events[i];
     int j = i - 1;
-    while (j >= 0 && events[j].day > key.day) { events[j + 1] = events[j]; j--; }
+    while (j >= 0 && after(events[j], key)) { events[j + 1] = events[j]; j--; }
     events[j + 1] = key;
   }
 }
 
-static bool fill(Event& e, const char* uid, const char* isoDate, const char* title, const char* type) {
+static bool fill(Event& e, const char* uid, const char* isoDate, const char* title, const char* type, const char* start = "",
+                 const char* end = "") {
   const int32_t day = isoToDays(isoDate);
   if (day == INT32_MIN || !title || !*title) return false;
   if (uid && *uid) copyStr(e.uid, uid, sizeof e.uid); else newUid(e.uid);
   e.day = day;
   copyStr(e.title, title, sizeof e.title);
   normalizeType(type, e.type);
+  e.start = parseHhmm(start);
+  e.end = parseHhmm(end);
   return true;
 }
 
@@ -58,12 +67,20 @@ static void save() {
     o["date"] = iso;
     o["title"] = events[i].title;
     o["type"] = events[i].type;
+    char hhmm[6];
+    if (events[i].start != NO_TIME) { formatHhmm(events[i].start, hhmm); o["time"] = hhmm; }
+    if (events[i].end != NO_TIME) { formatHhmm(events[i].end, hhmm); o["end"] = hhmm; }
   }
   const size_t len = measureJson(doc);
   char* buf = (char*)malloc(len + 1);
   if (!buf) { logf("calendario: sin memoria para guardar"); return; }
   serializeJson(doc, buf, len + 1);
-  if (!fsWriteAtomic(FILE_PATH, buf, len)) logf("calendario: no se pudo guardar en la SD");
+  // El panel manda la lista entera cada 8 min aunque no haya cambiado: a la flash solo si es distinta (se gasta)
+  char* old = nullptr;
+  size_t oldLen = 0;
+  const bool same = fsReadFile(FILE_PATH, &old, &oldLen) && oldLen == len && !memcmp(old, buf, len);
+  free(old);
+  if (!same && !fsWriteAtomic(FILE_PATH, buf, len)) logf("calendario: no se pudo guardar");
   free(buf);
 }
 
@@ -82,7 +99,7 @@ void load() {
   }
   for (JsonObjectConst o : doc.as<JsonArrayConst>()) {
     if (n >= MAX_EVENTS) break;
-    if (fill(events[n], o["uid"] | "", o["date"] | "", o["title"] | "", o["type"] | "evento")) n++;
+    if (fill(events[n], o["uid"] | "", o["date"] | "", o["title"] | "", o["type"] | "evento", o["time"] | "", o["end"] | "")) n++;
   }
   sortEvents();
   logf("calendario: %d eventos", n);
@@ -124,6 +141,8 @@ bool update(const char* uid, int index, const char* isoDate, const char* title, 
   if (i < 0) { error("Ese evento ya no existe: recarga la lista."); broadcastList(); return false; }
   Event e = events[i];
   if (!fill(e, events[i].uid, isoDate, title, type)) { error("Fecha o título no válidos."); return false; }
+  e.start = events[i].start;  // quien edita desde aquí no toca la hora: es del panel
+  e.end = events[i].end;
   events[i] = e;
   changed();
   return true;
@@ -142,7 +161,7 @@ void replaceAll(JsonArrayConst list) {
   int m = 0;
   for (JsonObjectConst o : list) {
     if (m >= MAX_EVENTS) break;
-    if (fill(events[m], o["uid"] | "", o["date"] | "", o["title"] | "", o["type"] | "evento")) m++;
+    if (fill(events[m], o["uid"] | "", o["date"] | "", o["title"] | "", o["type"] | "evento", o["time"] | "", o["end"] | "")) m++;
   }
   n = m;
   changed();
@@ -156,9 +175,14 @@ int eventsOn(int32_t day, int* outIdx, int maxOut) {
   return k;
 }
 
-int firstFrom(int32_t day) {
-  for (int i = 0; i < n; i++)
-    if (events[i].day >= day) return i;
+int firstFrom(int32_t day, int nowMin) {
+  for (int i = 0; i < n; i++) {
+    const Event& e = events[i];
+    if (e.day > day) return i;
+    if (e.day < day) continue;
+    // Sin hora de fin se le da una hora
+    if (e.start == NO_TIME || (e.end != NO_TIME && e.end > e.start ? e.end : e.start + 60) > nowMin) return i;
+  }
   return -1;
 }
 
