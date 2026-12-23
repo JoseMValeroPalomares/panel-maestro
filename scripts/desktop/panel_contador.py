@@ -269,13 +269,21 @@ def toggle() -> int:
     return 0
 
 
-def rofi(lines: list[str], mesg: str, custom: bool = False) -> tuple[int | None, str]:
-    """(fila elegida o None, texto escrito si no coincide con ninguna fila)."""
+ATRAS = -1  # rofi(): se ha pulsado «Atrás» (el botón, Esc o Alt+←)
+
+
+def rofi(lines: list[str], mesg: str, custom: bool = False, atras: bool = False) -> tuple[int | None, str]:
+    """(fila elegida, ATRAS o None; texto escrito si no coincide con ninguna fila). `atras`: con botón para volver."""
     cmd = [os.environ.get("PANEL_ROFI", "rofi"), "-dmenu", "-i", "-format", "i|s", "-markup-rows",
            "-config", str(DIR / "rofi" / "panel-agenda.rasi"), "-mesg", mesg, "-p", ""]  # fmt: skip
     if not custom:
         cmd.append("-no-custom")
+    if atras:  # como ~/.config/hypr/scripts/rofi_atras.sh; el botón, en themes/Panel.rasi
+        cmd += ["-kb-cancel", "Control+g,Control+bracketleft", "-kb-custom-19", "Escape,Alt+Left",
+                "-theme-str", 'inputbar { children: [ "button-atras", "textbox-prompt-colon", "entry" ]; }']  # fmt: skip
     proc = subprocess.run(cmd, input="\n".join(lines), capture_output=True, text=True, check=False)
+    if atras and proc.returncode == 28:
+        return ATRAS, ""
     out = proc.stdout.strip()
     if proc.returncode != 0 or not out:
         return None, ""
@@ -299,11 +307,13 @@ def candidates() -> list[dict]:
 
 
 def choose_new(current: dict | None) -> dict | None:
-    """Rofi para elegir qué empezar; escribir algo que no está en la lista = actividad libre."""
+    """Rofi para elegir qué empezar; escribir algo que no está en la lista = actividad libre. {"atras": True} = volver."""
     opts = [e for e in candidates() if not current or e["item_id"] != current.get("item_id")]
     rows = [f"{I_PLAY}  {esc(e['title'])}" + ("  <span size='small'>(atrasada)</span>" if e.get("overdue") else "")
             for e in opts]  # fmt: skip
-    i, text = rofi(rows, "<b>Empezar</b>: elige o escribe una actividad libre", custom=True)
+    i, text = rofi(rows, "<b>Empezar</b>: elige o escribe una actividad libre", custom=True, atras=True)
+    if i == ATRAS:
+        return {"atras": True}
     if i is not None and i < len(opts):
         return {"item_id": opts[i]["item_id"]}
     if text.strip():
@@ -346,6 +356,8 @@ def menu() -> int:
             body = choose_new(a)
             if not body:
                 return 0
+            if body.get("atras"):
+                return menu()
             pc.request("POST", "/api/contador/empezar", body)
         elif what == "abrir":
             subprocess.Popen(
