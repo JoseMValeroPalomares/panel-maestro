@@ -1,6 +1,7 @@
 /* Segundo paso de la captura (vista previa) y opciones de un elemento de la agenda: Intro elige, Esc cancela.
-   El tema común de los menús (themes/Panel.rasi), sin barra de texto y con las opciones como botones. */
-@import "~/.config/rofi/themes/Panel.rasi"
+   El tema común de los menús (themes/Panel.rasi o, si falta, su copia tema.rasi), sin barra de texto y con las opciones como botones. */
+@import "tema.rasi"
+?import "~/.config/rofi/themes/Panel.rasi"
 
 window       { width: 720px; location: north; anchor: north; y-offset: 10px; }
 mainbox      { children: [ "message", "listview" ]; }

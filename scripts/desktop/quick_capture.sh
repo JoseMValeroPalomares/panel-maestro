@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Captura rápida del Panel desde el escritorio (Hyprland: Super+K).
 #
-# Menú rofi de una línea con el mismo estilo que los del sistema (rofi/panel-captura.rasi, copia de
-# ~/.config/rofi/config-search.rasi). Se escribe y se pulsa Intro:
+# Menú rofi de una línea con el mismo estilo que los del sistema (rofi/panel-captura.rasi: el tema común o,
+# si falta, su copia rofi/tema.rasi). Se escribe y se pulsa Intro:
 #   sin prefijo = Inbox · t: tarea · i: idea · r: rutina · e: evento en lenguaje natural · g: gasto («g: 4,50 café»)
 #   o, sin escribir el prefijo, Alt+1 tarea · Alt+2 idea · Alt+3 rutina · Alt+4 evento.
 # Menciones: «@gabd» la lleva a esa asignatura y «#panel-maestro v0.3» a ese proyecto (y versión). Alt+5 abre

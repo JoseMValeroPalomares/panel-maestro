@@ -1,6 +1,7 @@
 """Puente /estudio/ws (navegador ↔ placa) y autenticación de WebSocket (core/auth.py)."""
 
 import asyncio
+import time
 from pathlib import Path
 
 import aiohttp
@@ -95,6 +96,16 @@ def con_placa(client, monkeypatch):
     red.reiniciar_para_tests()
 
 
+def _irse(ws, placa):
+    """El navegador se va y se espera a que el puente termine. Sin esperar, al salir del `with` TestClient lo cancela a
+    medio cerrar (un navegador de verdad no hace eso) y, en una máquina lenta, el test acababa en CancelledError."""
+    ws.close()
+    fin = time.monotonic() + 10
+    while time.monotonic() < fin and not (placa.cerrada and est._proxy_abiertos == 0):
+        time.sleep(0.01)
+    assert placa.cerrada and est._proxy_abiertos == 0
+
+
 def test_sin_sesion_no_se_abre(anon):
     with pytest.raises(WebSocketDisconnect) as e, anon.websocket_connect("/estudio/ws", headers=ORIGEN):
         pass
@@ -140,17 +151,14 @@ def test_el_navegador_se_va_y_se_suelta_la_placa(client, con_placa):
     with client.websocket_connect("/estudio/ws", headers=ORIGEN) as ws:
         ws.send_text('{"type": "get_state"}')
         ws.receive_text()
-    for _ in range(50):  # el cierre llega al puente un instante después
-        if placa.cerrada:
-            break
-        __import__("time").sleep(0.02)
-    assert placa.cerrada and est._proxy_abiertos == 0
+        _irse(ws, placa)
 
 
 def test_con_el_token_vale_sin_origin(anon, con_placa):
     with anon.websocket_connect("/estudio/ws", headers={"Authorization": f"Bearer {TEST_API_TOKEN}"}) as ws:
         ws.send_text('{"type": "get_state"}')
         assert "pomodoro_state" in ws.receive_text()
+        _irse(ws, con_placa[0])
 
 
 def test_placa_apagada_cierra_y_la_busca(client, con_placa, monkeypatch):

@@ -9,7 +9,7 @@ Además: notas de una tarea legibles sin editar y marco del texto suelto del tab
 
 import pytest
 
-from tests.e2e.test_board import _board, _open, doc, screen
+from tests.e2e.test_board import _board, _open, doc, paneles, screen
 
 CARD = '.il-item[data-id="{}"]'
 
@@ -233,7 +233,8 @@ def test_8_evento_en_nota_inbox_y_rutina_en_todos(page, server, api):
     api.post("/api/notes/nota-con-agenda", json=body)
     page.goto(server + "/?note=nota-con-agenda")
     page.locator(".cal-embed .cal-chip", has_text="Evento E2E visible").wait_for()
-    # en el Inbox (agenda y grupo de próximos eventos)
+    # en el Inbox (agenda y grupo de próximos eventos); la banda «Elementos» se recuerda y otro test pudo cerrarla
+    paneles(page, server, elementos=True)
     page.goto(server + "/inbox")
     page.locator('[data-group="calendario"] .il-evlink', has_text="Evento E2E visible").wait_for()
     page.locator(".dock-tipos label", has_text="Eventos").click()

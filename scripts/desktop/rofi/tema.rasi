@@ -1,0 +1,183 @@
+/* Copia del tema común de los menús de rofi (~/.config/rofi/themes/Panel.rasi), para quien no lo tenga: con ella los menús del
+   Panel se ven igual en cualquier equipo. Quien sí lo tenga usa el suyo: los panel-*.rasi lo importan después y manda.
+   Los colores que cambian con el fondo de pantalla (wallust) llevan aquí un valor de reserva. */
+
+@theme "/dev/null"  /* sin el aspecto por defecto de rofi debajo */
+
+configuration {
+    modi:                "drun,filebrowser,window,run";
+    font:                "Adwaita Sans,JetBrainsMono Nerd Font Propo 11";
+    show-icons:          true;
+    display-drun:        "󰀻  Aplicaciones";
+    display-filebrowser: "󰉋  Archivos";
+    display-window:      "󰖲  Ventanas";
+    display-run:         "󰆍  Órdenes";
+    drun-display-format: "{name}";
+    window-format:       "{w} · {c} · {t}";
+    hover-select:        true;
+    me-select-entry:     "MouseSecondary";
+    me-accept-entry:     "MousePrimary";
+}
+
+/* De reserva: con wallust, los del fondo de pantalla */
+* {
+    color15:      #B2C5D7;
+    puesto:       linear-gradient(to bottom, #3E5064, #344253);
+    puesto-borde: #B2C5D799;
+    filo:         #698AACBF;
+}
+?import "~/.config/rofi/wallust/colors-rofi.rasi"
+
+* {
+    fondo:        #0C0E13F5;
+    hundido:      #07080A;
+    superficie:   #1A1E26;
+    texto:        #E6EBF2;
+    suave:        #A3AEBD;
+    tenue:        #FFFFFF14;
+    ambar:        #F2B25C;
+    peligro:      #FFA9A3;
+
+    background-color: transparent;
+    text-color:       @texto;
+    spacing:          0;
+}
+
+window {
+    width:            680px;
+    transparency:     "real";
+    cursor:           "default";
+    border:           1px;
+    border-color:     @filo;
+    border-radius:    18px;
+    background-color: @fondo;
+}
+mainbox {
+    padding:  18px;
+    spacing:  12px;
+    children: [ "inputbar", "message", "listview" ];
+}
+
+/* Buscar: un hueco con su lupa */
+inputbar {
+    padding:          10px 14px;
+    spacing:          11px;
+    children:         [ "textbox-prompt-colon", "entry" ];
+    border:           1px;
+    border-color:     #FFFFFF1F;
+    border-radius:    12px;
+    background-color: @hundido;
+}
+textbox-prompt-colon {
+    expand:         false;
+    str:            "󰍉";
+    font:           "JetBrainsMono Nerd Font Propo 13";
+    text-color:     @suave;
+    vertical-align: 0.5;
+}
+entry {
+    cursor:            text;
+    vertical-align:    0.5;
+    placeholder:       "Buscar";
+    placeholder-color: @suave;
+}
+
+/* Atrás: solo en los menús que se abren desde otro (hypr/scripts/rofi_atras.sh lo coloca y le da la tecla) */
+button-atras {
+    expand:           false;
+    padding:          3px 9px;
+    margin:           -3px 0 -3px -7px;
+    content:          "󰁍";
+    action:           "kb-custom-19";
+    font:             "JetBrainsMono Nerd Font Propo 13";
+    text-color:       @color15;
+    vertical-align:   0.5;
+    border:           1px;
+    border-color:     #FFFFFF14;
+    border-radius:    9px;
+    background-image: linear-gradient(to bottom, #232833, #1A1E26);
+    cursor:           pointer;
+}
+cabecera {
+    orientation: horizontal;
+    expand:      false;
+    spacing:     16px;
+    children:    [ "button-atras", "message" ];
+}
+
+/* Pestañas (solo el lanzador): una pista con una pastilla */
+mode-switcher {
+    padding:          3px;
+    spacing:          2px;
+    border:           1px;
+    border-color:     #FFFFFF0F;
+    border-radius:    13px;
+    background-color: @hundido;
+}
+button {
+    cursor:        pointer;
+    padding:       7px 6px;
+    border:        1px;
+    border-color:  transparent;
+    border-radius: 10px;
+    text-color:    @suave;
+}
+button selected {
+    border-color:     @puesto-borde;
+    background-image: @puesto;
+    text-color:       #FFFFFF;
+}
+
+/* Ayuda y avisos: texto tenue, sin caja */
+message { padding: 0 3px; }
+textbox {
+    font:           "Adwaita Sans,JetBrainsMono Nerd Font Propo 10";
+    text-color:     @suave;
+    vertical-align: 0.5;
+}
+error-message { padding: 18px; }
+error-message textbox { text-color: @peligro; }
+
+listview {
+    columns:       1;
+    lines:         9;
+    spacing:       3px;
+    cycle:         true;
+    dynamic:       true;
+    fixed-height:  true;
+    fixed-columns: true;
+    scrollbar:     true;
+}
+scrollbar {
+    margin:       0 0 0 8px;
+    handle-width: 5px;
+    handle-color: #4A5160;
+    border-radius: 3px;
+    handle-rounded-corners: true;
+}
+
+element {
+    cursor:        pointer;
+    padding:       9px 12px;
+    spacing:       12px;
+    border:        1px;
+    border-color:  transparent;
+    border-radius: 11px;
+}
+element normal.active, element alternate.active { text-color: @color15; }
+element normal.urgent, element alternate.urgent { text-color: @ambar; }
+element selected.normal, element selected.active, element selected.urgent {
+    border-color:     @puesto-borde;
+    background-image: @puesto;
+    text-color:       #FFFFFF;
+}
+element-icon {
+    size:           30px;
+    cursor:         inherit;
+    vertical-align: 0.5;
+}
+element-text {
+    cursor:         inherit;
+    text-color:     inherit;
+    vertical-align: 0.5;
+}

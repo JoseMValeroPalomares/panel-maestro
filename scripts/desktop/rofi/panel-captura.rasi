@@ -1,6 +1,8 @@
-/* Captura rápida del Panel (scripts/desktop/quick_capture.sh, Super+K): el tema común de los menús (themes/Panel.rasi).
+/* Captura rápida del Panel (scripts/desktop/quick_capture.sh, Super+K): el tema común de los menús
+   (themes/Panel.rasi o, si falta, su copia tema.rasi).
    Solo se escribe: el hueco, arriba y grande, y la ayuda de los prefijos debajo. */
-@import "~/.config/rofi/themes/Panel.rasi"
+@import "tema.rasi"
+?import "~/.config/rofi/themes/Panel.rasi"
 
 window               { width: 860px; location: north; anchor: north; y-offset: 10px; }
 mainbox              { children: [ "inputbar", "message" ]; }

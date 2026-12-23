@@ -22,7 +22,8 @@ certificado y guarda el texto en la cola, no lo da por «sin conexión».
 ## Captura rápida — `Super+K`
 
 `scripts/desktop/quick_capture.sh` abre un menú rofi de una línea con el mismo estilo que los menús del
-sistema (`scripts/desktop/rofi/panel-captura.rasi` es una copia de `~/.config/rofi/config-search.rasi`).
+sistema: los tres del Panel (`scripts/desktop/rofi/panel-*.rasi`) usan `~/.config/rofi/themes/Panel.rasi` si existe y,
+si no, la copia que viene en el proyecto (`tema.rasi`), con colores de reserva cuando no hay `wallust`.
 El atajo va en `Super+K` (libre; `Super+G` ya era «toggle group») en
 `~/.config/hypr/UserConfigs/UserKeybinds.lua`. Sin escribir el prefijo: `Alt+1` tarea, `Alt+2` idea, `Alt+3`
 rutina, `Alt+4` evento. Una tarea o idea con fecha clara la guarda («t: llamar a Juan el viernes»); todo lo que

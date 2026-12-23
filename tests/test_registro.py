@@ -106,7 +106,7 @@ def test_un_paso_no_cuenta_antes_de_crearse(client):
     with get_db() as conn:
         conn.execute(
             "UPDATE inbox SET created_at=? WHERE id=?",
-            (datetime(2025, 3, 20, tzinfo=TZ).timestamp(), rid),
+            (datetime(2025, 3, 20, 12, tzinfo=TZ).timestamp(), rid),  # a mediodía: el mismo día también en UTC (GitHub)
         )
     r = client.get("/api/registro/resumen", params={"hasta": "2025-03-31"}).json()
     h = next(x for x in r["habitos"] if x["nombre"] == "Registro test reciente")

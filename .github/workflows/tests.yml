@@ -51,7 +51,22 @@ jobs:
       - name: Tests de JavaScript (node --test, sin navegador)
         run: npm test
       - name: Unitarios con cobertura
-        run: python -m pytest --ignore=tests/e2e --cov --cov-report=term --cov-report=xml
+        run: python -m pytest --ignore=tests/e2e --cov --cov-report=term --cov-report=xml --junitxml=resultado.xml
+      - name: Indicar qué pruebas fallaron
+        if: failure() && hashFiles('resultado.xml') != ''
+        run: |
+          python - <<'PY'
+          import re
+          import xml.etree.ElementTree as ET
+
+          for caso in ET.parse("resultado.xml").iter("testcase"):
+              if caso.find("failure") is None and caso.find("error") is None:
+                  continue
+              modulo = caso.get("classname", "")
+              prueba = caso.get("name", "").split("[")[0]
+              if re.fullmatch(r"tests\.test_\w+", modulo) and prueba.isidentifier():
+                  print(f"::error file={modulo.replace('.', '/')}.py::{prueba}")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
